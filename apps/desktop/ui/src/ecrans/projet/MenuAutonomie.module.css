@@ -1,0 +1,15 @@
+.racine { position: relative; display: inline-flex; }
+.bouton { display: inline-flex; align-items: center; gap: var(--espace-2); height: 32px; padding: 0 var(--espace-3); border: 1px solid var(--bordure); border-radius: var(--rayon-pilule); background: var(--puce-fond); font: 500 12px/1 var(--police-mono); color: var(--texte-doux); cursor: pointer; }
+.bouton:hover, .bouton[aria-expanded='true'] { border-color: var(--accent); color: var(--texte); }
+.bouton:focus-visible, .item:focus-visible { outline: var(--focus); outline-offset: var(--focus-decalage); }
+.chevron { font-size: 10px; }
+/* Au-dessus de la barre flottante, de la discussion et de la bande de titre. */
+.panneau { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; display: flex; flex-direction: column; gap: 2px; width: 320px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px; border: 1px solid var(--bordure-champ); border-radius: var(--rayon-xl); background: var(--fond-carte); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.item { display: flex; align-items: flex-start; gap: var(--espace-2); width: 100%; padding: var(--espace-2) var(--espace-3) var(--espace-2) var(--espace-2); border: 0; border-radius: var(--rayon-m); background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.item:hover, .item:focus-visible { background: var(--surface-survol); }
+.item[aria-checked='true'] { background: var(--surface); }
+.coche { flex: none; width: 12px; padding-top: 2px; font-size: 10px; line-height: 1.4; color: var(--accent); }
+.texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.libelle { font: 500 13px/1.4 var(--police-texte); }
+.item[aria-checked='true'] .libelle { color: var(--accent); }
+.explication { font: 400 12px/1.4 var(--police-texte); color: var(--texte-doux); }

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Onboarding · Ta première vidéo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#efe7dd;text-decoration:none}a:hover{color:#e9a23b}
+.card:hover{border-color:#e9a23b}
+a:focus-visible,button:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; background: #100c0a; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.55; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(45% 55% at 50% 30%, rgba(233,162,59,0.35), transparent 62%), linear-gradient(180deg, #2e241d, #0f0b09)"></div>
+
+  <section aria-labelledby="t4" style="position: relative; width: 100%; max-width: 980px; display: flex; flex-direction: column; gap: 28px">
+    <div style="display: flex; justify-content: space-between; align-items: center; font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92">
+      <a href="Onboarding3.dc.html" style="color: #ab9f92">← Retour</a><span>4 sur 4</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; align-items: flex-start">
+      <h1 id="t4" style="margin: 0; font: 800 64px/0.95 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">Ta première vidéo</h1>
+      <p style="margin: 0; color: #ab9f92; font-size: 17px">Dépose un fichier, écris ce que tu veux, ou pars d'un de ces points.</p>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 10px; min-height: 68px; padding: 8px 8px 8px 20px; border-radius: 14px; background: rgba(28,23,20,0.8); border: 1.5px solid #6b5f55; backdrop-filter: blur(18px); box-sizing: border-box">
+      <span style="flex: 1; min-width: 0; color: #ab9f92; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ example }}</span>
+      <button type="button" onClick="{{ next }}" style="height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid #3a332d; background: transparent; color: #ab9f92; cursor: pointer; font: 400 12px 'IBM Plex Mono', monospace">autre exemple</button>
+      <button type="button" aria-label="Joindre un fichier" style="width: 48px; height: 48px; border-radius: 10px; border: 1px solid #3a332d; background: transparent; cursor: pointer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#efe7dd" stroke-width="1.8" aria-hidden="true"><path d="M20 12l-8 8a5 5 0 0 1-7-7l9-9a3 3 0 0 1 4 4l-9 9a1 1 0 0 1-2-2l8-8"/></svg></button>
+      <a href="Projet.dc.html" aria-label="Envoyer" style="display: flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 10px; background: #e9a23b"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#1d1408" stroke-width="2" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 12px; border: 1px solid #3a332d; background: rgba(28,23,20,0.7)">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 10l4-3v10l-4-3"/></svg>
+        <span style="font-weight: 600">Partir d'une vidéo</span><span style="color: #ab9f92; font-size: 13px">Un enregistrement, une interview, un webinaire</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 12px; border: 1px solid #3a332d; background: rgba(28,23,20,0.7)">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>
+        <span style="font-weight: 600">Partir d'une idée ou d'un texte</span><span style="color: #ab9f92; font-size: 13px">Un brief, un article, des notes</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 12px; border: 1px solid #3a332d; background: rgba(28,23,20,0.7)">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="8" height="12" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M3 19h8"/></svg>
+        <span style="font-weight: 600">Faire une campagne</span><span style="color: #ab9f92; font-size: 13px">Vidéo, formats réseaux, carrousel, image</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 12px; border: 1px solid #3a332d; background: rgba(28,23,20,0.7)">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+        <span style="font-weight: 600">Partir d'un template</span><span style="color: #ab9f92; font-size: 13px">Même structure, nouveau contenu</span></a>
+    </div>
+
+    <a class="card" href="Projet.dc.html" style="display: flex; align-items: center; gap: 18px; padding: 12px; border-radius: 12px; border: 1px solid #3a332d; background: rgba(20,17,16,0.7)">
+      <span style="position: relative; flex: 0 0 160px; aspect-ratio: 16/9; border-radius: 8px; background: radial-gradient(60% 70% at 60% 40%, rgba(233,162,59,0.5), transparent 60%), linear-gradient(180deg, #3a2c22, #100c0a)">
+        <span style="position: absolute; left: 6px; top: 6px; width: 10px; height: 10px; border-left: 2px solid #e9a23b; border-top: 2px solid #e9a23b"></span>
+        <span style="position: absolute; right: 6px; bottom: 6px; width: 10px; height: 10px; border-right: 2px solid #e9a23b; border-bottom: 2px solid #e9a23b"></span>
+      </span>
+      <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+        <span style="font-weight: 600">Ouvrir le projet d'exemple</span>
+        <span style="color: #ab9f92; font-size: 13px">Une vidéo déjà montée, avec sa discussion : vois comment l'agent travaille avant de te lancer.</span>
+      </span>
+      <span style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #7fb6c9; padding-right: 8px">0:40</span>
+    </a>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { i: 0 };
+  }
+  componentDidMount() {
+    var self = this;
+    this.timer = setInterval(function () { self.setState({ i: self.state.i + 1 }); }, 3200);
+  }
+  componentWillUnmount() {
+    clearInterval(this.timer);
+  }
+  renderVals() {
+    var self = this;
+    var examples = [
+      'Résume cette vidéo en 3 minutes pour les nouveaux arrivants…',
+      'Ajoute des sous-titres, avec le titre derrière moi…',
+      'Découpe le webinaire en 5 clips verticaux…',
+      'Fais une vidéo de 30 s à partir de cet article…',
+      'Lance la campagne de printemps : vidéo, carrousel et visuel…'
+    ];
+    return {
+      example: examples[this.state.i % examples.length],
+      next: function () { self.setState({ i: self.state.i + 1 }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

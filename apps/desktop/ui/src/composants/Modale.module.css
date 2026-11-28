@@ -1,0 +1,64 @@
+.voile {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espace-4);
+  background: rgba(10, 8, 7, 0.7);
+}
+
+.boite {
+  width: min(440px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-4);
+  padding: var(--espace-5);
+  border: 1px solid var(--bordure-survol);
+  border-radius: var(--rayon-xl);
+  background: var(--surface);
+  color: var(--texte);
+  box-sizing: border-box;
+}
+
+.titre {
+  margin: 0;
+  font: 700 20px/1.2 var(--police-titre);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--espace-3);
+}
+
+.texte {
+  margin: 0;
+  color: var(--texte-doux);
+  line-height: 1.5;
+}
+
+.champ {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--rayon-l);
+  border: 1px solid var(--bordure-champ);
+  background: var(--fond-carte);
+  color: var(--texte);
+  font: 400 14px var(--police-texte);
+  box-sizing: border-box;
+}
+
+.etiquette {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  font-weight: 500;
+}
+
+.erreur {
+  margin: 0;
+  color: var(--accent);
+}

@@ -1,0 +1,5 @@
+{ "mode_initial": "default",
+  "tours": [
+    [ { "dire": "Premier tour." } ],
+    [ { "dire": "Second tour." }, { "fin": "refusal" } ]
+  ] }

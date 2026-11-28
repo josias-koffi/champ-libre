@@ -1,0 +1,2 @@
+{ "mode_initial": "default",
+  "tours": [ [ { "dire": "Je vais échouer." }, { "erreur": "Le faux agent a échoué exprès." } ] ] }

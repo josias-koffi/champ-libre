@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Champ Libre · Export</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#efe7dd;text-decoration:none}a:hover{color:#e9a23b}
+button{font:inherit;color:inherit}
+a:focus-visible,button:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; background: #100c0a; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 14px; line-height: 1.5; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(55% 65% at 68% 40%, rgba(233,162,59,0.4), transparent 62%), linear-gradient(180deg, #4a3a2e, #16110e)"></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(10,8,6,0.6)"></div>
+
+  <section role="dialog" aria-labelledby="tx" style="position: relative; width: 100%; max-width: 880px; display: flex; flex-direction: column; gap: 22px; padding: 28px; border-radius: 16px; background: rgba(28,23,20,0.92); border: 1px solid rgba(239,231,221,0.13); box-sizing: border-box">
+    <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h1 id="tx" style="margin: 0; font: 800 30px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">Exporter</h1>
+        <span style="color: #ab9f92">Formation onboarding · version 3 · 2:56</span>
+      </div>
+      <a href="Projet.dc.html" aria-label="Fermer" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 8px; border: 1px solid #3a332d"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a>
+    </div>
+
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ab9f92">Formats · l'agent recadre sur la personne</span>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+        <sc-for list="{{ formats }}" as="f" hint-placeholder-count="3">
+          <button type="button" onClick="{{ f.toggle }}" aria-pressed="{{ f.on }}" style="display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px 12px; border-radius: 12px; border: 1.5px solid {{ f.border }}; background: {{ f.bg }}; cursor: pointer">
+            <span style="display: flex; align-items: center; justify-content: center; height: 120px">
+              <span style="position: relative; display: block; width: {{ f.w }}px; height: {{ f.h }}px; border-radius: 4px; overflow: hidden; background: radial-gradient(60% 70% at 60% 40%, rgba(233,162,59,0.55), transparent 62%), linear-gradient(180deg, #4a3a2e, #16110e)">
+                <svg aria-hidden="true" viewBox="0 0 60 90" style="position: absolute; left: 50%; bottom: 0; height: 80%; transform: translateX(-30%)"><path d="M2 90c0-20 7-30 18-33-7-4-10-11-10-19 0-12 9-20 20-20s20 8 20 20c0 8-3 15-10 19 11 3 18 13 18 33z" fill="#0b0807"/></svg>
+              </span>
+            </span>
+            <span style="display: flex; flex-direction: column; align-items: center; gap: 2px"><span style="font-weight: 600">{{ f.label }}</span><span style="font: 400 12px 'IBM Plex Mono', monospace; color: #ab9f92">{{ f.use }}</span></span>
+          </button>
+        </sc-for>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ab9f92">Sous-titres</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ subs }}" as="s" hint-placeholder-count="3">
+            <button type="button" onClick="{{ s.pick }}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ s.border }}; background: {{ s.bg }}; color: {{ s.color }}; font-weight: 500; cursor: pointer">{{ s.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ab9f92">Qualité</span>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px">
+          <sc-for list="{{ qualities }}" as="q" hint-placeholder-count="2">
+            <button type="button" onClick="{{ q.pick }}" style="min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid {{ q.border }}; background: {{ q.bg }}; color: {{ q.color }}; font-weight: 500; cursor: pointer">{{ q.label }}</button>
+          </sc-for>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ab9f92">En plus</span>
+        <button type="button" onClick="{{ toggleSummary }}" aria-pressed="{{ summary }}" style="display: flex; align-items: center; gap: 10px; min-height: 36px; border: 0; background: transparent; padding: 0; cursor: pointer; text-align: left">
+          <span style="display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid {{ sumBox }}; background: {{ sumFill }}; color: #1d1408; font-size: 12px; font-weight: 700">{{ sumTick }}</span>Résumé écrit et transcription</button>
+      </div>
+    </div>
+
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid rgba(239,231,221,0.13)">
+      <span style="display: flex; flex-direction: column; gap: 2px">
+        <span style="font: 400 12px/1.3 'IBM Plex Mono', monospace; color: #ab9f92">vers rendus / v3 /</span>
+        <span style="font: 400 12px/1.3 'IBM Plex Mono', monospace; color: #7fb6c9">{{ estimate }}</span>
+      </span>
+      <button type="button" style="height: 48px; padding: 0 22px; border-radius: 10px; border: 0; background: {{ ctaBg }}; color: {{ ctaColor }}; font-weight: 600; font-size: 15px; cursor: pointer">{{ cta }}</button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fmt: { a: true, b: true, c: false }, sub: 'both', q: '1080', summary: true };
+  }
+  renderVals() {
+    var self = this;
+    var st = this.state;
+    function chip(on) { return { border: on ? '#e9a23b' : 'rgba(239,231,221,0.16)', bg: on ? '#e9a23b' : 'transparent', color: on ? '#1d1408' : '#efe7dd' }; }
+    var n = 0;
+    var formats = [
+      { id: 'a', label: '16:9', use: 'site, présentation', w: 192, h: 108 },
+      { id: 'b', label: '9:16', use: 'Reels, TikTok, Stories', w: 63, h: 112 },
+      { id: 'c', label: '1:1', use: 'LinkedIn, Instagram', w: 108, h: 108 }
+    ].map(function (f) {
+      var on = !!st.fmt[f.id];
+      if (on) n++;
+      return { label: f.label, use: f.use, w: f.w, h: f.h, on: on,
+        border: on ? '#e9a23b' : 'rgba(239,231,221,0.13)', bg: on ? 'rgba(233,162,59,0.08)' : 'transparent',
+        toggle: function () { var o = Object.assign({}, self.state.fmt); o[f.id] = !o[f.id]; self.setState({ fmt: o }); } };
+    });
+    var subs = [
+      { id: 'burn', label: 'Incrustés' }, { id: 'srt', label: 'Fichier .srt' }, { id: 'both', label: 'Les deux' }
+    ].map(function (s) { return Object.assign({ label: s.label, pick: function () { self.setState({ sub: s.id }); } }, chip(st.sub === s.id)); });
+    var qualities = [{ id: '1080', label: '1080p' }, { id: '4k', label: '4K' }]
+      .map(function (q) { return Object.assign({ label: q.label, pick: function () { self.setState({ q: q.id }); } }, chip(st.q === q.id)); });
+    var files = n + (st.sub !== 'burn' && n > 0 ? 1 : 0) + (st.summary ? 2 : 0);
+    var minutes = n * (st.q === '4k' ? 4 : 2);
+    return {
+      formats: formats, subs: subs, qualities: qualities,
+      summary: st.summary,
+      toggleSummary: function () { self.setState({ summary: !self.state.summary }); },
+      sumBox: st.summary ? '#e9a23b' : '#6b5f55', sumFill: st.summary ? '#e9a23b' : 'transparent', sumTick: st.summary ? '✓' : '',
+      estimate: n > 0 ? '≈ ' + minutes + ' min sur ton ordinateur · gratuit' : 'choisis au moins un format',
+      cta: n > 0 ? 'Exporter ' + files + (files > 1 ? ' fichiers' : ' fichier') : 'Exporter',
+      ctaBg: n > 0 ? '#e9a23b' : '#3a332d', ctaColor: n > 0 ? '#1d1408' : '#ab9f92'
+    };
+  }
+}
+</script>
+</body>
+</html>

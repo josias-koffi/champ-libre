@@ -1,0 +1,29 @@
+[package]
+name = "champ-agent"
+description = "Client ACP : lance l'agent, sessions, flux de messages, demandes de permission."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
+ts = ["dep:ts-rs", "champ-core/ts"]
+
+[dependencies]
+agent-client-protocol = { version = "=5.6.1", features = ["process"] }
+champ-core = { path = "../champ-core" }
+dunce = "1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+ts-rs = { version = "12", optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

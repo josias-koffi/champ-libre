@@ -1,0 +1,12 @@
+.champ {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-s);
+  background: var(--fond);
+  color: var(--texte);
+  font: 500 14px var(--police-texte);
+  box-sizing: border-box;
+}

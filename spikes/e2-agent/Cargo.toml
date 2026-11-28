@@ -1,0 +1,12 @@
+[package]
+name = "e2-agent"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Essai E2 : piloter un agent ACP (Claude Code) depuis Rust, avec un serveur MCP Champ et une politique d'autonomie"
+license = "AGPL-3.0-only"
+
+[dependencies]
+agent-client-protocol = { version = "=5.6.1", features = ["process"] }
+tokio = { version = "1", features = ["full"] }
+serde_json = "1"

@@ -1,0 +1,244 @@
+<title>Champ Libre · Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Document d'architecture dans la DA validée : colonne de lecture, schéma en boîtes, tableaux défilants. Un seul look sombre, assumé. */
+:root{
+  --bg:#141110; --panel:#1d1916; --panel-2:#26211d; --line:#3a332d;
+  --fg:#efe7dd; --muted:#ab9f92; --accent:#e9a23b; --accent-ink:#1d1408; --cue:#7fb6c9;
+  --display:"Syne",ui-sans-serif,system-ui,sans-serif;
+  --body:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--fg);font:16px/1.65 var(--body)}
+.wrap{max-width:900px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px;display:grid;gap:56px}
+.brand{display:flex;align-items:center;gap:10px;font:800 16px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.brand svg{width:26px;height:26px}
+h1{font:800 clamp(34px,6vw,60px)/.95 var(--display);text-transform:uppercase;margin:14px 0 16px;text-wrap:balance}
+.lede{font-size:18px;color:var(--muted);max-width:62ch;margin:0}
+.quote{font:800 clamp(20px,3vw,28px)/1.15 var(--display);text-transform:uppercase;color:var(--accent);margin:0;max-width:26ch}
+section{display:grid;gap:18px}
+h2{font:800 clamp(22px,3.4vw,30px)/1.05 var(--display);text-transform:uppercase;margin:0;text-wrap:balance}
+h3{font:600 17px/1.3 var(--body);margin:0}
+p{margin:0;max-width:66ch}
+.eyebrow{font:500 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+code{font:400 14px/1.5 var(--mono);color:var(--cue)}
+ul.plain{margin:0;padding-left:1.1em;display:grid;gap:6px;max-width:66ch}
+ul.plain li::marker{color:var(--accent)}
+.warn{border-left:2px solid var(--accent);padding:6px 0 6px 14px;max-width:64ch}
+.warn b{color:var(--accent)}
+/* schéma */
+.diagram{display:grid;gap:14px;overflow-x:auto}
+.layer{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel);display:grid;gap:4px}
+.layer b{font-size:15px}.layer span{color:var(--muted);font-size:14px}
+.layer.core{border-color:var(--accent);background:var(--panel-2)}
+.link{font:500 12px/1 var(--mono);color:var(--cue);text-align:center}
+.around{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.around .layer{padding:12px}
+.around .proto{font:500 11px/1 var(--mono);color:var(--cue);letter-spacing:.06em;text-transform:uppercase}
+/* tableaux */
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:14.5px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:500 12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--panel)}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap}
+.tree{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto}
+.tree pre{margin:0;font:400 13.5px/1.7 var(--mono)}
+.tree .c{color:var(--muted)}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:6px;align-content:start}
+.rule b{font:600 15px/1.3 var(--body)}.rule span{color:var(--muted);font-size:14px;line-height:1.5}
+.rail{list-style:none;margin:0;padding:0;display:grid;counter-reset:s}
+.rail li{position:relative;padding:0 0 18px 44px;counter-increment:s}
+.rail li::before{content:"L" counter(s);position:absolute;left:0;top:0;width:30px;height:28px;border-radius:6px;border:1.5px solid var(--accent);color:var(--accent);font:500 12px/25px var(--mono);text-align:center;background:var(--bg)}
+.rail li.zero::before{content:"L0"}
+.rail li::after{content:"";position:absolute;left:15px;top:30px;bottom:2px;width:1.5px;background:var(--line)}
+.rail li:last-child{padding-bottom:0}.rail li:last-child::after{display:none}
+.rail p{color:var(--muted);font-size:15px}
+@media (max-width:700px){.around,.rules{grid-template-columns:1fr 1fr}}
+@media (max-width:440px){.around,.rules{grid-template-columns:1fr}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 14V4h10M26 4h10v10M36 26v10H26M14 36H4V26" fill="none" stroke="#e9a23b" stroke-width="3"/><circle cx="20" cy="20" r="4" fill="#efe7dd"/></svg>Champ Libre</div>
+    <h1>Vision et architecture</h1>
+    <p class="lede">Ce qu'on construit, pourquoi, et comment les pièces tiennent ensemble. Les points à vérifier passent par un essai avant d'être figés.</p>
+  </header>
+
+  <section>
+    <span class="eyebrow">Vision</span>
+    <p class="quote">Dis ce que tu veux voir. L'agent monte, propose, et c'est toi qui décides.</p>
+    <p>Toutes les vidéos réussies jusqu'ici ont été faites dans une conversation avec Claude Code, jamais dans le Studio. Champ Libre garde cette liberté et l'habille d'une interface propre : la discussion et l'image en plein champ, sur Mac, Windows et Linux, avec l'abonnement et les clés de la personne.</p>
+    <div class="rules">
+      <div class="rule"><b>Pour qui</b><span>Marketing et communication, formation et RH, agences multi-clients, indépendants.</span></div>
+      <div class="rule"><b>Ce qu'on fait</b><span>Résumer, sous-titrer, découper, créer depuis un texte, campagnes, templates, marques qui apprennent.</span></div>
+      <div class="rule"><b>Ce qu'on ne fait pas en v1</b><span>Montage complet à la main, bibliothèque d'assets, serveur obligatoire.</span></div>
+      <div class="rule"><b>Modèle</b><span>Libre sous AGPL-3.0. Plus tard, une commission sur l'usage via nos crédits, en option.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Vue d'ensemble</span>
+    <h2>Un cœur en Rust, quatre voisins</h2>
+    <p>L'agent travaille dans le dossier du projet comme au terminal. Champ Libre lui donne en plus des outils pour parler à l'interface : proposer un plan, demander un choix, afficher un coût, lancer un rendu. Les clés des fournisseurs ne passent jamais par l'agent.</p>
+    <div class="diagram" role="img" aria-label="Schéma : l'interface au-dessus du cœur Rust, qui pilote l'agent, les outils Champ, le rendu et les fournisseurs">
+      <div class="layer"><b>Interface · vue web</b><span>Discussion, image, cadrage, arborescence · React et TypeScript</span></div>
+      <div class="link">commandes ↓ · ↑ événements Tauri</div>
+      <div class="layer core"><b>Cœur Rust · champ-core</b><span>Projets, surveillance des dossiers, index, politique d'autonomie, budget, coffre des clés</span></div>
+      <div class="link">↓ pilote</div>
+      <div class="around">
+        <div class="layer"><span class="proto">ACP · stdio</span><b>Agent</b><span>Claude Code, Codex, Gemini CLI</span></div>
+        <div class="layer"><span class="proto">MCP · stdio</span><b>Outils Champ</b><span>Plan, choix, aperçu, coût, rendu</span></div>
+        <div class="layer"><span class="proto">Processus</span><b>Rendu</b><span>HyperFrames, FFmpeg, Chrome sans interface</span></div>
+        <div class="layer"><span class="proto">HTTPS</span><b>Fournisseurs</b><span>fal, Google, Sand.ai, OpenRouter…</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Les briques</span>
+    <h2>Le cœur, une bibliothèque par sujet</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Crate</th><th>Rôle</th></tr></thead>
+      <tbody>
+        <tr><td><code>champ-core</code></td><td>Projets, <code>projet.json</code>, versions, autonomie, budget</td></tr>
+        <tr><td><code>champ-fs</code></td><td>Surveillance du dossier de travail, arborescence synchronisée dans les deux sens</td></tr>
+        <tr><td><code>champ-index</code></td><td>Recherche (SQLite FTS5) dans les projets, marques et transcriptions. Un cache, reconstruit depuis le disque</td></tr>
+        <tr><td><code>champ-agent</code></td><td>Client ACP : lance l'agent, sessions, messages en flux, permissions</td></tr>
+        <tr><td><code>champ-mcp</code></td><td>Serveur MCP local des outils Champ</td></tr>
+        <tr><td><code>champ-providers</code></td><td>Fournisseurs décrits par fichiers, devis, appels, tâches longues</td></tr>
+        <tr><td><code>champ-secrets</code></td><td>Clés dans le coffre du système : Trousseau, Gestionnaire Windows, Secret Service Linux</td></tr>
+        <tr><td><code>champ-render</code></td><td>Aperçu, proxys, rendu et export multi-formats</td></tr>
+        <tr><td><code>champ-transcribe</code></td><td>Transcription locale avec whisper.cpp</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <span class="eyebrow">L'agent</span>
+    <h2>Brancher n'importe quel agent avec ACP</h2>
+    <p>Agent Client Protocol est le protocole ouvert créé par Zed entre un éditeur et un agent. Le cœur en est le client, avec la bibliothèque Rust officielle. Claude Code s'y branche par son adaptateur officiel, Codex par le sien, Gemini CLI directement.</p>
+    <ul class="plain">
+      <li>Une session par projet, avec le dossier du projet comme dossier de travail.</li>
+      <li>Chaque demande de permission de l'agent passe par la politique d'autonomie : écrire dans le projet est accepté seul ; sortir du projet ou dépenser est demandé selon le réglage (« Propose et attends » par défaut).</li>
+      <li>Un fichier de consignes à la racine du dossier de travail et les skills HyperFrames : proposer sans imposer, passer par l'outil <code>generer</code> pour toute dépense, vérifier la charte avant un rendu, faire un essai d'abord.</li>
+    </ul>
+    <p class="warn"><b>À vérifier :</b> la version du protocole à figer, et l'usage de l'abonnement Claude par un produit vendu. Anthropic interdit, sauf accord, qu'un produit tiers propose la connexion claude.ai. Lancer le Claude Code déjà installé par la personne doit être validé avant la vente ; sinon, clé API.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Outil Champ</th><th>Ce qu'il fait</th></tr></thead>
+      <tbody>
+        <tr><td><code>proposer_plan</code></td><td>Affiche la carte de plan à cocher et rend la réponse</td></tr>
+        <tr><td><code>demander_choix</code></td><td>Template ou mise en page libre, par exemple, et attend</td></tr>
+        <tr><td><code>apercu_afficher</code></td><td>Recharge l'aperçu, place la tête de lecture, montre un cadre</td></tr>
+        <tr><td><code>generer</code></td><td>Devis, confirmation, appel du fournisseur, fichier rangé</td></tr>
+        <tr><td><code>transcrire</code></td><td>Transcription locale d'une source</td></tr>
+        <tr><td><code>rendre</code></td><td>Essai court ou rendu complet, nouvelle version</td></tr>
+        <tr><td><code>regle_proposer</code></td><td>« Je retiens ça pour la marque ? »</td></tr>
+        <tr><td><code>projet_lire</code>, <code>marque_lire</code></td><td>Contexte du projet et de la charte</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <span class="eyebrow">L'image</span>
+    <h2>Un aperçu sans attendre le rendu</h2>
+    <ul class="plain">
+      <li>Une composition HyperFrames est du HTML : l'aperçu l'affiche directement dans la vue web, avec son lecteur. On parcourt la vidéo sans la rendre.</li>
+      <li>Les vidéos sources passent par des copies légères pour l'aperçu ; le rendu final repart des originaux.</li>
+      <li>Le rendu MP4 utilise HyperFrames avec Node, FFmpeg et Chrome embarqués, comme le faisait déjà l'ancienne app de bureau.</li>
+    </ul>
+    <p class="warn"><b>À vérifier :</b> la lecture vidéo dans la vue web Linux, qui dépend des codecs installés, et la taille de l'installation si on embarque tout.</p>
+  </section>
+
+  <section>
+    <span class="eyebrow">Les fournisseurs</span>
+    <h2>Un fichier par fournisseur</h2>
+    <p>Chaque fournisseur est décrit par un fichier : usages, modèles, adresse, type de clé, règle de prix, forme de réponse. Ajouter un fournisseur courant, c'est ajouter un fichier. Les plus atypiques passent par leur serveur MCP.</p>
+    <ul class="plain">
+      <li>Premiers fichiers : fal, Google (Gemini TTS, Flash Image, Veo), Sand.ai (MAGI-2), Higgsfield, OpenRouter, Replicate.</li>
+      <li>Une voie gratuite par usage : composition locale, Whisper local, offre gratuite Gemini TTS.</li>
+      <li>Devis avant chaque appel, plafond par projet et par mois, total suivi.</li>
+    </ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">Sur le disque</span>
+    <h2>Le disque fait foi</h2>
+    <div class="tree"><pre>Champ Libre/
+├── AGENTS.md, CLAUDE.md     <span class="c">consignes de l'agent</span>
+├── marques/&lt;marque&gt;/        <span class="c">charte, logo, polices, règles, voix</span>
+├── templates/&lt;template&gt;/
+└── projets/&lt;client&gt;/&lt;projet&gt;/
+    ├── projet.json          <span class="c">marque, formats, autonomie</span>
+    ├── sources/             <span class="c">dépôts, et genere/</span>
+    ├── proxys/              <span class="c">copies légères, régénérables</span>
+    ├── transcriptions/
+    ├── plan.md
+    ├── scenes/              <span class="c">composition, modifiable à la main</span>
+    ├── rendus/v1, v2…
+    └── .champ/              <span class="c">discussion, journal des coûts</span></pre></div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Sécurité</span>
+    <h2>Ce qui ne sort pas de l'ordinateur</h2>
+    <ul class="plain">
+      <li>Les clés restent dans le coffre du système, jamais dans un fichier ni chez l'agent.</li>
+      <li>Les outils Champ n'écoutent que sur la machine, avec un jeton.</li>
+      <li>L'agent reste dans le dossier du projet.</li>
+      <li>La transcription est locale ; rien ne part chez un fournisseur sans action de la personne.</li>
+    </ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">Livraison</span>
+    <h2>Trois systèmes, un dépôt</h2>
+    <ul class="plain">
+      <li>Cargo pour le cœur, pnpm pour l'interface. Tests Rust, vitest et e2e ; jamais de vrai agent dans les tests, un faux agent ACP rejoue des scénarios.</li>
+      <li>CI sur macOS, Windows et Linux : <code>.dmg</code>, <code>.msi</code>, <code>.AppImage</code>, <code>.deb</code>, <code>.rpm</code>, mises à jour depuis les releases GitHub.</li>
+      <li>À prévoir avant la diffusion publique : compte Apple Developer (99 $ par an) et certificat de signature Windows.</li>
+    </ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">On reprend</span>
+    <h2>Ce qui vient de HyperFrames Studio</h2>
+    <ul class="plain">
+      <li>Les règles HyperFrames pour les agents et les leçons des vidéos déjà réalisées.</li>
+      <li>L'import de charte et les règles apprises.</li>
+      <li>Le format de cartes A2UI, déjà essayé avec succès.</li>
+      <li>L'embarquement de HyperFrames dans l'app de bureau, et la méthode du faux agent.</li>
+    </ul>
+    <p class="muted">On laisse NestJS, PGlite, la file de jobs et les étapes imposées.</p>
+  </section>
+
+  <section>
+    <span class="eyebrow">Plan</span>
+    <h2>Quatre essais, puis huit lots</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Essai</th><th>Question</th></tr></thead>
+      <tbody>
+        <tr><td>E1 · Aperçu</td><td>✅ Oui. Sous Linux, la vidéo passe par un petit serveur HTTP local : WebKitGTK refuse <code>champ://</code> pour les médias.</td></tr>
+        <tr><td>E2 · Agent</td><td>✅ Fait le 27/11 : le client Rust pilote Claude Code (protocole v1), l'outil Champ est appelé par MCP en stdio, les permissions passent par la politique d'autonomie une fois le mode <code>default</code> forcé.</td></tr>
+        <tr><td>E3 · Embarquement</td><td>✅ Installeur d'environ 40 Mo. Node, FFmpeg et Chrome téléchargés au premier lancement, hors de l'updater.</td></tr>
+        <tr><td>E4 · Transcription</td><td>✅ <code>small-q5_1</code> par défaut (environ 28 min pour 1 h sans carte graphique), <code>medium-q5_0</code> en option.</td></tr>
+      </tbody>
+    </table></div>
+    <ol class="rail">
+      <li class="zero"><h3>Les quatre essais</h3><p>Avant toute fondation.</p></li>
+      <li><h3>Squelette</h3><p>App Tauri dans la DA, dossier de travail, arborescence synchronisée, recherche.</p></li>
+      <li><h3>Agent</h3><p>Client ACP, discussion en flux, permissions, autonomie, outils de base, cartes.</p></li>
+      <li><h3>Aperçu et rendu</h3><p>Aperçu en direct, formats et cadre, plein champ, essai, versions, export.</p></li>
+      <li><h3>Partir d'une vidéo</h3><p>Import, copies légères, transcription, sous-titres, résumé, clips.</p></li>
+      <li><h3>Marques</h3><p>Import de charte, fiche, règles apprises, contrôle avant rendu.</p></li>
+      <li><h3>Fournisseurs</h3><p>Fichiers de description, coffre, devis, budget, clé demandée au bon moment.</p></li>
+      <li><h3>Texte, campagne, templates</h3><p>Créer depuis un texte, carrousel et image, enregistrer comme template.</p></li>
+      <li><h3>Livraison</h3><p>Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour.</p></li>
+    </ol>
+    <p class="muted">Plus tard : montage complet dans la timeline, relecture client en ligne, crédits Champ Libre.</p>
+  </section>
+</div>

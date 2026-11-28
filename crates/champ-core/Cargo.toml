@@ -1,0 +1,31 @@
+[package]
+name = "champ-core"
+description = "État de l'app, projets, `projet.json`, versions, politique d'autonomie et budget."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
+ts = ["dep:ts-rs"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+# Écriture atomique : fichier temporaire dans le dossier cible, puis renommage.
+tempfile = { workspace = true }
+# Chemins canoniques sans préfixe `\\?\` sous Windows.
+dunce = "1"
+# `time` plutôt que `chrono` : plus léger, sans dépendance au fuseau local ; RFC 3339 via serde natif.
+time = { version = "0.3", features = ["formatting", "parsing", "serde-well-known"] }
+# Empreinte des consignes écrites (détecte les modifications de la personne).
+sha2 = "0.10"
+# Recherche des exécutables (PATH, PATHEXT et `.cmd` sous Windows).
+which = "6"
+ts-rs = { version = "12", optional = true }

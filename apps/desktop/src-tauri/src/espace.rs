@@ -1,0 +1,700 @@
+//! L'espace de travail ouvert : dossier, index de recherche et surveillance du disque.
+//!
+//! Tout ce module est indépendant de la fenêtre Tauri : les notifications vers l'interface passent par
+//! un [`Emetteur`] que l'app branche sur `emit`, et que les tests branchent sur un canal. Les chemins
+//! échangés avec l'interface sont toujours relatifs au dossier de travail, séparés par `/`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+
+use champ_core::projet::{self, Autonomie, ErreurProjet, Projet, FICHIER_PROJET};
+use champ_fs::nom::valider_nom;
+use champ_fs::{Arbre, Entree, Evenement, Racine, Surveillance};
+use champ_index::{ErreurIndex, Index, Resultat};
+
+/// Message quand une commande arrive sans dossier de travail ouvert.
+pub const AUCUN_DOSSIER: &str = "Aucun dossier de travail n'est ouvert.";
+
+/// Plafond du nombre de résultats d'une recherche.
+const LIMITE_MAX: usize = 200;
+
+/// Ce que l'espace annonce à l'interface.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Notification {
+    /// L'index vient d'être reconstruit : `index:pret`.
+    IndexPret,
+    /// La reconstruction de l'index a échoué : `index:erreur`, avec le message.
+    IndexErreur(String),
+    /// Le disque a changé et l'index est à jour : `arbre:change`, avec l'événement.
+    ArbreChange(Evenement),
+}
+
+/// Fonction qui transmet une [`Notification`] (appelée depuis des fils de travail).
+pub type Emetteur = Arc<dyn Fn(Notification) + Send + Sync>;
+
+/// Ce qui vit tant qu'un dossier de travail est ouvert.
+struct Ouvert {
+    racine: Racine,
+    surveillance: Surveillance,
+}
+
+/// État de l'espace de travail, partagé entre les commandes.
+pub struct EtatEspace {
+    /// Fichier de l'index : un cache, hors du dossier de travail.
+    fichier_index: PathBuf,
+    /// L'index, ouvert à la première ouverture d'un dossier, puis gardé (on le vide à chaque changement).
+    index: Mutex<Option<Arc<Mutex<Index>>>>,
+    ouvert: Mutex<Option<Ouvert>>,
+    /// Numéro de l'ouverture en cours : les fils d'une ouverture précédente s'arrêtent d'eux-mêmes.
+    generation: Arc<AtomicU64>,
+}
+
+fn verrou<T>(m: &Mutex<T>) -> Result<MutexGuard<'_, T>, String> {
+    m.lock()
+        .map_err(|_| "l'état interne de l'app est inaccessible".to_string())
+}
+
+/// Ouvre l'index ; s'il est illisible, c'est un cache : on le supprime et on repart de zéro.
+fn ouvrir_index(fichier: &Path) -> Result<Index, String> {
+    if let Some(parent) = fichier.parent() {
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Impossible de créer le dossier de cache « {} » : {e}",
+                parent.display()
+            )
+        })?;
+    }
+    Index::ouvrir(fichier).or_else(|_| {
+        for suffixe in ["", "-wal", "-shm"] {
+            let mut nom = fichier.as_os_str().to_os_string();
+            nom.push(suffixe);
+            let _ = fs::remove_file(PathBuf::from(nom));
+        }
+        Index::ouvrir(fichier).map_err(|e| e.to_string())
+    })
+}
+
+fn joindre(parent: &str, nom: &str) -> String {
+    if parent.is_empty() {
+        nom.to_string()
+    } else {
+        format!("{parent}/{nom}")
+    }
+}
+
+/// Projets présents sous `relatif` (lui-même compris), sans descendre dans un projet ni dans un dossier
+/// caché. Sert quand un dossier entier apparaît d'un coup (déplacé ou copié depuis l'extérieur).
+fn projets_sous(racine: &Path, relatif: &str) -> Vec<String> {
+    fn collecter(absolu: &Path, relatif: &str, sortie: &mut Vec<String>) {
+        if !absolu.is_dir() {
+            return;
+        }
+        if absolu.join(FICHIER_PROJET).is_file() {
+            sortie.push(relatif.to_string());
+            return;
+        }
+        let Ok(lecture) = fs::read_dir(absolu) else {
+            return;
+        };
+        for entree in lecture.flatten() {
+            // `file_type` ne suit pas les liens symboliques : pas de boucle possible.
+            if !entree.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            let Some(nom) = entree.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if !nom.starts_with('.') {
+                collecter(&entree.path(), &joindre(relatif, &nom), sortie);
+            }
+        }
+    }
+    let mut absolu = racine.to_path_buf();
+    absolu.extend(relatif.split('/').filter(|s| !s.is_empty()));
+    let mut sortie = Vec::new();
+    collecter(&absolu, relatif, &mut sortie);
+    sortie
+}
+
+/// Met l'index à jour pour un événement du disque. En cas d'échec, on relit tout : l'index n'est qu'un cache.
+fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
+    let Ok(mut index) = index.lock() else {
+        return;
+    };
+    let resultat: Result<(), ErreurIndex> = match evenement {
+        Evenement::Cree { chemin } => projets_sous(racine, chemin)
+            .iter()
+            .try_for_each(|p| index.indexer_projet(racine, p)),
+        Evenement::ProjetModifie { chemin_projet } => index.indexer_projet(racine, chemin_projet),
+        Evenement::Supprime { chemin } => index.retirer(chemin),
+        // Après le déplacement des chemins déjà connus, on relit le disque sous `vers` : un
+        // renommage ne doit pas dépendre de ce que l'index contenait (entrée absente ou déjà retirée).
+        Evenement::Renomme { de, vers } => index.renommer(racine, de, vers).and_then(|()| {
+            projets_sous(racine, vers)
+                .iter()
+                .try_for_each(|p| index.indexer_projet(racine, p))
+        }),
+        Evenement::Rescanner => index.reconstruire(racine),
+    };
+    if let Err(e) = resultat {
+        eprintln!("Index : mise à jour impossible ({e}), reconstruction complète.");
+        let _ = index.reconstruire(racine);
+    }
+}
+
+impl EtatEspace {
+    /// État sans dossier ouvert ; l'index vivra dans `fichier_index`.
+    pub fn nouveau(fichier_index: PathBuf) -> Self {
+        Self {
+            fichier_index,
+            index: Mutex::new(None),
+            ouvert: Mutex::new(None),
+            generation: Arc::new(AtomicU64::new(0)),
+        }
+    }
+
+    fn index_partage(&self) -> Result<Arc<Mutex<Index>>, String> {
+        let mut garde = verrou(&self.index)?;
+        if let Some(i) = garde.as_ref() {
+            return Ok(Arc::clone(i));
+        }
+        let i = Arc::new(Mutex::new(ouvrir_index(&self.fichier_index)?));
+        *garde = Some(Arc::clone(&i));
+        Ok(i)
+    }
+
+    /// Ouvre `dossier` comme dossier de travail, en remplaçant proprement l'espace précédent.
+    ///
+    /// L'index est reconstruit dans un fil à part (puis [`Notification::IndexPret`]) ; la surveillance
+    /// démarre tout de suite. Chaque événement du disque est transmis à un fil de travail qui met l'index
+    /// à jour puis notifie : le fil de la surveillance ne fait que passer la main.
+    pub fn ouvrir(&self, dossier: &Path, emettre: Emetteur) -> Result<(), String> {
+        let mut ouvert = verrou(&self.ouvert)?;
+        let racine = Racine::ouvrir(dossier).map_err(|e| e.to_string())?;
+        let index = self.index_partage()?;
+        let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
+        if let Some(ancien) = ouvert.take() {
+            ancien.surveillance.arreter();
+        }
+        let chemin = racine.chemin().to_path_buf();
+
+        let (envoi, reception) = mpsc::channel::<Evenement>();
+        let surveillance = Surveillance::demarrer(&racine, move |e| {
+            let _ = envoi.send(e);
+        })
+        .map_err(|e| e.to_string())?;
+        {
+            let (index, chemin, emettre) = (index.clone(), chemin.clone(), emettre.clone());
+            let courante = Arc::clone(&self.generation);
+            // Le fil se termine quand la surveillance est lâchée (l'émetteur du canal disparaît).
+            std::thread::spawn(move || {
+                for evenement in reception {
+                    if courante.load(Ordering::SeqCst) != generation {
+                        break;
+                    }
+                    appliquer(&index, &chemin, &evenement);
+                    emettre(Notification::ArbreChange(evenement));
+                }
+            });
+        }
+
+        let courante = Arc::clone(&self.generation);
+        tauri::async_runtime::spawn_blocking(move || {
+            let resultat = {
+                let Ok(mut index) = index.lock() else {
+                    return;
+                };
+                // Un dossier a pu être ouvert entre-temps : ce travail ne servirait plus à rien.
+                if courante.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                index.reconstruire(&chemin)
+            };
+            // Le verrou est lâché avant de notifier.
+            if courante.load(Ordering::SeqCst) != generation {
+                return;
+            }
+            emettre(match resultat {
+                Ok(()) => Notification::IndexPret,
+                Err(e) => Notification::IndexErreur(e.to_string()),
+            });
+        });
+
+        *ouvert = Some(Ouvert {
+            racine,
+            surveillance,
+        });
+        Ok(())
+    }
+
+    /// La racine du dossier ouvert (copie : aucun verrou n'est gardé ensuite).
+    fn racine(&self) -> Result<Racine, String> {
+        verrou(&self.ouvert)?
+            .as_ref()
+            .map(|o| o.racine.clone())
+            .ok_or_else(|| AUCUN_DOSSIER.to_string())
+    }
+
+    /// Chemin absolu du dossier de travail ouvert, s'il y en a un.
+    #[cfg(test)]
+    fn chemin_ouvert(&self) -> Option<PathBuf> {
+        self.racine().ok().map(|r| r.chemin().to_path_buf())
+    }
+
+    /// L'arbre des dossiers et des projets.
+    pub fn arbre_lire(&self) -> Result<Arbre, String> {
+        champ_fs::scanner(&self.racine()?).map_err(|e| e.to_string())
+    }
+
+    /// Le contenu d'un dossier, fichiers compris.
+    pub fn dossier_lister(&self, chemin: &str) -> Result<Vec<Entree>, String> {
+        champ_fs::lister(&self.racine()?, chemin).map_err(|e| e.to_string())
+    }
+
+    /// Crée un dossier et renvoie son chemin relatif.
+    pub fn dossier_creer(&self, parent: &str, nom: &str) -> Result<String, String> {
+        champ_fs::creer_dossier(&self.racine()?, parent, nom).map_err(|e| e.to_string())
+    }
+
+    /// Renomme un élément et renvoie son nouveau chemin relatif.
+    pub fn element_renommer(&self, chemin: &str, nouveau_nom: &str) -> Result<String, String> {
+        champ_fs::renommer(&self.racine()?, chemin, nouveau_nom).map_err(|e| e.to_string())
+    }
+
+    /// Déplace un élément dans un autre dossier et renvoie son nouveau chemin relatif.
+    pub fn element_deplacer(&self, chemin: &str, nouveau_parent: &str) -> Result<String, String> {
+        champ_fs::deplacer(&self.racine()?, chemin, nouveau_parent).map_err(|e| e.to_string())
+    }
+
+    /// Envoie un élément à la corbeille et renvoie le chemin relatif du dossier qui le contenait.
+    pub fn element_supprimer(&self, chemin: &str) -> Result<String, String> {
+        champ_fs::supprimer(&self.racine()?, chemin).map_err(|e| e.to_string())
+    }
+
+    /// Crée un projet (dossier, `projet.json`, sous-dossiers) et renvoie son chemin relatif.
+    pub fn projet_creer(&self, parent: &str, nom: &str) -> Result<String, String> {
+        let racine = self.racine()?;
+        // Mêmes règles que pour un dossier : pas d'espace autour, pas de point au début.
+        valider_nom(nom).map_err(|e| e.to_string())?;
+        let dossier = racine.resoudre(parent).map_err(|e| e.to_string())?;
+        if !dossier.is_dir() {
+            return Err(format!("« {parent} » n'est pas un dossier."));
+        }
+        let (cree, _) = projet::creer_projet(&dossier, nom).map_err(|e| match e {
+            ErreurProjet::DejaExistant(_) => format!("« {nom} » existe déjà ici."),
+            autre => autre.to_string(),
+        })?;
+        racine.relatif(&cree).map_err(|e| e.to_string())
+    }
+
+    /// Un projet de l'espace : son chemin relatif normalisé et son dossier. Refuse un chemin hors du
+    /// dossier de travail ou un dossier sans `projet.json`.
+    pub fn dossier_projet(&self, chemin: &str) -> Result<(String, PathBuf), String> {
+        let racine = self.racine()?;
+        let dossier = racine.resoudre(chemin).map_err(|e| e.to_string())?;
+        if !projet::est_projet(&dossier) {
+            return Err(format!("« {chemin} » n'est pas un projet."));
+        }
+        let relatif = racine.relatif(&dossier).map_err(|e| e.to_string())?;
+        Ok((relatif, dossier))
+    }
+
+    /// Le contenu du `projet.json` d'un projet.
+    pub fn projet_lire(&self, chemin: &str) -> Result<Projet, String> {
+        let dossier = self.racine()?.resoudre(chemin).map_err(|e| e.to_string())?;
+        projet::lire(&dossier).map_err(|e| match e {
+            ErreurProjet::FichierAbsent(_) => format!("« {chemin} » n'est pas un projet."),
+            autre => autre.to_string(),
+        })
+    }
+
+    /// Change le niveau d'autonomie d'un projet : relit `projet.json`, modifie ce seul champ
+    /// (les autres, y compris inconnus, sont conservés) et réécrit de façon atomique.
+    pub fn projet_autonomie_ecrire(
+        &self,
+        chemin: &str,
+        autonomie: Autonomie,
+    ) -> Result<Projet, String> {
+        let dossier = self.racine()?.resoudre(chemin).map_err(|e| e.to_string())?;
+        let mut projet = projet::lire(&dossier).map_err(|e| match e {
+            ErreurProjet::FichierAbsent(_) => format!("« {chemin} » n'est pas un projet."),
+            autre => autre.to_string(),
+        })?;
+        projet.autonomie = autonomie;
+        projet::ecrire(&dossier, &projet).map_err(|e| e.to_string())?;
+        Ok(projet)
+    }
+
+    /// Cherche des projets dans l'index (attend la fin d'une reconstruction en cours).
+    pub fn chercher(&self, texte: &str, limite: usize) -> Result<Vec<Resultat>, String> {
+        let racine = self.racine()?;
+        let index = self.index_partage()?;
+        let mut index = verrou(&index)?;
+        let resultats = index
+            .chercher(texte, limite.clamp(1, LIMITE_MAX))
+            .map_err(|e| e.to_string())?;
+        // L'index n'est qu'un cache : un projet créé puis renommé dans la même fenêtre de
+        // regroupement de la surveillance n'arrive qu'en « créé » au nouveau nom, et l'ancienne
+        // entrée resterait. On ne montre que ce qui existe encore sur le disque, et on retire le reste.
+        let (presents, fantomes): (Vec<_>, Vec<_>) = resultats.into_iter().partition(|r| {
+            racine
+                .resoudre(&r.chemin_relatif)
+                .is_ok_and(|absolu| absolu.join(FICHIER_PROJET).is_file())
+        });
+        for fantome in &fantomes {
+            let _ = index.retirer(&fantome.chemin_relatif);
+        }
+        Ok(presents)
+    }
+
+    /// Chemin absolu à montrer dans le gestionnaire de fichiers, et vrai si c'est un dossier (on
+    /// l'ouvre) ou faux si c'est un fichier (on le met en évidence dans son dossier).
+    pub fn chemin_a_ouvrir(&self, chemin: &str) -> Result<(PathBuf, bool), String> {
+        let absolu = self.racine()?.resoudre(chemin).map_err(|e| e.to_string())?;
+        if !absolu.exists() {
+            return Err(format!("« {chemin} » est introuvable."));
+        }
+        let dossier = absolu.is_dir();
+        Ok((absolu, dossier))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
+    use std::time::{Duration, Instant};
+    use tempfile::TempDir;
+
+    const ATTENTE: Duration = Duration::from_secs(15);
+
+    /// État ouvert sur un dossier de travail temporaire, avec le canal des notifications.
+    fn cadre() -> (TempDir, TempDir, EtatEspace, Receiver<Notification>) {
+        let travail = TempDir::new().unwrap();
+        let cache = TempDir::new().unwrap();
+        let etat = EtatEspace::nouveau(cache.path().join("index.sqlite"));
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emettre: Emetteur = Arc::new(move |n| {
+            let _ = tx.lock().unwrap().send(n);
+        });
+        etat.ouvrir(travail.path(), emettre).unwrap();
+        attendre(&rx, |n| *n == Notification::IndexPret);
+        (travail, cache, etat, rx)
+    }
+
+    /// Attend, au plus `ATTENTE`, une notification qui satisfait `ok`.
+    fn attendre(rx: &Receiver<Notification>, ok: impl Fn(&Notification) -> bool) {
+        let fin = Instant::now() + ATTENTE;
+        loop {
+            let reste = fin.saturating_duration_since(Instant::now());
+            match rx.recv_timeout(reste) {
+                Ok(n) if ok(&n) => return,
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => panic!("notification attendue, rien reçu"),
+                Err(RecvTimeoutError::Disconnected) => panic!("canal fermé"),
+            }
+        }
+    }
+
+    /// Cherche `texte` jusqu'à le trouver, en laissant passer les notifications.
+    fn trouver(etat: &EtatEspace, rx: &Receiver<Notification>, texte: &str) -> Vec<Resultat> {
+        let fin = Instant::now() + ATTENTE;
+        loop {
+            let r = etat.chercher(texte, 10).unwrap();
+            if !r.is_empty() {
+                return r;
+            }
+            assert!(Instant::now() < fin, "« {texte} » jamais indexé");
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn dossier_projet_exige_un_projet_dans_le_dossier_de_travail() {
+        let (travail, _cache, etat, _rx) = cadre();
+        let cree = etat.projet_creer("", "Film").unwrap();
+        std::fs::create_dir(travail.path().join("vide")).unwrap();
+        let (cle, dossier) = etat.dossier_projet(&cree).unwrap();
+        assert_eq!(cle, "Film");
+        assert!(dossier.join(FICHIER_PROJET).is_file());
+        assert!(etat
+            .dossier_projet("vide")
+            .unwrap_err()
+            .contains("n'est pas un projet"));
+        assert!(etat.dossier_projet("../autre").is_err());
+        assert!(etat.dossier_projet("absent").is_err());
+    }
+
+    #[test]
+    fn sans_dossier_ouvert_chaque_commande_le_dit() {
+        let cache = TempDir::new().unwrap();
+        let etat = EtatEspace::nouveau(cache.path().join("index.sqlite"));
+        let erreurs = [
+            etat.arbre_lire().err(),
+            etat.dossier_lister("").err(),
+            etat.dossier_creer("", "a").err(),
+            etat.element_renommer("a", "b").err(),
+            etat.element_deplacer("a", "").err(),
+            etat.element_supprimer("a").err(),
+            etat.projet_creer("", "a").err(),
+            etat.projet_lire("a").err(),
+            etat.dossier_projet("a").err(),
+            etat.chercher("a", 5).err(),
+            etat.chemin_a_ouvrir("a").err(),
+        ];
+        for e in erreurs {
+            assert_eq!(e.as_deref(), Some(AUCUN_DOSSIER));
+        }
+    }
+
+    #[test]
+    fn ouvrir_un_dossier_inexistant_echoue_sans_rien_ouvrir() {
+        let t = TempDir::new().unwrap();
+        let etat = EtatEspace::nouveau(t.path().join("cache/index.sqlite"));
+        let emettre: Emetteur = Arc::new(|_| {});
+        assert!(etat.ouvrir(&t.path().join("absent"), emettre).is_err());
+        assert_eq!(etat.chemin_ouvert(), None);
+    }
+
+    #[test]
+    fn creer_renommer_deplacer_et_lister() {
+        let (_t, _c, etat, _rx) = cadre();
+        assert_eq!(etat.dossier_creer("", "Clients").unwrap(), "Clients");
+        assert_eq!(
+            etat.dossier_creer("Clients", "Lumen").unwrap(),
+            "Clients/Lumen"
+        );
+        assert_eq!(etat.dossier_creer("", "Archives").unwrap(), "Archives");
+        assert_eq!(
+            etat.element_renommer("Clients/Lumen", "Lumen 2026")
+                .unwrap(),
+            "Clients/Lumen 2026"
+        );
+        assert_eq!(
+            etat.element_deplacer("Clients/Lumen 2026", "Archives")
+                .unwrap(),
+            "Archives/Lumen 2026"
+        );
+        let noms: Vec<_> = etat
+            .dossier_lister("Archives")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.nom)
+            .collect();
+        assert_eq!(noms, ["Lumen 2026"]);
+        let arbre = etat.arbre_lire().unwrap();
+        let racine: Vec<_> = arbre
+            .racine
+            .enfants
+            .iter()
+            .map(|n| n.nom.as_str())
+            .collect();
+        assert_eq!(racine, ["Archives", "Clients"]);
+    }
+
+    #[test]
+    fn les_refus_sont_des_messages_lisibles() {
+        let (_t, _c, etat, _rx) = cadre();
+        etat.dossier_creer("", "A").unwrap();
+        assert!(etat
+            .dossier_creer("", "A")
+            .unwrap_err()
+            .contains("existe déjà"));
+        assert!(etat
+            .dossier_creer("", "a/b")
+            .unwrap_err()
+            .contains("interdit"));
+        assert!(etat
+            .dossier_creer("", ".cache")
+            .unwrap_err()
+            .contains("caché"));
+        assert!(etat.dossier_creer("", " A").unwrap_err().contains("espace"));
+        assert!(etat
+            .dossier_lister("nulle-part")
+            .unwrap_err()
+            .contains("introuvable"));
+    }
+
+    #[test]
+    fn rien_ne_sort_du_dossier_de_travail() {
+        let (_t, _c, etat, _rx) = cadre();
+        etat.dossier_creer("", "A").unwrap();
+        for chemin in ["../dehors", "/etc/passwd", "A/../../x"] {
+            assert!(etat.element_supprimer(chemin).is_err(), "{chemin}");
+            assert!(etat.element_renommer(chemin, "x").is_err(), "{chemin}");
+            assert!(etat.element_deplacer(chemin, "A").is_err(), "{chemin}");
+            assert!(etat.dossier_lister(chemin).is_err(), "{chemin}");
+            assert!(etat.projet_lire(chemin).is_err(), "{chemin}");
+            assert!(etat.chemin_a_ouvrir(chemin).is_err(), "{chemin}");
+        }
+        assert!(etat.element_deplacer("A", "../dehors").is_err());
+        assert!(etat.projet_creer("../dehors", "P").is_err());
+        // La racine elle-même est protégée.
+        assert!(etat.element_supprimer("").is_err());
+    }
+
+    #[test]
+    fn projet_autonomie_ecrire_change_seulement_l_autonomie() {
+        let (t, _c, etat, _rx) = cadre();
+        let chemin = etat.projet_creer("", "P").unwrap();
+        let fichier = t.path().join("P/projet.json");
+        let texte = fs::read_to_string(&fichier).unwrap();
+        let texte = texte.replacen('{', "{\"inconnu\":{\"a\":[1,2]},", 1);
+        fs::write(&fichier, texte).unwrap();
+
+        let ecrit = etat
+            .projet_autonomie_ecrire(&chemin, Autonomie::FaisEtMontre)
+            .unwrap();
+        assert_eq!(ecrit.autonomie, Autonomie::FaisEtMontre);
+
+        let relu = fs::read_to_string(&fichier).unwrap();
+        assert!(relu.contains("\"autonomie\": \"fais_et_montre\""), "{relu}");
+        assert!(relu.contains("\"inconnu\""), "{relu}");
+        assert!(relu.contains("\"nom\": \"P\""), "{relu}");
+        assert_eq!(
+            etat.projet_lire(&chemin).unwrap().autonomie,
+            Autonomie::FaisEtMontre
+        );
+
+        // Garde de chemin : hors du dossier de travail, ou pas un projet.
+        assert!(etat
+            .projet_autonomie_ecrire("../dehors", Autonomie::DemandeTout)
+            .is_err());
+        etat.dossier_creer("", "Vide").unwrap();
+        assert!(etat
+            .projet_autonomie_ecrire("Vide", Autonomie::DemandeTout)
+            .unwrap_err()
+            .contains("n'est pas un projet"));
+    }
+
+    #[test]
+    fn projet_creer_puis_lire_puis_chercher_le_trouve() {
+        let (t, _c, etat, rx) = cadre();
+        etat.dossier_creer("", "Clients").unwrap();
+        let chemin = etat.projet_creer("Clients", "Campagne printemps").unwrap();
+        assert_eq!(chemin, "Clients/Campagne printemps");
+        assert!(t
+            .path()
+            .join("Clients/Campagne printemps/projet.json")
+            .is_file());
+
+        let projet = etat.projet_lire(&chemin).unwrap();
+        assert_eq!(projet.nom, "Campagne printemps");
+
+        let trouves = trouver(&etat, &rx, "camp print");
+        assert_eq!(trouves[0].chemin_relatif, chemin);
+
+        assert!(etat
+            .projet_creer("Clients", "Campagne printemps")
+            .unwrap_err()
+            .contains("existe déjà"));
+        assert!(etat
+            .projet_lire("Clients")
+            .unwrap_err()
+            .contains("n'est pas un projet"));
+        let (absolu, dossier) = etat.chemin_a_ouvrir(&chemin).unwrap();
+        assert!(dossier && absolu.ends_with("Campagne printemps"));
+    }
+
+    #[test]
+    fn la_surveillance_met_l_index_a_jour_puis_previent() {
+        let (t, _c, etat, rx) = cadre();
+        // Un projet apparaît sur le disque, sans passer par l'app.
+        let (_, _) = projet::creer_projet(t.path(), "Atelier Lumen").unwrap();
+        attendre(&rx, |n| matches!(n, Notification::ArbreChange(_)));
+        let trouves = trouver(&etat, &rx, "lumen");
+        assert_eq!(trouves[0].chemin_relatif, "Atelier Lumen");
+
+        // Renommé : l'index suit (le nom du projet reste celui de son `projet.json`).
+        etat.element_renommer("Atelier Lumen", "Studio Lumen")
+            .unwrap();
+        let fin = Instant::now() + ATTENTE;
+        // Sous Windows (et parfois macOS), un renommage arrive en « supprimé » puis « créé » :
+        // entre les deux, la recherche peut ne rien trouver. On attend l'état final.
+        while etat
+            .chercher("lumen", 10)
+            .unwrap()
+            .first()
+            .map(|r| r.chemin_relatif.as_str())
+            != Some("Studio Lumen")
+        {
+            assert!(Instant::now() < fin, "renommage jamais suivi par l'index");
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+        }
+
+        // Supprimé du disque : il disparaît de l'index.
+        fs::remove_dir_all(t.path().join("Studio Lumen")).unwrap();
+        let fin = Instant::now() + ATTENTE;
+        while !etat.chercher("lumen", 10).unwrap().is_empty() {
+            assert!(Instant::now() < fin, "projet jamais retiré de l'index");
+            let _ = rx.recv_timeout(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn un_dossier_de_projets_depose_d_un_coup_est_indexe() {
+        let (t, _c, etat, rx) = cadre();
+        let ailleurs = TempDir::new().unwrap();
+        fs::create_dir(ailleurs.path().join("lot")).unwrap();
+        projet::creer_projet(ailleurs.path().join("lot"), "Interieur").unwrap();
+        fs::rename(ailleurs.path().join("lot"), t.path().join("lot")).unwrap();
+        let trouves = trouver(&etat, &rx, "interieur");
+        assert_eq!(trouves[0].chemin_relatif, "lot/Interieur");
+    }
+
+    #[test]
+    fn une_entree_fantome_de_l_index_n_est_pas_montree_et_est_retiree() {
+        let (t, _c, etat, rx) = cadre();
+        projet::creer_projet(t.path(), "Atelier Lumen").unwrap();
+        trouver(&etat, &rx, "lumen");
+        // On fabrique un fantôme : l'index croit le projet ailleurs, où rien n'existe.
+        {
+            let index = etat.index_partage().unwrap();
+            let mut index = index.lock().unwrap();
+            index
+                .renommer(t.path(), "Atelier Lumen", "Disparu/Atelier Lumen")
+                .unwrap();
+            assert_eq!(index.chercher("lumen", 10).unwrap().len(), 1);
+        }
+        assert!(etat.chercher("lumen", 10).unwrap().is_empty());
+        // Et il a été retiré de l'index lui-même.
+        let index = etat.index_partage().unwrap();
+        assert!(index
+            .lock()
+            .unwrap()
+            .chercher("lumen", 10)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn changer_de_dossier_remplace_l_espace_et_l_index() {
+        let (t, _c, etat, rx) = cadre();
+        projet::creer_projet(t.path(), "Ancien").unwrap();
+        trouver(&etat, &rx, "ancien");
+
+        let autre = TempDir::new().unwrap();
+        projet::creer_projet(autre.path(), "Nouveau").unwrap();
+        let (tx, rx2) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let emettre: Emetteur = Arc::new(move |n| {
+            let _ = tx.lock().unwrap().send(n);
+        });
+        etat.ouvrir(autre.path(), emettre).unwrap();
+        attendre(&rx2, |n| *n == Notification::IndexPret);
+
+        assert!(etat.chercher("ancien", 5).unwrap().is_empty());
+        assert_eq!(etat.chercher("nouveau", 5).unwrap().len(), 1);
+        assert_eq!(
+            etat.chemin_ouvert().unwrap(),
+            Racine::ouvrir(autre.path()).unwrap().chemin()
+        );
+        // L'ancienne surveillance est arrêtée : plus rien ne vient de l'ancien dossier.
+        projet::creer_projet(t.path(), "Apres").unwrap();
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(etat.chercher("apres", 5).unwrap().is_empty());
+    }
+}

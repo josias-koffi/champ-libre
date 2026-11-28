@@ -1,0 +1,101 @@
+# CI de Champ Libre : format, interface, Rust et construction de l'app sur Linux, macOS et Windows.
+name: CI
+
+on:
+  push:
+    branches: [main, "lot/**"]
+  pull_request:
+
+# Une seule exécution par branche : la plus récente annule les précédentes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  # Le format ne dépend pas du système : une seule fois, sur Linux.
+  format:
+    name: Format Rust
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  verifier:
+    name: Vérifier (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      # Sous Windows, on garde les fins de ligne LF pour que rustfmt et eslint soient d'accord.
+      - name: Fins de ligne (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # Dépendances système de Tauri 2 (Linux seulement).
+      - name: Paquets système (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      # La version de pnpm est lue dans `packageManager` (package.json racine).
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Faux agent ACP
+        run: node --test "crates/champ-agent/tests/faux-agent/*.test.mjs"
+
+      # Interface. Le build précède clippy : `tauri::generate_context!` exige `apps/desktop/ui/dist`.
+      - run: pnpm --filter ui typecheck
+      - run: pnpm --filter ui lint
+      - run: pnpm --filter ui test
+      - run: pnpm --filter ui build
+
+      # Rust. La chaîne d'outils vient de `rust-toolchain.toml` (stable, clippy, rustfmt).
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Les tests `#[ignore]` (vraie corbeille) ne sont pas lancés : c'est le comportement par défaut.
+      - run: cargo test --workspace
+
+      # `cargo test` régénère les types TypeScript : ils doivent correspondre à ce qui est enregistré.
+      - name: Types TypeScript à jour
+        if: runner.os == 'Linux'
+        # `git status` voit aussi un type nouveau resté hors du dépôt, ce que `git diff` ne voit pas.
+        run: |
+          changements=$(git status --porcelain -- apps/desktop/ui/src/types)
+          if [ -n "$changements" ]; then
+            echo "Types TypeScript à régénérer (cargo test) puis à commiter :"
+            echo "$changements"
+            git diff -- apps/desktop/ui/src/types
+            exit 1
+          fi
+
+      # Vérifie que l'app se construit partout ; paquets et signature viendront au lot L8.
+      - run: pnpm --filter ui tauri build --debug --no-bundle

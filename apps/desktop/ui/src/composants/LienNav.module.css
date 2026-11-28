@@ -1,0 +1,23 @@
+.lien {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--rayon-m);
+  color: var(--texte-doux);
+}
+
+.lien:hover {
+  background: var(--surface);
+  color: var(--texte);
+}
+
+.actif {
+  background: var(--surface-survol);
+  color: var(--texte);
+  font-weight: 500;
+}
+
+.actif svg {
+  color: var(--accent);
+}

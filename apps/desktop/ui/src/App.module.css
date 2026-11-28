@@ -1,0 +1,40 @@
+/* Bande de titre en haut, l'écran occupe la hauteur restante. */
+.racine {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.contenu {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* Message discret en bas de l'écran (projet disparu du disque, par exemple). */
+.avis {
+  position: fixed;
+  left: 50%;
+  bottom: var(--espace-4);
+  transform: translateX(-50%);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  max-width: min(640px, calc(100vw - 2 * var(--espace-4)));
+  padding: var(--espace-2) var(--espace-3);
+  border: 1px solid var(--bordure);
+  border-radius: var(--rayon-m);
+  background: var(--surface-survol);
+  color: var(--texte);
+}
+.fermer {
+  border: 0;
+  background: none;
+  color: var(--texte-doux);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.fermer:hover { color: var(--accent); }

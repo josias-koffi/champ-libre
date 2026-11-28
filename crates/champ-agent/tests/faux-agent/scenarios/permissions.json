@@ -1,0 +1,8 @@
+{ "mode_initial": "default",
+  "tours": [ [
+    { "dire": "Je regarde le projet." },
+    { "permission": { "id": "t1", "genre": "edit", "titre": "Écrire index.html", "chemin": "index.html" } },
+    { "permission": { "id": "t2", "genre": "edit", "titre": "Écrire ~/.bashrc", "chemin": "../../.bashrc" } },
+    { "permission": { "id": "t3", "genre": "execute", "titre": "npx hyperframes render" } },
+    { "dire": "Écriture projet : {{t1}} · hors projet : {{t2}} · commande : {{t3}}." }
+  ] ] }

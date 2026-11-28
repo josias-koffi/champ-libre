@@ -1,0 +1,20 @@
+.puce {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: var(--rayon-pilule);
+  border: 1px solid var(--bordure);
+  background: var(--puce-fond);
+  color: var(--texte);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.puce:hover {
+  border-color: var(--accent);
+}
+
+.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-texte);
+}

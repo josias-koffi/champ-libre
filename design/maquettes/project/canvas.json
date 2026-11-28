@@ -1,0 +1,28 @@
+{
+  "v": 3,
+  "createdOnFiles": {"v": 1, "at": "2026-11-27T15:00:00Z"},
+  "title": "Champ Libre · Maquettes",
+  "launch": {"view": "canvas"},
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {"x": 0, "y": 0, "w": 1440, "h": 900, "title": "Projets · arborescence", "expand": "fill", "is_interactive": true},
+    "Projet.dc.html": {"x": 1520, "y": 0, "w": 1440, "h": 900, "title": "Projet · discussion et image", "expand": "fill", "is_interactive": true},
+    "PleinChamp.dc.html": {"x": 3040, "y": 0, "w": 1440, "h": 900, "title": "Projet · mode plein champ", "expand": "fill", "is_interactive": true},
+    "Onboarding1.dc.html": {"x": 0, "y": 1400, "w": 1440, "h": 900, "title": "Onboarding 1 · Bienvenue", "expand": "fill", "is_interactive": true},
+    "Onboarding2.dc.html": {"x": 1520, "y": 1400, "w": 1440, "h": 900, "title": "Onboarding 2 · Ton agent", "expand": "fill", "is_interactive": true},
+    "Onboarding3.dc.html": {"x": 3040, "y": 1400, "w": 1440, "h": 900, "title": "Onboarding 3 · Ta marque", "expand": "fill", "is_interactive": true},
+    "Onboarding4.dc.html": {"x": 4560, "y": 1400, "w": 1440, "h": 900, "title": "Onboarding 4 · Ta première vidéo", "expand": "fill", "is_interactive": true},
+    "Marque.dc.html": {"x": 0, "y": 2800, "w": 1440, "h": 900, "title": "Marque · fiche et règles apprises", "expand": "fill", "is_interactive": true},
+    "Fournisseurs.dc.html": {"x": 1520, "y": 2800, "w": 1440, "h": 900, "title": "Réglages · fournisseurs et clés", "expand": "fill", "is_interactive": true},
+    "CleDiscussion.dc.html": {"x": 3040, "y": 2800, "w": 1440, "h": 900, "title": "Projet · clé demandée au bon moment", "expand": "fill", "is_interactive": true},
+    "Export.dc.html": {"x": 4560, "y": 2800, "w": 1440, "h": 900, "title": "Projet · export multi-formats", "expand": "fill", "is_interactive": true},
+    "Timeline.dc.html": {"x": 6080, "y": 2800, "w": 1440, "h": 900, "title": "Projet · timeline ouverte", "expand": "fill"}
+  },
+  "order": ["Main.dc.html", "Projet.dc.html", "PleinChamp.dc.html", "Onboarding1.dc.html", "Onboarding2.dc.html", "Onboarding3.dc.html", "Onboarding4.dc.html", "Marque.dc.html", "Fournisseurs.dc.html", "CleDiscussion.dc.html", "Export.dc.html", "Timeline.dc.html"],
+  "notes": {
+    "titre": {"x": 0, "y": -300, "text": "Champ Libre · écrans de la v1", "kind": "title1", "maxW": 4480},
+    "onboarding": {"x": 0, "y": 1100, "text": "Premier lancement · onboarding", "kind": "title1", "maxW": 6000},
+    "reglages": {"x": 0, "y": 2500, "text": "Marques, fournisseurs, export et timeline", "kind": "title1", "maxW": 7520}
+  },
+  "designSystems": []
+}

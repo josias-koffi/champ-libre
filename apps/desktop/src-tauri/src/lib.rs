@@ -1,0 +1,801 @@
+//! Cœur de l'application de bureau Champ Libre.
+
+pub mod agent;
+pub mod cartes;
+pub mod discussion;
+mod espace;
+pub mod sessions;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use champ_core::agents::{GenreAgent, Recherche};
+use champ_core::consignes;
+use champ_core::projet::{Autonomie, Projet};
+use champ_core::reglages::{self, AffichageProjet, ErreurReglages, Reglages};
+use champ_fs::{Arbre, Entree};
+use champ_index::Resultat;
+use serde::Serialize;
+use tauri::{Emitter, Manager, State};
+
+use agent::EtatAgent;
+use cartes::ReponseCarte;
+use discussion::EntreeDiscussion;
+use espace::{Emetteur, EtatEspace, Notification};
+use sessions::{ConfigAgents, EtatAgents, Sortie, StatutSession};
+
+/// Réglages de l'app, chargés au démarrage, avec le dossier où ils sont enregistrés.
+struct EtatReglages {
+    dossier_config: PathBuf,
+    reglages: Mutex<Reglages>,
+    /// Message gardé si `reglages.json` n'a pas pu être lu au démarrage.
+    avertissement_lecture: Mutex<Option<String>>,
+}
+
+/// Ce que l'interface sait du dossier de travail.
+#[derive(Debug, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct EtatDossier {
+    /// Dossier déjà choisi, s'il y en a un.
+    pub actuel: Option<String>,
+    /// Dossier proposé à la personne : Documents/Champ Libre.
+    pub propose: String,
+    /// Message à montrer à la personne (réglages illisibles, dossier disparu).
+    pub avertissement: Option<String>,
+}
+
+/// Renvoie la version du paquet, pour que l'interface l'affiche.
+#[tauri::command]
+fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
+fn texte(chemin: &Path) -> String {
+    chemin.to_string_lossy().into_owned()
+}
+
+fn etat_dossier(etat: &EtatReglages, documents: &Path) -> Result<EtatDossier, String> {
+    let garde = etat
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?;
+    let defaut = texte(&reglages::dossier_travail_par_defaut(documents));
+    let enregistre = garde
+        .dossier_travail
+        .as_deref()
+        .filter(|c| !c.as_os_str().is_empty());
+    Ok(match enregistre {
+        Some(c) if c.is_dir() => EtatDossier {
+            actuel: Some(texte(c)),
+            propose: defaut,
+            avertissement: None,
+        },
+        // Disparu ou devenu un fichier : on revient à la bienvenue, sans effacer l'ancien chemin.
+        Some(c) => EtatDossier {
+            actuel: None,
+            propose: texte(c),
+            avertissement: Some(format!(
+                "Le dossier « {} » est introuvable. Choisis-le à nouveau, ou un autre.",
+                c.display()
+            )),
+        },
+        None => EtatDossier {
+            actuel: None,
+            propose: defaut,
+            avertissement: etat
+                .avertissement_lecture
+                .lock()
+                .ok()
+                .and_then(|a| a.clone()),
+        },
+    })
+}
+
+/// Message montré quand `reglages.json` n'a pas pu être lu au démarrage.
+fn avertissement_de_lecture(e: &ErreurReglages) -> String {
+    let detail = match e {
+        ErreurReglages::JsonInvalide { ligne, colonne, .. } => {
+            format!("erreur ligne {ligne}, colonne {colonne}")
+        }
+        autre => autre.to_string(),
+    };
+    format!(
+        "Tes réglages n'ont pas pu être lus ({detail}) : choisis à nouveau ton dossier de travail. \
+         L'ancien fichier est gardé à côté."
+    )
+}
+
+/// Prépare le dossier, l'enregistre dans les réglages (mémoire et disque) et renvoie le chemin retenu.
+///
+/// Si l'enregistrement échoue, les réglages en mémoire restent inchangés.
+fn choisir_dossier(etat: &EtatReglages, chemin: &str) -> Result<String, String> {
+    let retenu = reglages::preparer_dossier_travail(chemin.trim()).map_err(|e| e.to_string())?;
+    // Un fichier illisible n'est jamais écrasé : on le met de côté avant d'écrire le nouveau.
+    reglages::mettre_de_cote_si_illisible(&etat.dossier_config).map_err(|e| e.to_string())?;
+    let mut garde = etat
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?;
+    let mut nouveaux = garde.clone();
+    nouveaux.dossier_travail = Some(retenu.clone());
+    reglages::ecrire(&etat.dossier_config, &nouveaux).map_err(|e| e.to_string())?;
+    *garde = nouveaux;
+    if let Ok(mut a) = etat.avertissement_lecture.lock() {
+        *a = None;
+    }
+    Ok(texte(&retenu))
+}
+
+/// La mise en page de l'écran Projet, telle qu'enregistrée.
+fn affichage_lire(etat: &EtatReglages) -> Result<AffichageProjet, String> {
+    etat.reglages
+        .lock()
+        .map(|r| r.affichage_projet)
+        .map_err(|_| "les réglages sont inaccessibles".to_string())
+}
+
+/// Enregistre la mise en page de l'écran Projet (disque d'abord, puis mémoire) et la renvoie.
+///
+/// Si l'enregistrement échoue, les réglages en mémoire restent inchangés.
+fn affichage_ecrire(
+    etat: &EtatReglages,
+    affichage: AffichageProjet,
+) -> Result<AffichageProjet, String> {
+    // Un fichier illisible n'est jamais écrasé : on le met de côté avant d'écrire le nouveau.
+    reglages::mettre_de_cote_si_illisible(&etat.dossier_config).map_err(|e| e.to_string())?;
+    let mut garde = etat
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?;
+    let mut nouveaux = garde.clone();
+    nouveaux.affichage_projet = affichage;
+    reglages::ecrire(&etat.dossier_config, &nouveaux).map_err(|e| e.to_string())?;
+    *garde = nouveaux;
+    Ok(affichage)
+}
+
+fn dossier_documents(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    match app.path().document_dir() {
+        Ok(d) => Ok(d),
+        Err(_) => app
+            .path()
+            .home_dir()
+            .map(|h| h.join("Documents"))
+            .map_err(|e| format!("impossible de trouver votre dossier Documents : {e}")),
+    }
+}
+
+/// Dossier de travail actuel (s'il est réglé) et dossier proposé.
+#[tauri::command]
+fn dossier_travail_lire(
+    app: tauri::AppHandle,
+    etat: State<'_, EtatReglages>,
+) -> Result<EtatDossier, String> {
+    let documents = dossier_documents(&app)?;
+    etat_dossier(&etat, &documents)
+}
+
+/// La mise en page de l'écran Projet : `plein_fond` (par défaut) ou `cote_a_cote`.
+#[tauri::command]
+fn reglages_affichage_lire(etat: State<'_, EtatReglages>) -> Result<AffichageProjet, String> {
+    affichage_lire(&etat)
+}
+
+/// Retient la mise en page de l'écran Projet ; renvoie la valeur enregistrée.
+#[tauri::command]
+fn reglages_affichage_ecrire(
+    affichage: AffichageProjet,
+    etat: State<'_, EtatReglages>,
+) -> Result<AffichageProjet, String> {
+    affichage_ecrire(&etat, affichage)
+}
+
+/// Branche l'espace de travail sur les événements Tauri :
+/// `index:pret` (sans charge utile), `index:erreur` (message) et `arbre:change` (un `Evenement`).
+fn emetteur(app: &tauri::AppHandle) -> Emetteur {
+    let app = app.clone();
+    Arc::new(move |notification| {
+        // Si la fenêtre n'écoute pas (ou plus), il n'y a rien à faire de l'échec.
+        let _ = match notification {
+            Notification::IndexPret => app.emit("index:pret", ()),
+            Notification::IndexErreur(message) => app.emit("index:erreur", message),
+            Notification::ArbreChange(evenement) => {
+                fermer_sessions_disparues(&app, &evenement);
+                app.emit("arbre:change", evenement)
+            }
+        };
+    })
+}
+
+/// Un projet supprimé, déplacé ou renommé n'a plus de session : on l'arrête.
+fn fermer_sessions_disparues(app: &tauri::AppHandle, evenement: &champ_fs::Evenement) {
+    use champ_fs::Evenement;
+    let chemin = match evenement {
+        Evenement::Supprime { chemin } => Some(chemin.clone()),
+        Evenement::Renomme { de, .. } => Some(de.clone()),
+        Evenement::Rescanner => None,
+        _ => return,
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(agents) = app.try_state::<EtatAgents>() else {
+            return;
+        };
+        match chemin {
+            Some(c) => agents.fermer_sous(&c).await,
+            None => agents.fermer_orphelines().await,
+        }
+    });
+}
+
+/// Branche les sessions de l'agent sur les événements Tauri `agent:*` (voir [`Sortie::nom`]).
+fn emetteur_agents(app: &tauri::AppHandle) -> sessions::Emetteur {
+    let app = app.clone();
+    Arc::new(move |sortie| {
+        let nom = sortie.nom();
+        let _ = match sortie {
+            Sortie::Evenement(p) => app.emit(nom, p),
+            Sortie::Carte(p) => app.emit(nom, p),
+            Sortie::CarteRetiree(p) => app.emit(nom, p),
+            Sortie::Fin(p) => app.emit(nom, p),
+            Sortie::Erreur(p) => app.emit(nom, p),
+            Sortie::AccordeSeul(p) => app.emit(nom, p),
+            Sortie::Installation(p) => app.emit(nom, p),
+        };
+    })
+}
+
+/// Écrit les consignes de l'agent à la racine du dossier de travail. Une erreur est journalisée, jamais
+/// bloquante.
+fn ecrire_consignes_du_dossier(dossier: &Path) {
+    if let Err(e) = consignes::ecrire_consignes(dossier) {
+        eprintln!(
+            "Consignes de l'agent : impossible de les écrire dans {} : {e}",
+            dossier.display()
+        );
+    }
+}
+
+/// Enregistre l'agent choisi (disque d'abord, puis mémoire).
+fn agent_ecrire(etat: &EtatReglages, genre: GenreAgent) -> Result<(), String> {
+    reglages::mettre_de_cote_si_illisible(&etat.dossier_config).map_err(|e| e.to_string())?;
+    let mut garde = etat
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?;
+    let mut nouveaux = garde.clone();
+    nouveaux.agent = Some(genre);
+    reglages::ecrire(&etat.dossier_config, &nouveaux).map_err(|e| e.to_string())?;
+    *garde = nouveaux;
+    Ok(())
+}
+
+/// Prépare et retient le dossier de travail choisi, l'ouvre (index et surveillance) ; renvoie le chemin retenu.
+#[tauri::command]
+fn dossier_travail_choisir(
+    chemin: String,
+    app: tauri::AppHandle,
+    etat: State<'_, EtatReglages>,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    let retenu = choisir_dossier(&etat, &chemin)?;
+    ecrire_consignes_du_dossier(Path::new(&retenu));
+    espace
+        .ouvrir(Path::new(&retenu), emetteur(&app))
+        .map_err(|e| format!("Le dossier est retenu, mais impossible de l'ouvrir : {e}"))?;
+    Ok(retenu)
+}
+
+/// Les agents trouvés, celui qui sera lancé, et ce qui empêche de travailler s'il y a un problème.
+/// Attend la fin de la détection lancée au démarrage.
+#[tauri::command]
+async fn agent_etat(agents: State<'_, EtatAgents>) -> Result<EtatAgent, String> {
+    agents.etat().await
+}
+
+/// Retient l'agent choisi dans `reglages.json` ; renvoie le nouvel état.
+#[tauri::command]
+async fn agent_choisir(
+    genre: GenreAgent,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<EtatAgent, String> {
+    if !agents
+        .etat()
+        .await?
+        .trouves
+        .iter()
+        .any(|a| a.genre == genre)
+    {
+        return Err(format!(
+            "{} est introuvable sur cet ordinateur.",
+            genre.nom()
+        ));
+    }
+    agent_ecrire(&reglages, genre)?;
+    agents.definir_prefere(Some(genre));
+    agents.etat().await
+}
+
+/// Cherche à nouveau les agents et Node ; renvoie le nouvel état.
+#[tauri::command]
+async fn agent_redetecter(agents: State<'_, EtatAgents>) -> Result<EtatAgent, String> {
+    agents.lancer_detection(Recherche::du_systeme());
+    agents.etat().await
+}
+
+/// Envoie un message à l'agent et rend la main : le tour se suit par les événements `agent:*`.
+#[tauri::command]
+async fn agent_envoyer(
+    projet: String,
+    texte: String,
+    agents: State<'_, EtatAgents>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    agents.envoyer(&cle, &dossier, &texte)
+}
+
+/// Demande à l'agent d'arrêter le tour en cours ; les cartes en attente sont retirées.
+#[tauri::command]
+async fn agent_annuler(
+    projet: String,
+    agents: State<'_, EtatAgents>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    agents.annuler(&cle).await;
+    Ok(())
+}
+
+/// Ferme la session avec l'agent d'un projet (la discussion écrite reste).
+#[tauri::command]
+async fn agent_fermer(
+    projet: String,
+    agents: State<'_, EtatAgents>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    agents.fermer(&cle).await;
+    Ok(())
+}
+
+/// Répond à une carte de l'agent (permission, plan ou choix).
+#[tauri::command]
+async fn agent_repondre(
+    projet: String,
+    id: String,
+    reponse: ReponseCarte,
+    agents: State<'_, EtatAgents>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    agents.repondre(&cle, &id, reponse)
+}
+
+/// Où en est la discussion d'un projet : tour en cours, session ouverte, cartes en attente.
+#[tauri::command]
+async fn agent_statut(
+    projet: String,
+    agents: State<'_, EtatAgents>,
+    espace: State<'_, EtatEspace>,
+) -> Result<StatutSession, String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    Ok(agents.statut(&cle))
+}
+
+/// Le journal de discussion d'un projet, dans l'ordre. Les lignes illisibles sont ignorées.
+#[tauri::command]
+async fn discussion_lire(
+    projet: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<EntreeDiscussion>, String> {
+    let (_, dossier) = espace.dossier_projet(&projet)?;
+    discussion::lire(&dossier).map_err(|e| format!("Impossible de lire la discussion : {e}"))
+}
+
+/// L'arbre des dossiers et des projets du dossier de travail.
+#[tauri::command]
+async fn arbre_lire(espace: State<'_, EtatEspace>) -> Result<Arbre, String> {
+    espace.arbre_lire()
+}
+
+/// Le contenu d'un dossier (chemin relatif, `""` pour la racine), fichiers compris.
+#[tauri::command]
+async fn dossier_lister(
+    chemin: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<Entree>, String> {
+    espace.dossier_lister(&chemin)
+}
+
+/// Crée un dossier ; renvoie son chemin relatif.
+#[tauri::command]
+async fn dossier_creer(
+    parent: String,
+    nom: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    espace.dossier_creer(&parent, &nom)
+}
+
+/// Renomme un dossier, un projet ou un fichier ; renvoie son nouveau chemin relatif.
+#[tauri::command]
+async fn element_renommer(
+    chemin: String,
+    nouveau_nom: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    espace.element_renommer(&chemin, &nouveau_nom)
+}
+
+/// Déplace un élément dans un autre dossier ; renvoie son nouveau chemin relatif.
+#[tauri::command]
+async fn element_deplacer(
+    chemin: String,
+    nouveau_parent: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    espace.element_deplacer(&chemin, &nouveau_parent)
+}
+
+/// Envoie un élément à la corbeille ; renvoie le chemin relatif du dossier qui le contenait.
+#[tauri::command]
+async fn element_supprimer(
+    chemin: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    espace.element_supprimer(&chemin)
+}
+
+/// Crée un projet ; renvoie son chemin relatif.
+#[tauri::command]
+async fn projet_creer(
+    parent: String,
+    nom: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    espace.projet_creer(&parent, &nom)
+}
+
+/// Le contenu de `projet.json` d'un projet.
+#[tauri::command]
+async fn projet_lire(chemin: String, espace: State<'_, EtatEspace>) -> Result<Projet, String> {
+    espace.projet_lire(&chemin)
+}
+
+/// Change le niveau d'autonomie de l'agent dans `projet.json` ; renvoie le projet réécrit.
+#[tauri::command]
+async fn projet_autonomie_ecrire(
+    chemin: String,
+    autonomie: Autonomie,
+    espace: State<'_, EtatEspace>,
+) -> Result<Projet, String> {
+    espace.projet_autonomie_ecrire(&chemin, autonomie)
+}
+
+/// Cherche des projets par nom, marque ou dossier.
+#[tauri::command]
+async fn chercher(
+    texte: String,
+    limite: usize,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<Resultat>, String> {
+    espace.chercher(&texte, limite)
+}
+
+/// Ouvre un dossier dans le gestionnaire de fichiers du système, ou y met un fichier en évidence.
+///
+/// Appelé depuis le cœur : aucune permission du plugin `opener` n'est demandée à la fenêtre.
+#[tauri::command]
+async fn ouvrir_dans_gestionnaire(
+    chemin: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (absolu, dossier) = espace.chemin_a_ouvrir(&chemin)?;
+    let resultat = if dossier {
+        tauri_plugin_opener::open_path(&absolu, None::<&str>)
+    } else {
+        tauri_plugin_opener::reveal_item_in_dir(&absolu)
+    };
+    resultat.map_err(|e| format!("Impossible d'ouvrir « {chemin} » : {e}"))
+}
+
+/// Démarre l'application.
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let dossier_config = app.path().app_config_dir()?;
+            // Réglages illisibles : on démarre quand même, avec les défauts, et on garde le message.
+            let (reglages, avertissement) = match reglages::lire(&dossier_config) {
+                Ok(r) => (r, None),
+                Err(e) => (Reglages::default(), Some(avertissement_de_lecture(&e))),
+            };
+            let agent_choisi = reglages.agent;
+            app.manage(EtatReglages {
+                dossier_config,
+                reglages: Mutex::new(reglages),
+                avertissement_lecture: Mutex::new(avertissement),
+            });
+            // Les agents : détectés en tâche de fond, sans retarder l'interface.
+            let agents = EtatAgents::nouveau(
+                ConfigAgents {
+                    programme_mcp: std::env::current_exe()?,
+                    dossier_adaptateurs: app.path().app_data_dir()?.join("adaptateurs"),
+                },
+                emetteur_agents(app.handle()),
+            );
+            agents.definir_prefere(agent_choisi);
+            // Développement : `CHAMP_FAUX_AGENT=<scénario>` remplace la détection par le faux agent.
+            let faux = if cfg!(debug_assertions) {
+                std::env::var("CHAMP_FAUX_AGENT")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+            } else {
+                None
+            };
+            match faux.map(|v| agent::faux_agent_de_dev(&v)) {
+                Some(Ok((commande, detection))) => {
+                    eprintln!("Faux agent : {:?}", commande.args);
+                    agents.fixer_commande(Some(commande));
+                    agents.fixer_detection(detection);
+                }
+                autre => {
+                    if let Some(Err(e)) = autre {
+                        eprintln!("{e}");
+                    }
+                    agents.lancer_detection(Recherche::du_systeme());
+                }
+            }
+            app.manage(agents);
+            // L'index est un cache : il vit dans le dossier de cache de l'app, jamais dans le dossier de travail.
+            let fichier_index = app.path().app_cache_dir()?.join("index.sqlite");
+            app.manage(EtatEspace::nouveau(fichier_index));
+            // Dossier de travail déjà réglé : on l'ouvre. S'il a disparu, l'écran de bienvenue s'en charge.
+            let dossier = app
+                .state::<EtatReglages>()
+                .reglages
+                .lock()
+                .ok()
+                .and_then(|r| r.dossier_travail.clone())
+                .filter(|d| d.is_dir());
+            if let Some(dossier) = dossier {
+                ecrire_consignes_du_dossier(&dossier);
+                if let Err(e) = app
+                    .state::<EtatEspace>()
+                    .ouvrir(&dossier, emetteur(app.handle()))
+                {
+                    eprintln!("Impossible d'ouvrir le dossier de travail : {e}");
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            version,
+            dossier_travail_lire,
+            dossier_travail_choisir,
+            reglages_affichage_lire,
+            reglages_affichage_ecrire,
+            arbre_lire,
+            dossier_lister,
+            dossier_creer,
+            element_renommer,
+            element_deplacer,
+            element_supprimer,
+            projet_creer,
+            projet_lire,
+            projet_autonomie_ecrire,
+            chercher,
+            ouvrir_dans_gestionnaire,
+            agent_etat,
+            agent_choisir,
+            agent_redetecter,
+            agent_envoyer,
+            agent_annuler,
+            agent_fermer,
+            agent_repondre,
+            agent_statut,
+            discussion_lire
+        ])
+        .build(tauri::generate_context!())
+        .expect("erreur au lancement de Champ Libre")
+        .run(|app, evenement| {
+            // Aucun agent ne doit survivre à l'app.
+            if let tauri::RunEvent::Exit = evenement {
+                if let Some(agents) = app.try_state::<EtatAgents>() {
+                    tauri::async_runtime::block_on(agents.fermer_tout());
+                }
+            }
+        });
+}
+
+/// `champ mcp` : sert le MCP de Champ sur stdin/stdout, sans démarrer l'interface. L'agent lance ce
+/// programme ; il relaie les appels d'outils au cœur par la socket locale (`CHAMP_PORT`, `CHAMP_JETON`).
+/// Rien d'autre que du MCP n'est écrit sur stdout : les erreurs vont sur stderr.
+pub fn servir_mcp() -> std::process::ExitCode {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("champ mcp : impossible de démarrer : {e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(champ_mcp::serveur::servir_stdio_depuis_env()) {
+        Ok(()) => std::process::ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("champ mcp : {e}");
+            std::process::ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn etat(config: &Path, reglages: Reglages) -> EtatReglages {
+        EtatReglages {
+            dossier_config: config.to_path_buf(),
+            reglages: Mutex::new(reglages),
+            avertissement_lecture: Mutex::new(None),
+        }
+    }
+
+    #[test]
+    fn la_version_est_celle_du_paquet() {
+        assert_eq!(version(), env!("CARGO_PKG_VERSION"));
+    }
+
+    #[test]
+    fn premier_lancement_propose_documents_champ_libre() {
+        let e = etat_dossier(
+            &etat(Path::new("/c"), Reglages::default()),
+            Path::new("/home/a/Documents"),
+        )
+        .unwrap();
+        assert_eq!(e.actuel, None);
+        assert_eq!(e.avertissement, None);
+        assert_eq!(
+            e.propose,
+            texte(&Path::new("/home/a/Documents").join("Champ Libre"))
+        );
+    }
+
+    #[test]
+    fn dossier_deja_regle_est_renvoye() {
+        let t = tempfile::tempdir().unwrap();
+        let r = Reglages {
+            dossier_travail: Some(t.path().to_path_buf()),
+            ..Reglages::default()
+        };
+        let e = etat_dossier(&etat(Path::new("/c"), r), Path::new("/d")).unwrap();
+        assert_eq!(e.actuel, Some(texte(t.path())));
+        assert_eq!(e.avertissement, None);
+    }
+
+    #[test]
+    fn dossier_disparu_ou_devenu_fichier_revient_a_la_bienvenue() {
+        let t = tempfile::tempdir().unwrap();
+        let fichier = t.path().join("f");
+        std::fs::write(&fichier, "x").unwrap();
+        for ancien in [t.path().join("disparu"), fichier] {
+            let r = Reglages {
+                dossier_travail: Some(ancien.clone()),
+                ..Reglages::default()
+            };
+            let s = etat(Path::new("/c"), r);
+            let e = etat_dossier(&s, Path::new("/d")).unwrap();
+            assert_eq!(e.actuel, None);
+            assert_eq!(e.propose, texte(&ancien));
+            assert!(e.avertissement.unwrap().contains("introuvable"));
+            // L'ancien chemin reste dans les réglages.
+            assert_eq!(s.reglages.lock().unwrap().dossier_travail, Some(ancien));
+        }
+    }
+
+    #[test]
+    fn reglages_illisibles_donnent_un_avertissement_puis_sont_mis_de_cote() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::write(config.join("reglages.json"), "oups").unwrap();
+        let erreur = reglages::lire(&config).unwrap_err();
+        let s = etat(&config, Reglages::default());
+        *s.avertissement_lecture.lock().unwrap() = Some(avertissement_de_lecture(&erreur));
+        let e = etat_dossier(&s, Path::new("/d")).unwrap();
+        assert_eq!(e.actuel, None);
+        assert!(e.avertissement.unwrap().contains("n'ont pas pu être lus"));
+
+        choisir_dossier(&s, &t.path().join("Travail").to_string_lossy()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(config.join("reglages.json.illisible")).unwrap(),
+            "oups"
+        );
+        assert!(reglages::lire(&config).unwrap().dossier_travail.is_some());
+        assert_eq!(
+            etat_dossier(&s, Path::new("/d")).unwrap().avertissement,
+            None
+        );
+    }
+
+    #[test]
+    fn choisir_prepare_enregistre_et_survit_au_redemarrage() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config");
+        let e = etat(&config, Reglages::default());
+        let voulu = t.path().join("Docs").join("Champ Libre");
+        let retenu = choisir_dossier(&e, &voulu.to_string_lossy()).unwrap();
+        assert!(voulu.join("projets").is_dir());
+        assert_eq!(
+            e.reglages.lock().unwrap().dossier_travail,
+            Some(PathBuf::from(&retenu))
+        );
+        // « Relance » : on relit depuis le disque.
+        let relu = reglages::lire(&config).unwrap();
+        assert_eq!(relu.dossier_travail, Some(PathBuf::from(&retenu)));
+    }
+
+    #[test]
+    fn affichage_par_defaut_ecriture_et_survie_au_redemarrage() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config");
+        let e = etat(&config, Reglages::default());
+        assert_eq!(affichage_lire(&e).unwrap(), AffichageProjet::PleinFond);
+
+        let ecrit = affichage_ecrire(&e, AffichageProjet::CoteACote).unwrap();
+        assert_eq!(ecrit, AffichageProjet::CoteACote);
+        assert_eq!(affichage_lire(&e).unwrap(), AffichageProjet::CoteACote);
+        // « Relance » : relu depuis le disque.
+        assert_eq!(
+            reglages::lire(&config).unwrap().affichage_projet,
+            AffichageProjet::CoteACote
+        );
+    }
+
+    #[test]
+    fn affichage_ne_perd_ni_le_dossier_ni_les_champs_inconnus() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::write(
+            config.join("reglages.json"),
+            r#"{"dossier_travail":"/d","futur":[1]}"#,
+        )
+        .unwrap();
+        let e = etat(&config, reglages::lire(&config).unwrap());
+        affichage_ecrire(&e, AffichageProjet::CoteACote).unwrap();
+        let brut = std::fs::read_to_string(config.join("reglages.json")).unwrap();
+        assert!(brut.contains(r#""dossier_travail": "/d""#));
+        assert!(brut.contains(r#""futur""#));
+        assert!(brut.contains(r#""affichage_projet": "cote_a_cote""#));
+    }
+
+    #[test]
+    fn affichage_echec_disque_laisse_la_memoire_inchangee() {
+        let t = tempfile::tempdir().unwrap();
+        // Le « dossier de config » est un fichier : l'écriture échoue.
+        let faux = t.path().join("config");
+        std::fs::write(&faux, "x").unwrap();
+        let e = etat(&faux, Reglages::default());
+        assert!(affichage_ecrire(&e, AffichageProjet::CoteACote).is_err());
+        assert_eq!(affichage_lire(&e).unwrap(), AffichageProjet::PleinFond);
+    }
+
+    #[test]
+    fn choisir_refuse_un_fichier_sans_toucher_aux_reglages() {
+        let t = tempfile::tempdir().unwrap();
+        let config = t.path().join("config");
+        let fichier = t.path().join("f");
+        std::fs::write(&fichier, "x").unwrap();
+        let e = etat(&config, Reglages::default());
+        let err = choisir_dossier(&e, &fichier.to_string_lossy()).unwrap_err();
+        assert!(err.contains("est un fichier"));
+        assert_eq!(e.reglages.lock().unwrap().dossier_travail, None);
+        assert!(!config.exists());
+    }
+}

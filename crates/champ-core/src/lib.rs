@@ -1,0 +1,7 @@
+//! État de l'app, projets, `projet.json`, versions, politique d'autonomie et budget.
+
+pub mod agents;
+pub mod autonomie;
+pub mod consignes;
+pub mod projet;
+pub mod reglages;

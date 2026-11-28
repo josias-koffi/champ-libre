@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Champ Libre · Fournisseurs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#efe7dd;text-decoration:none}a:hover{color:#e9a23b}
+button{font:inherit;color:inherit}
+.navlink:hover,.tab:hover{background:#211d1a}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; display: flex; flex-wrap: wrap; background: #141110; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+  <nav aria-label="Navigation principale" style="flex: 1 1 232px; display: flex; flex-direction: column; gap: 24px; padding: 20px 16px; border-right: 1px solid #2f2924; background: #171412; box-sizing: border-box">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 14V4h10M26 4h10v10M36 26v10H26M14 36H4V26" fill="none" stroke="#e9a23b" stroke-width="3"/><circle cx="20" cy="20" r="4" fill="#efe7dd"/></svg>
+      <span style="font: 800 16px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase; letter-spacing: 0.04em">Champ Libre</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a class="navlink" href="Main.dc.html" style="padding: 10px; border-radius: 8px; color: #ab9f92">Projets</a>
+      <a class="navlink" href="Marque.dc.html" style="padding: 10px; border-radius: 8px; color: #ab9f92">Marques</a>
+      <a class="navlink" href="#" style="padding: 10px; border-radius: 8px; color: #ab9f92">Templates</a>
+      <a class="navlink" href="#" aria-current="page" style="padding: 10px; border-radius: 8px; background: #26211d; font-weight: 500">Réglages</a>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px; padding-top: 16px; border-top: 1px solid #2f2924">
+      <a class="tab" href="#" style="padding: 8px 10px; border-radius: 8px; color: #ab9f92">Agent</a>
+      <a class="tab" href="#" aria-current="page" style="padding: 8px 10px; border-radius: 8px; color: #e9a23b; font-weight: 500">Fournisseurs et clés</a>
+      <a class="tab" href="#" style="padding: 8px 10px; border-radius: 8px; color: #ab9f92">Dossier de travail</a>
+      <a class="tab" href="#" style="padding: 8px 10px; border-radius: 8px; color: #ab9f92">Rendu</a>
+      <a class="tab" href="#" style="padding: 8px 10px; border-radius: 8px; color: #ab9f92">Langue</a>
+      <a class="tab" href="#" style="padding: 8px 10px; border-radius: 8px; color: #ab9f92">Mode expert</a>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 28px 32px 40px; box-sizing: border-box">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 16px">
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font: 800 36px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">Fournisseurs et clés</h1>
+        <p style="margin: 0; color: #ab9f92; max-width: 62ch">Chaque usage a sa voie gratuite. Ajoute une clé seulement pour ce que tu veux générer ; elle reste dans le coffre de ton système, jamais dans un fichier.</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px; min-width: 260px; padding: 14px 16px; border-radius: 12px; border: 1px solid #2f2924; background: #1a1614">
+        <div style="display: flex; justify-content: space-between; font-weight: 500"><span>Ce mois-ci</span><span style="font-family: 'IBM Plex Mono', monospace; color: #e9a23b">4,12 $ / 30 $</span></div>
+        <div style="height: 6px; border-radius: 999px; background: #2f2924"><div style="width: 14%; height: 100%; border-radius: 999px; background: #e9a23b"></div></div>
+        <span style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92">plafond mensuel · modifier</span>
+      </div>
+    </div>
+
+    <sc-for list="{{ sections }}" as="s" hint-placeholder-count="4">
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <h2 style="margin: 0; font: 800 18px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">{{ s.title }}</h2>
+        <div style="display: flex; flex-direction: column; border: 1px solid #2f2924; border-radius: 12px; overflow: hidden">
+          <sc-for list="{{ s.rows }}" as="p" hint-placeholder-count="3">
+            <div style="display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-bottom: 1px solid #2f2924; background: #171412">
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px">
+                <span style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                  <span style="font-weight: 600">{{ p.name }}</span>
+                  <span style="font-size: 13px; color: #ab9f92">{{ p.desc }}</span>
+                </span>
+                <span style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92; min-width: 120px">{{ p.price }}</span>
+                <sc-if value="{{ p.free }}" hint-placeholder-val="{{ false }}">
+                  <span style="font: 500 11px/1 'IBM Plex Mono', monospace; padding: 6px 10px; border-radius: 6px; border: 1px solid #7fb6c9; color: #7fb6c9">Gratuit · local</span>
+                </sc-if>
+                <sc-if value="{{ p.saved }}" hint-placeholder-val="{{ false }}">
+                  <span style="font: 500 11px/1 'IBM Plex Mono', monospace; padding: 6px 10px; border-radius: 6px; border: 1px solid #e9a23b; color: #e9a23b">Clé ajoutée ✓</span>
+                </sc-if>
+                <sc-if value="{{ p.canAdd }}" hint-placeholder-val="{{ true }}">
+                  <button type="button" onClick="{{ p.open }}" style="height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid #3a332d; background: transparent; cursor: pointer; font-weight: 500">Ajouter une clé</button>
+                </sc-if>
+              </div>
+              <sc-if value="{{ p.editing }}" hint-placeholder-val="{{ false }}">
+                <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border-radius: 10px; background: #1d1916">
+                  <label for="cle" style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92">Clé {{ p.name }}</label>
+                  <input id="cle" type="password" value="sk-••••••••••••••••" style="flex: 1 1 240px; min-width: 0; height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid #3a332d; background: #141110; color: #efe7dd; font: 400 14px 'IBM Plex Mono', monospace; box-sizing: border-box">
+                  <button type="button" onClick="{{ p.save }}" style="height: 40px; padding: 0 16px; border-radius: 8px; border: 0; background: #e9a23b; color: #1d1408; font-weight: 600; cursor: pointer">Tester et enregistrer</button>
+                  <button type="button" onClick="{{ p.cancel }}" style="height: 40px; padding: 0 12px; border-radius: 8px; border: 0; background: transparent; color: #ab9f92; cursor: pointer">Annuler</button>
+                </div>
+              </sc-if>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+
+    <p style="margin: 0; color: #ab9f92">Un autre fournisseur ? Ajoute son serveur MCP dans Mode expert : l'agent s'en sert directement. Prix indicatifs, vérifiés chez chaque fournisseur.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { saved: { google: true, openrouter: true }, editing: null };
+  }
+  renderVals() {
+    var self = this;
+    var data = [
+      { title: 'Vidéo', rows: [
+        { id: 'local-v', name: 'Composer avec tes images et du texte animé', desc: 'HyperFrames sur ton ordinateur, sans génération', price: '0 $', free: true },
+        { id: 'sand', name: 'Sand.ai · MAGI-2', desc: 'Plans jusqu’à 30 s en 1080p, son compris', price: '≈ 0,08 $ / s' },
+        { id: 'fal', name: 'fal', desc: 'Des centaines de modèles vidéo, image et voix avec une seule clé', price: 'selon le modèle' },
+        { id: 'higgs', name: 'Higgsfield', desc: 'MAGI-2 et d’autres modèles vidéo', price: 'selon le modèle' }
+      ]},
+      { title: 'Image', rows: [
+        { id: 'openrouter', name: 'OpenRouter · Gemini Flash Image', desc: 'Visuels et personnages dans la DA de la marque', price: '≈ 0,07 $ / image' },
+        { id: 'replicate', name: 'Replicate', desc: 'Modèles d’image ouverts', price: 'selon le modèle' }
+      ]},
+      { title: 'Voix', rows: [
+        { id: 'google', name: 'Google · Gemini TTS', desc: 'Voix naturelles, dont « Algieba »', price: 'offre gratuite' }
+      ]},
+      { title: 'Transcription', rows: [
+        { id: 'whisper', name: 'Whisper', desc: 'Sur ton ordinateur, aucune donnée envoyée', price: '0 $', free: true }
+      ]}
+    ];
+    var st = this.state;
+    var sections = data.map(function (s) {
+      return { title: s.title, rows: s.rows.map(function (p) {
+        var saved = !!st.saved[p.id];
+        var editing = st.editing === p.id;
+        return {
+          name: p.name, desc: p.desc, price: p.price,
+          free: !!p.free, saved: saved, canAdd: !p.free && !saved && !editing, editing: editing,
+          open: function () { self.setState({ editing: p.id }); },
+          cancel: function () { self.setState({ editing: null }); },
+          save: function () { var o = Object.assign({}, self.state.saved); o[p.id] = true; self.setState({ saved: o, editing: null }); }
+        };
+      })};
+    });
+    return { sections: sections };
+  }
+}
+</script>
+</body>
+</html>

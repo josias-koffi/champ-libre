@@ -1,0 +1,54 @@
+/* La mise en page du panneau (taille, verre flouté en plein fond) vient de Projet.module.css. */
+.discussion { min-height: 0; }
+
+.fil { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--espace-5); padding-right: var(--espace-2); font: 400 15px/1.6 var(--police-texte); color: var(--texte); }
+.accueil { margin: 0; color: var(--texte-doux); }
+
+.personne { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: var(--rayon-xl); background: rgba(239, 231, 221, 0.09); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.agent { display: flex; flex-direction: column; }
+.texteAgent { overflow-wrap: anywhere; color: var(--texte); }
+.paragraphe { margin: 0 0 var(--espace-2); white-space: pre-line; }
+.paragraphe:last-child, .liste:last-child, .bloc:last-child { margin-bottom: 0; }
+.liste { margin: 0 0 var(--espace-2); padding-left: 1.3em; }
+.codeLigne { padding: 1px 5px; border-radius: var(--rayon-s); background: var(--puce-fond-survol); font: 400 0.9em var(--police-mono); }
+.bloc { margin: 0 0 var(--espace-2); padding: var(--espace-2) var(--espace-3); border-radius: var(--rayon-m); background: rgba(239, 231, 221, 0.06); font: 400 12px/1.4 var(--police-mono); white-space: pre-wrap; overflow-x: auto; }
+
+.outil { font: 400 12px/1.3 var(--police-mono); color: var(--texte-doux); }
+.outil summary, .resumeOutil { display: flex; align-items: center; gap: var(--espace-2); cursor: default; }
+.outil summary { cursor: pointer; }
+.titreOutil { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sortie { margin: var(--espace-1) 0 0 22px; padding: var(--espace-2); max-height: 160px; overflow: auto; border-radius: var(--rayon-m); background: rgba(239, 231, 221, 0.06); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.statut { display: inline-flex; justify-content: center; width: 14px; flex: none; }
+.statut_en_cours { color: var(--accent); }
+.statut_fait { color: var(--info); }
+.statut_echec { color: #e07a6a; }
+
+.planAgent { list-style: none; margin: 0; padding: var(--espace-2); display: flex; flex-direction: column; gap: 4px; border-radius: var(--rayon-l); background: rgba(239, 231, 221, 0.06); font-size: 13px; color: var(--texte-doux); }
+.planAgent li { display: flex; gap: var(--espace-2); }
+
+.discret { margin: 0; font: 400 12px/1.3 var(--police-mono); color: var(--texte-doux); }
+.travail { margin: 0; font: 400 12px/1.3 var(--police-mono); color: var(--texte-doux); }
+.erreur { margin: 0; padding: var(--espace-2) var(--espace-3); border-radius: var(--rayon-m); background: rgba(224, 122, 106, 0.14); color: var(--texte); font-size: 13px; }
+.bandeau { margin: 0; padding: var(--espace-2) var(--espace-3); border-radius: var(--rayon-m); background: rgba(127, 182, 201, 0.1); color: var(--info); font-size: 13px; }
+
+.saisie { display: flex; align-items: flex-end; gap: var(--espace-2); padding: 6px 6px 6px var(--espace-1); border-radius: var(--rayon-xl); background: rgba(239, 231, 221, 0.09); }
+.saisie:focus-within { background: rgba(239, 231, 221, 0.12); }
+.champ { flex: 1; min-width: 0; min-height: 36px; max-height: 140px; box-sizing: border-box; padding: 8px 10px; resize: none; border: 0; border-radius: var(--rayon-m); background: transparent; color: var(--texte); font: 400 15px/1.45 var(--police-texte); }
+.champ:focus-visible { outline: none; }
+.champ::placeholder { color: var(--texte-doux); }
+.indisponible { display: flex; flex-direction: column; align-items: flex-start; gap: var(--espace-2); }
+.indisponible p { margin: 0; color: var(--texte-doux); }
+.choixAgent { display: flex; align-items: center; gap: var(--espace-2); font: 400 11px/1 var(--police-mono); color: var(--texte-doux); }
+.choixAgent select { height: 28px; padding: 0 var(--espace-2); border: 1px solid var(--bordure); border-radius: var(--rayon-m); background: var(--fond-carte); color: var(--texte); font: inherit; }
+
+.cache { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Les actions de l'agent : une seule ligne repliée, discrète. */
+.actions { display: flex; flex-direction: column; gap: var(--espace-2); }
+.actionsBouton { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--espace-2); min-height: 28px; padding: 0 var(--espace-2) 0 0; border: 0; background: transparent; color: var(--texte-doux); font: 400 12px/1 var(--police-mono); cursor: pointer; }
+.actionsBouton:hover { color: var(--texte); }
+.actionsEchec { color: #e8917f; }
+.chevron { font-size: 10px; }
+.actionsListe { display: flex; flex-direction: column; gap: var(--espace-2); padding-left: var(--espace-3); }

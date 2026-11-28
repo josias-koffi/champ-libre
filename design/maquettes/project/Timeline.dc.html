@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Champ Libre · Timeline</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#efe7dd;text-decoration:none}a:hover{color:#e9a23b}
+button{font:inherit;color:inherit}
+a:focus-visible,button:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; background: #100c0a; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 13px; line-height: 1.45; display: flex; flex-direction: column">
+
+  <div style="position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden">
+    <div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(55% 65% at 60% 45%, rgba(233,162,59,0.5), transparent 62%), linear-gradient(180deg, #4a3a2e, #16110e)"></div>
+    <div aria-hidden="true" style="position: absolute; left: 28%; top: 16%; font: 800 104px/0.85 Syne, ui-sans-serif, sans-serif; text-transform: uppercase; color: rgba(248,233,212,0.93)">Qui fait<br>quoi</div>
+    <svg aria-hidden="true" viewBox="0 0 60 90" style="position: absolute; right: 22%; bottom: 0; height: 84%"><path d="M2 90c0-20 7-30 18-33-7-4-10-11-10-19 0-12 9-20 20-20s20 8 20 20c0 8-3 15-10 19 11 3 18 13 18 33z" fill="#0b0807"/></svg>
+    <header style="position: absolute; left: 16px; right: 16px; top: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 8px 8px 8px 14px; border-radius: 12px; background: rgba(28,23,20,0.66); border: 1px solid rgba(239,231,221,0.13); backdrop-filter: blur(18px)">
+      <span style="font-weight: 600">Formation onboarding</span>
+      <div style="display: flex; gap: 6px">
+        <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(239,231,221,0.13); background: transparent">Fichiers</button>
+        <button type="button" aria-pressed="true" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #e9a23b; background: rgba(233,162,59,0.15); color: #e9a23b">Timeline</button>
+        <button type="button" style="height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(239,231,221,0.13); background: transparent">Versions</button>
+        <a href="Export.dc.html" style="display: flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 8px; background: #e9a23b; color: #1d1408; font-weight: 600">Exporter</a>
+      </div>
+    </header>
+    <div style="position: absolute; left: 16px; bottom: 16px; max-width: 440px; padding: 10px 14px; border-radius: 10px; background: rgba(28,23,20,0.78); border: 1px solid rgba(239,231,221,0.13); backdrop-filter: blur(18px)"><span style="color: #e9a23b; font: 500 11px 'IBM Plex Mono', monospace; letter-spacing: 0.1em; text-transform: uppercase">Agent</span><br>Tu peux aussi me le dire : « raccourcis “Qui fait quoi” de 10 secondes ».</div>
+  </div>
+
+  <section aria-label="Timeline" style="flex: 0 0 360px; display: flex; flex-direction: column; background: #171412; border-top: 1px solid #3a332d">
+    <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #2f2924">
+      <div style="display: flex; align-items: center; gap: 12px">
+        <button type="button" aria-label="Lire" style="display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; border: 0; background: #e9a23b"><svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="#1d1408"/></svg></button>
+        <span style="font: 500 13px/1 'IBM Plex Mono', monospace; color: #7fb6c9">00:00:41:02 / 00:02:56:00</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 8px; color: #ab9f92">
+        <span style="font: 400 12px 'IBM Plex Mono', monospace">Sélection : Qui fait quoi · 0:41</span>
+        <button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #3a332d; background: transparent; color: #efe7dd">Raccourcir</button>
+        <button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #3a332d; background: transparent; color: #efe7dd">Remplacer le plan</button>
+        <button type="button" style="height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #3a332d; background: transparent; color: #efe7dd">Retirer</button>
+      </div>
+    </div>
+
+    <div style="flex: 1; display: flex; min-height: 0; overflow-x: auto">
+      <div style="flex: 0 0 132px; display: flex; flex-direction: column; border-right: 1px solid #2f2924">
+        <div style="height: 28px"></div>
+        <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="5">
+          <div style="height: 52px; display: flex; align-items: center; padding: 0 14px; font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; color: #ab9f92; border-bottom: 1px solid #241f1b">{{ t.name }}</div>
+        </sc-for>
+      </div>
+      <div style="position: relative; flex: 1 0 900px; display: flex; flex-direction: column">
+        <div style="position: relative; height: 28px; border-bottom: 1px solid #2f2924">
+          <sc-for list="{{ ticks }}" as="k" hint-placeholder-count="6">
+            <span style="position: absolute; left: {{ k.left }}%; top: 0; bottom: 0; border-left: 1px solid #3a332d; padding-left: 4px; font: 400 11px/28px 'IBM Plex Mono', monospace; color: #ab9f92">{{ k.label }}</span>
+          </sc-for>
+        </div>
+        <sc-for list="{{ tracks }}" as="t" hint-placeholder-count="5">
+          <div style="position: relative; height: 52px; border-bottom: 1px solid #241f1b">
+            <sc-for list="{{ t.clips }}" as="c" hint-placeholder-count="3">
+              <div style="position: absolute; top: 8px; bottom: 8px; left: {{ c.left }}%; width: {{ c.width }}%; box-sizing: border-box; padding: 0 8px; border-radius: 6px; background: {{ c.bg }}; border: {{ c.border }}; color: {{ c.color }}; font: 500 12px/36px 'IBM Plex Sans', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ c.label }}</div>
+            </sc-for>
+          </div>
+        </sc-for>
+        <div aria-hidden="true" style="position: absolute; top: 0; bottom: 0; left: 23.3%; width: 2px; background: #e9a23b"><span style="position: absolute; top: 0; left: -5px; width: 12px; height: 12px; background: #e9a23b; clip-path: polygon(0 0, 100% 0, 50% 100%)"></span></div>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    var T = 176;
+    function pc(s) { return Math.round(s / T * 10000) / 100; }
+    function clip(a, b, label, kind, sel) {
+      var styles = {
+        video: { bg: '#4a3a2e', color: '#efe7dd' },
+        title: { bg: '#e9a23b', color: '#1d1408' },
+        sub: { bg: '#2c3335', color: '#cfe3ea' },
+        voice: { bg: '#36505a', color: '#e6f2f6' },
+        music: { bg: '#2f2924', color: '#ab9f92' }
+      }[kind];
+      return { left: pc(a), width: pc(b - a), label: label, bg: styles.bg, color: styles.color, border: sel ? '2px solid #e9a23b' : '1px solid rgba(0,0,0,0.25)' };
+    }
+    var tracks = [
+      { name: 'Vidéo', clips: [clip(0, 32, 'Accueil et valeurs', 'video'), clip(32, 73, 'Qui fait quoi', 'video', true), clip(73, 111, 'Les outils du quotidien', 'video'), clip(111, 140, 'Ton premier mois', 'video'), clip(140, 156, 'Mot de la fin', 'video'), clip(156, 176, 'Carton final', 'video')] },
+      { name: 'Titres', clips: [clip(0, 5, 'Bienvenue', 'title'), clip(32, 37, 'Qui fait quoi', 'title'), clip(73, 78, 'Outils', 'title'), clip(111, 116, '1er mois', 'title'), clip(156, 176, 'Logo', 'title')] },
+      { name: 'Sous-titres', clips: [clip(0, 156, 'Sous-titres · 412 mots · derrière la personne', 'sub')] },
+      { name: 'Voix off', clips: [clip(0, 8, 'Intro · Algieba', 'voice'), clip(156, 176, 'Conclusion', 'voice')] },
+      { name: 'Musique', clips: [clip(0, 176, 'Fond doux · baissée sous les voix', 'music')] }
+    ];
+    var ticks = [0, 30, 60, 90, 120, 150].map(function (s) { return { left: pc(s), label: Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60) }; });
+    return { tracks: tracks, ticks: ticks };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>E1 aperçu</title>
+<style>body{font:14px system-ui;margin:12px;background:#111;color:#ddd}video{width:480px;margin:4px}pre{white-space:pre-wrap}</style>
+<script src="vendor/hyperframes-player.global.js"></script>
+</head>
+<body>
+<h3>E1 : lecture par champ://</h3>
+<div id="zone"></div>
+<hyperframes-player id="pl" src="compo/index.html" style="width:640px;height:360px;display:block"></hyperframes-player>
+<pre id="log"></pre>
+<script>
+const R = { origine: location.href, userAgent: navigator.userAgent, date: new Date().toISOString(),
+            codecs: {}, videos: {}, composition: {}, erreurs: [] };
+const log = (...a) => { const s = a.join(' '); console.log('[E1]', s); document.getElementById('log').textContent += s + '\n'; };
+const attendre = (ms) => new Promise(r => setTimeout(r, ms));
+const course = (p, ms, nom) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('délai ' + nom)), ms))]);
+const evt = (el, nom) => new Promise(r => el.addEventListener(nom, r, { once: true }));
+window.addEventListener('error', e => R.erreurs.push(String(e.message)));
+
+// 1. Codecs déclarés acceptés
+const v0 = document.createElement('video');
+for (const t of ['video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="avc1.640028"', 'video/mp4; codecs="avc1.640028, mp4a.40.2"',
+                 'video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="av01.0.05M.08"', 'video/webm; codecs="vp8"',
+                 'video/webm; codecs="vp9"', 'video/webm; codecs="vp9, opus"', 'video/webm; codecs="av01.0.05M.08"',
+                 'audio/mp4; codecs="mp4a.40.2"', 'audio/webm; codecs="opus"', 'audio/mpeg', 'audio/ogg; codecs="vorbis"'])
+  R.codecs[t] = v0.canPlayType(t) || 'non';
+
+// 2. Une vidéo : canplay, seeks, erreurs
+async function mesurer(nom, src) {
+  const r = { src, erreur: null }; R.videos[nom] = r;
+  const v = document.createElement('video');
+  v.muted = true; v.preload = 'auto'; v.playsInline = true; v.controls = true;
+  document.getElementById('zone').appendChild(v);
+  v.addEventListener('error', () => { r.erreur = { code: v.error && v.error.code, message: v.error && v.error.message }; });
+  const t0 = performance.now();
+  v.src = src;
+  try {
+    await course(Promise.race([evt(v, 'canplay'), evt(v, 'error')]), 15000, 'canplay');
+    if (r.erreur) { log(nom, 'ERREUR', JSON.stringify(r.erreur)); return; }
+    r.canplay_ms = Math.round(performance.now() - t0);
+    r.duree = v.duration; r.largeur = v.videoWidth; r.hauteur = v.videoHeight;
+    r.seeks = [];
+    for (const cible of [5, 15, 5, 0.5, 19]) {
+      const t1 = performance.now();
+      v.currentTime = cible;
+      await course(evt(v, 'seeked'), 10000, 'seeked ' + cible);
+      r.seeks.push({ cible, seeked_ms: Math.round(performance.now() - t1), temps: +v.currentTime.toFixed(3), readyState: v.readyState });
+    }
+    // lecture réelle : le temps avance et des images sont décodées
+    v.currentTime = 2; await course(evt(v, 'seeked'), 10000, 'seeked 2');
+    await v.play(); await attendre(2000);
+    const q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+    r.lecture = { avance_s: +(v.currentTime - 2).toFixed(2), images_decodees: q.totalVideoFrames, images_perdues: q.droppedVideoFrames, paused: v.paused };
+    v.pause();
+  } catch (e) { r.erreur = r.erreur || { message: String(e) }; }
+  log(nom, JSON.stringify(r));
+}
+
+// 3. Composition HyperFrames dans le lecteur
+async function composition() {
+  const c = R.composition; const pl = document.getElementById('pl');
+  const t0 = performance.now();
+  pl.addEventListener('error', e => { c.erreur = e.detail || String(e); });
+  try {
+    if (!pl.ready) await course(evt(pl, 'ready'), 20000, 'ready composition');
+    c.ready_ms = Math.round(performance.now() - t0); c.duree = pl.duration;
+    c.taille = [pl.compositionWidth, pl.compositionHeight];
+    c.seeks = [];
+    for (const cible of [5, 15, 3]) {
+      const t1 = performance.now();
+      pl.seek(cible); await attendre(50);
+      // attend que la vidéo interne de la composition atteigne le temps demandé
+      const iv = () => (pl.iframeElement && pl.iframeElement.contentDocument && pl.iframeElement.contentDocument.querySelector('video')) || null;
+      let ok = false;
+      for (let i = 0; i < 80 && !ok; i++) { await attendre(50); const v = iv(); ok = !v || (Math.abs(v.currentTime - cible) < 0.5 && v.readyState >= 2 && !v.seeking); }
+      const v = iv(); const titre = pl.iframeElement.contentDocument.querySelector('#titre');
+      const barre = pl.iframeElement.contentDocument.querySelector('#barre');
+      c.seeks.push({ cible, attente_ms: Math.round(performance.now() - t1), temps_lecteur: +pl.currentTime.toFixed(2),
+                     video_interne: v ? { t: +v.currentTime.toFixed(2), readyState: v.readyState, erreur: v.error && v.error.code } : 'absente (copiee dans le parent ?)',
+                     css_barre_largeur: barre && getComputedStyle(barre).width, css_titre_opacite: titre && getComputedStyle(titre).opacity });
+    }
+    // lecture 2 s
+    pl.seek(1); await attendre(500); const a = pl.currentTime; pl.play(); await attendre(2000); const b = pl.currentTime; pl.pause();
+    c.lecture = { avance_s: +(b - a).toFixed(2) };
+    c.mode_iframe = pl.iframeElement ? 'iframe accessible (meme origine)' : 'iframe inaccessible';
+  } catch (e) { c.erreur = c.erreur || String(e); }
+  log('composition', JSON.stringify(c));
+}
+
+(async () => {
+  try {
+    await mesurer('mp4_1080', 'champ://localhost/media/test-1080.mp4'.replace('champ://localhost', location.origin));
+    await mesurer('mp4_proxy_540', location.origin + '/media/proxy-540.mp4');
+    await mesurer('webm_vp9_540', location.origin + '/media/proxy-540.webm');
+    await mesurer('mp4_proxy_540_plein', location.origin + '/media/proxy-540.mp4?m=plein');
+    await mesurer('webm_vp9_540_plein', location.origin + '/media/proxy-540.webm?m=plein');
+    // Parade 1 : blob: (schéma accepté par WebKitGTK), le fichier est lu par fetch champ:// puis passé en blob.
+    for (const [nom, chemin] of [['mp4_proxy_540_blob', '/media/proxy-540.mp4'], ['webm_vp9_540_blob', '/media/proxy-540.webm']]) {
+      const t0 = performance.now();
+      try {
+        const rep = await fetch(location.origin + chemin); const buf = await rep.blob();
+        const url = URL.createObjectURL(buf);
+        await mesurer(nom, url);
+        R.videos[nom].fetch_ms = Math.round(performance.now() - t0); R.videos[nom].src = 'blob: <- fetch(champ://' + chemin + ')';
+      } catch (e) { R.videos[nom] = { erreur: { message: 'fetch/blob: ' + e } }; }
+    }
+    await composition();
+  } catch (e) { R.erreurs.push(String(e)); }
+  log('FIN');
+  try {
+    await window.__TAURI_INTERNALS__.invoke('enregistrer_resultats', { resultats: R });
+  } catch (e) {
+    console.error('invoke impossible', e); R.erreurs.push('invoke: ' + e);
+    // Témoin HTTP : le serveur de test enregistre le JSON.
+    try { await fetch('/__resultats', { method: 'POST', body: JSON.stringify(R, null, 2) }); } catch (_) {}
+  }
+})();
+</script>
+</body>
+</html>

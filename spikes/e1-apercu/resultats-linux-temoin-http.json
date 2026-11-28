@@ -1,0 +1,213 @@
+{
+  "origine": "http://127.0.0.1:8099/index.html",
+  "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
+  "date": "2026-11-27T19:41:53.393Z",
+  "codecs": {
+    "video/mp4; codecs=\"avc1.42E01E\"": "probably",
+    "video/mp4; codecs=\"avc1.640028\"": "probably",
+    "video/mp4; codecs=\"avc1.640028, mp4a.40.2\"": "probably",
+    "video/mp4; codecs=\"hvc1.1.6.L93.B0\"": "probably",
+    "video/mp4; codecs=\"av01.0.05M.08\"": "non",
+    "video/webm; codecs=\"vp8\"": "probably",
+    "video/webm; codecs=\"vp9\"": "probably",
+    "video/webm; codecs=\"vp9, opus\"": "probably",
+    "video/webm; codecs=\"av01.0.05M.08\"": "non",
+    "audio/mp4; codecs=\"mp4a.40.2\"": "probably",
+    "audio/webm; codecs=\"opus\"": "probably",
+    "audio/mpeg": "maybe",
+    "audio/ogg; codecs=\"vorbis\"": "probably"
+  },
+  "videos": {
+    "mp4_1080": {
+      "src": "http://127.0.0.1:8099/media/test-1080.mp4",
+      "erreur": null,
+      "canplay_ms": 378,
+      "duree": 20,
+      "largeur": 1920,
+      "hauteur": 1080,
+      "seeks": [
+        {
+          "cible": 5,
+          "seeked_ms": 15,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 15,
+          "seeked_ms": 29,
+          "temps": 15,
+          "readyState": 4
+        },
+        {
+          "cible": 5,
+          "seeked_ms": 41,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 0.5,
+          "seeked_ms": 127,
+          "temps": 0.5,
+          "readyState": 4
+        },
+        {
+          "cible": 19,
+          "seeked_ms": 27,
+          "temps": 19,
+          "readyState": 4
+        }
+      ],
+      "lecture": {
+        "avance_s": 1.98,
+        "images_decodees": 60,
+        "images_perdues": 0,
+        "paused": false
+      }
+    },
+    "mp4_proxy_540": {
+      "src": "http://127.0.0.1:8099/media/proxy-540.mp4",
+      "erreur": null,
+      "canplay_ms": 115,
+      "duree": 20.016,
+      "largeur": 960,
+      "hauteur": 540,
+      "seeks": [
+        {
+          "cible": 5,
+          "seeked_ms": 13,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 15,
+          "seeked_ms": 6,
+          "temps": 15,
+          "readyState": 4
+        },
+        {
+          "cible": 5,
+          "seeked_ms": 5,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 0.5,
+          "seeked_ms": 20,
+          "temps": 0.5,
+          "readyState": 4
+        },
+        {
+          "cible": 19,
+          "seeked_ms": 8,
+          "temps": 19,
+          "readyState": 4
+        }
+      ],
+      "lecture": {
+        "avance_s": 1.97,
+        "images_decodees": 60,
+        "images_perdues": 0,
+        "paused": false
+      }
+    },
+    "webm_vp9_540": {
+      "src": "http://127.0.0.1:8099/media/proxy-540.webm",
+      "erreur": null,
+      "canplay_ms": 134,
+      "duree": 20.023,
+      "largeur": 960,
+      "hauteur": 540,
+      "seeks": [
+        {
+          "cible": 5,
+          "seeked_ms": 13,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 15,
+          "seeked_ms": 6,
+          "temps": 15,
+          "readyState": 4
+        },
+        {
+          "cible": 5,
+          "seeked_ms": 9,
+          "temps": 5,
+          "readyState": 4
+        },
+        {
+          "cible": 0.5,
+          "seeked_ms": 16,
+          "temps": 0.5,
+          "readyState": 4
+        },
+        {
+          "cible": 19,
+          "seeked_ms": 6,
+          "temps": 19,
+          "readyState": 4
+        }
+      ],
+      "lecture": {
+        "avance_s": 1.97,
+        "images_decodees": 59,
+        "images_perdues": 0,
+        "paused": false
+      }
+    }
+  },
+  "composition": {
+    "ready_ms": 1,
+    "duree": 20,
+    "taille": [
+      960,
+      540
+    ],
+    "seeks": [
+      {
+        "cible": 5,
+        "attente_ms": 130,
+        "temps_lecteur": 5,
+        "video_interne": {
+          "t": 5,
+          "readyState": 4,
+          "erreur": null
+        },
+        "css_barre_largeur": "933.328125px",
+        "css_titre_opacite": "1"
+      },
+      {
+        "cible": 15,
+        "attente_ms": 112,
+        "temps_lecteur": 15,
+        "video_interne": {
+          "t": 15,
+          "readyState": 4,
+          "erreur": null
+        },
+        "css_barre_largeur": "866.65625px",
+        "css_titre_opacite": "1"
+      },
+      {
+        "cible": 3,
+        "attente_ms": 109,
+        "temps_lecteur": 3,
+        "video_interne": {
+          "t": 3,
+          "readyState": 4,
+          "erreur": null
+        },
+        "css_barre_largeur": "946.65625px",
+        "css_titre_opacite": "1"
+      }
+    ],
+    "lecture": {
+      "avance_s": 1.99
+    },
+    "mode_iframe": "iframe accessible (meme origine)"
+  },
+  "erreurs": [
+    "invoke: enregistrer_resultats not allowed. Plugin not found"
+  ]
+}

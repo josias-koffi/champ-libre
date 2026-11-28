@@ -1,0 +1,246 @@
+{
+  "codecs": {
+    "audio/mp4; codecs=\"mp4a.40.2\"": "probably",
+    "audio/mpeg": "maybe",
+    "audio/ogg; codecs=\"vorbis\"": "probably",
+    "audio/webm; codecs=\"opus\"": "probably",
+    "video/mp4; codecs=\"av01.0.05M.08\"": "non",
+    "video/mp4; codecs=\"avc1.42E01E\"": "probably",
+    "video/mp4; codecs=\"avc1.640028\"": "probably",
+    "video/mp4; codecs=\"avc1.640028, mp4a.40.2\"": "probably",
+    "video/mp4; codecs=\"hvc1.1.6.L93.B0\"": "probably",
+    "video/webm; codecs=\"av01.0.05M.08\"": "non",
+    "video/webm; codecs=\"vp8\"": "probably",
+    "video/webm; codecs=\"vp9\"": "probably",
+    "video/webm; codecs=\"vp9, opus\"": "probably"
+  },
+  "composition": {
+    "duree": 20,
+    "lecture": {
+      "avance_s": 0
+    },
+    "mode_iframe": "iframe accessible (meme origine)",
+    "ready_ms": 0,
+    "seeks": [
+      {
+        "attente_ms": 4205,
+        "cible": 5,
+        "css_barre_largeur": "933.328125px",
+        "css_titre_opacite": "1",
+        "temps_lecteur": 5,
+        "video_interne": {
+          "erreur": 4,
+          "readyState": 0,
+          "t": 5
+        }
+      },
+      {
+        "attente_ms": 4215,
+        "cible": 15,
+        "css_barre_largeur": "866.65625px",
+        "css_titre_opacite": "1",
+        "temps_lecteur": 15,
+        "video_interne": {
+          "erreur": 4,
+          "readyState": 0,
+          "t": 15
+        }
+      },
+      {
+        "attente_ms": 4216,
+        "cible": 3,
+        "css_barre_largeur": "946.65625px",
+        "css_titre_opacite": "1",
+        "temps_lecteur": 3,
+        "video_interne": {
+          "erreur": 4,
+          "readyState": 0,
+          "t": 3
+        }
+      }
+    ],
+    "taille": [
+      960,
+      540
+    ]
+  },
+  "date": "2026-11-27T19:44:58.568Z",
+  "erreurs": [],
+  "origine": "champ://localhost/index.html",
+  "protocole": {
+    "introuvables": [],
+    "reponses_200": 9,
+    "reponses_206": 5,
+    "reponses_404": 0,
+    "requetes": 14,
+    "requetes_range_video": [
+      {
+        "chemin": "media/test-1080.mp4",
+        "ms": 0.08713399999999999,
+        "octets": 1446,
+        "range": "bytes=0-1445",
+        "statut": 206
+      },
+      {
+        "chemin": "media/proxy-540.mp4",
+        "ms": 0.10118,
+        "octets": 1,
+        "range": "bytes=0-0",
+        "statut": 206
+      },
+      {
+        "chemin": "media/proxy-540.mp4",
+        "ms": 0.13841099999999998,
+        "octets": 1446,
+        "range": "bytes=0-1445",
+        "statut": 206
+      },
+      {
+        "chemin": "media/proxy-540.mp4",
+        "ms": 0.12320300000000001,
+        "octets": 1446,
+        "range": "bytes=0-1445",
+        "statut": 206
+      },
+      {
+        "chemin": "media/proxy-540.webm",
+        "ms": 0.10511899999999999,
+        "octets": 1446,
+        "range": "bytes=0-1445",
+        "statut": 206
+      }
+    ]
+  },
+  "userAgent": "Mozilla/5.0 (X11; Ubuntu; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15",
+  "videos": {
+    "mp4_1080": {
+      "erreur": {
+        "code": 4,
+        "message": ""
+      },
+      "src": "champ://localhost/media/test-1080.mp4"
+    },
+    "mp4_proxy_540": {
+      "erreur": {
+        "code": 4,
+        "message": ""
+      },
+      "src": "champ://localhost/media/proxy-540.mp4"
+    },
+    "mp4_proxy_540_blob": {
+      "canplay_ms": 174,
+      "duree": 20.016,
+      "erreur": null,
+      "fetch_ms": 2262,
+      "hauteur": 540,
+      "largeur": 960,
+      "lecture": {
+        "avance_s": 1.98,
+        "images_decodees": 60,
+        "images_perdues": 0,
+        "paused": false
+      },
+      "seeks": [
+        {
+          "cible": 5,
+          "readyState": 4,
+          "seeked_ms": 17,
+          "temps": 5
+        },
+        {
+          "cible": 15,
+          "readyState": 4,
+          "seeked_ms": 9,
+          "temps": 15
+        },
+        {
+          "cible": 5,
+          "readyState": 4,
+          "seeked_ms": 6,
+          "temps": 5
+        },
+        {
+          "cible": 0.5,
+          "readyState": 4,
+          "seeked_ms": 16,
+          "temps": 0.5
+        },
+        {
+          "cible": 19,
+          "readyState": 4,
+          "seeked_ms": 8,
+          "temps": 19
+        }
+      ],
+      "src": "blob: <- fetch(champ:///media/proxy-540.mp4)"
+    },
+    "mp4_proxy_540_plein": {
+      "erreur": {
+        "code": 4,
+        "message": ""
+      },
+      "src": "champ://localhost/media/proxy-540.mp4?m=plein"
+    },
+    "webm_vp9_540": {
+      "erreur": {
+        "code": 4,
+        "message": ""
+      },
+      "src": "champ://localhost/media/proxy-540.webm"
+    },
+    "webm_vp9_540_blob": {
+      "canplay_ms": 123,
+      "duree": 20.023,
+      "erreur": null,
+      "fetch_ms": 2200,
+      "hauteur": 540,
+      "largeur": 960,
+      "lecture": {
+        "avance_s": 1.98,
+        "images_decodees": 0,
+        "images_perdues": 0,
+        "paused": false
+      },
+      "seeks": [
+        {
+          "cible": 5,
+          "readyState": 4,
+          "seeked_ms": 8,
+          "temps": 5
+        },
+        {
+          "cible": 15,
+          "readyState": 4,
+          "seeked_ms": 9,
+          "temps": 15
+        },
+        {
+          "cible": 5,
+          "readyState": 4,
+          "seeked_ms": 4,
+          "temps": 5
+        },
+        {
+          "cible": 0.5,
+          "readyState": 4,
+          "seeked_ms": 1,
+          "temps": 0.5
+        },
+        {
+          "cible": 19,
+          "readyState": 4,
+          "seeked_ms": 10,
+          "temps": 19
+        }
+      ],
+      "src": "blob: <- fetch(champ:///media/proxy-540.webm)"
+    },
+    "webm_vp9_540_plein": {
+      "erreur": {
+        "code": 4,
+        "message": ""
+      },
+      "src": "champ://localhost/media/proxy-540.webm?m=plein"
+    }
+  }
+}

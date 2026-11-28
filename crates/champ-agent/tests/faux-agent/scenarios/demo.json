@@ -1,0 +1,37 @@
+{ "mode_initial": "default",
+  "tours": [
+    [
+      { "dire": "Je regarde d'abord ce qu'il y a dans le projet. " },
+      { "outil": { "id": "l1", "genre": "read", "titre": "Lire projet.json", "chemin": "projet.json" } },
+      { "mcp": { "serveur": "champ", "outil": "projet_lire", "arguments": {} } },
+      { "dire": "Je note mes idées dans le plan du projet. " },
+      { "permission": { "id": "t1", "genre": "edit", "titre": "Écrire plan.md", "chemin": "plan.md" } },
+      { "dire": "Je voulais aussi garder un modèle de sous-titres, mais il est hors du projet. " },
+      { "permission": { "id": "t2", "genre": "edit", "titre": "Écrire ~/Modèles/sous-titres.srt", "chemin": "../../../Modèles/sous-titres.srt" } },
+      { "dire": "Voici ce que je te propose de faire. " },
+      { "mcp": { "serveur": "champ", "outil": "proposer_plan", "arguments": {
+        "titre": "Résumé de la formation",
+        "etapes": [
+          { "libelle": "Accueil et valeurs", "duree_s": 32 },
+          { "libelle": "Qui fait quoi", "duree_s": 41 },
+          { "libelle": "Les outils du quotidien", "duree_s": 38 },
+          { "libelle": "Ton premier mois", "duree_s": 29 },
+          { "libelle": "Questions fréquentes", "duree_s": 24, "cochee": false },
+          { "libelle": "Le mot de la fin", "duree_s": 16 }
+        ],
+        "note": "Environ 3 minutes en tout."
+      } } },
+      { "dire": "Bien reçu. Ta réponse : {{mcp}} " },
+      { "mcp": { "serveur": "champ", "outil": "demander_choix", "arguments": {
+        "question": "Comment veux-tu mettre en page le résumé ?",
+        "options": [
+          { "libelle": "Mise en page libre", "detail": "Je compose les scènes moi-même." },
+          { "libelle": "Template « Série formation »", "detail": "Titres, barre de progression et sous-titres de la série." }
+        ]
+      } } },
+      { "dire": "Compris : {{mcp}} Je m'en occupe." }
+    ],
+    [
+      { "dire": "Oui, la discussion continue. Dis-moi ce que tu veux changer : je reprends à partir du plan." }
+    ]
+  ] }

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "La page servie par champ:// peut appeler la commande de résultat",
+  "windows": ["main"],
+  "remote": { "urls": ["champ://localhost/*", "http://champ.localhost/*", "http://127.0.0.1:*/*"] },
+  "permissions": ["core:default"]
+}

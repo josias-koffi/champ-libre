@@ -1,0 +1,12 @@
+/* Bande de titre dédiée, aux couleurs de la DA. 36 px sous macOS pour centrer les pastilles (trafficLightPosition). */
+.bande { --hauteur-bande: 32px; flex: none; display: flex; align-items: flex-start; justify-content: flex-end; height: var(--hauteur-bande); box-sizing: border-box; border-bottom: 1px solid var(--bordure); background: var(--fond-barre); user-select: none; }
+.bande[data-systeme='mac'] { --hauteur-bande: 36px; }
+
+/* Boutons de fenêtre (Windows et Linux) : collés au bord droit, sans marge. */
+.boutons { flex: none; display: flex; }
+.bouton { display: flex; align-items: center; justify-content: center; width: 46px; height: 31px; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--texte-doux); cursor: pointer; }
+.bouton:hover { background: var(--surface-survol); color: var(--texte); }
+.bouton:active { background: var(--surface-bouton); }
+.fermer:hover { background: #a8433a; color: #fff; }
+.fermer:active { background: #8f372f; color: #fff; }
+.bouton:focus-visible { outline-offset: -2px; }

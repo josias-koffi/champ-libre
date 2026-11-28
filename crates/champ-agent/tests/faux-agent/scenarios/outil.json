@@ -1,0 +1,2 @@
+{ "mode_initial": "acceptEdits",
+  "tours": [ [ { "outil": { "id": "t1", "genre": "edit", "titre": "Écrire index.html", "chemin": "index.html" } }, { "dire": "Fait." } ] ] }

@@ -1,0 +1,237 @@
+<title>Champ Libre · Parcours</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Document de parcours dans la DA validée (plein champ tungstène) : une colonne de lecture, des rails d'étapes pour les parcours, des encadrés pour les règles. Un seul look sombre, assumé. */
+:root{
+  --bg:#141110; --panel:#1d1916; --panel-2:#26211d; --line:#3a332d;
+  --fg:#efe7dd; --muted:#ab9f92; --accent:#e9a23b; --accent-ink:#1d1408; --cue:#7fb6c9;
+  --display:"Syne",ui-sans-serif,system-ui,sans-serif;
+  --body:"IBM Plex Sans",ui-sans-serif,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  color-scheme:dark;
+}
+body{background:var(--bg);color:var(--fg);font:16px/1.65 var(--body)}
+.wrap{max-width:880px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px;display:grid;gap:56px}
+.brand{display:flex;align-items:center;gap:10px;font:800 16px/1 var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.brand svg{width:26px;height:26px}
+h1{font:800 clamp(34px,6vw,60px)/.95 var(--display);text-transform:uppercase;margin:14px 0 16px;text-wrap:balance}
+.lede{font-size:18px;color:var(--muted);max-width:62ch;margin:0}
+section{display:grid;gap:18px}
+h2{font:800 clamp(22px,3.4vw,30px)/1.05 var(--display);text-transform:uppercase;margin:0;text-wrap:balance}
+h3{font:600 17px/1.3 var(--body);margin:0}
+p{margin:0;max-width:66ch}
+.eyebrow{font:500 12px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.muted{color:var(--muted)}
+ul.plain{margin:0;padding-left:1.1em;display:grid;gap:6px;max-width:66ch}
+ul.plain li::marker{color:var(--accent)}
+code,.mono{font:400 14px/1.5 var(--mono);color:var(--cue)}
+/* règles */
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;display:grid;gap:6px;align-content:start}
+.rule b{font:600 15px/1.3 var(--body)}
+.rule span{color:var(--muted);font-size:14px;line-height:1.5}
+/* rails d'étapes : la séquence est réelle */
+.rail{list-style:none;margin:0;padding:0;display:grid;gap:0;counter-reset:s}
+.rail li{position:relative;padding:0 0 22px 44px;counter-increment:s}
+.rail li::before{content:counter(s);position:absolute;left:0;top:0;width:28px;height:28px;border-radius:50%;border:1.5px solid var(--accent);color:var(--accent);font:500 13px/26px var(--mono);text-align:center;background:var(--bg)}
+.rail li::after{content:"";position:absolute;left:14px;top:30px;bottom:2px;width:1.5px;background:var(--line)}
+.rail li:last-child{padding-bottom:0}.rail li:last-child::after{display:none}
+.rail h3{margin-bottom:4px}
+.rail p{color:var(--muted);font-size:15px}
+.rail .opt{display:inline-block;font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--cue);border:1px solid var(--line);border-radius:4px;padding:3px 6px;margin-left:6px;vertical-align:2px}
+/* encadré écran */
+.say{border-left:2px solid var(--accent);padding:4px 0 4px 14px;color:var(--fg);font-style:italic;max-width:62ch}
+/* menu */
+.menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.menu .rule em{font-style:normal;font:500 12px/1 var(--mono);color:var(--cue)}
+/* arbre de dossiers */
+.tree{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto}
+.tree pre{margin:0;font:400 13.5px/1.7 var(--mono);color:var(--fg)}
+.tree .c{color:var(--muted)}
+/* autonomie */
+.dial{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.dial div{padding:14px;display:grid;gap:4px;align-content:start;border-right:1px solid var(--line)}
+.dial div:last-child{border-right:0}
+.dial div.on{background:var(--panel-2);box-shadow:inset 0 -2px 0 var(--accent)}
+.dial b{font-size:15px}.dial span{color:var(--muted);font-size:13.5px;line-height:1.45}
+/* cas d'usage */
+.cases{display:grid;gap:28px}
+.case{display:grid;gap:12px;padding-top:18px;border-top:1px solid var(--line)}
+/* tableau v1 */
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:520px;font-size:14.5px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:500 12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--panel)}
+tr:last-child td{border-bottom:0}
+.pill{display:inline-block;font:500 12px/1 var(--mono);padding:4px 8px;border-radius:999px;white-space:nowrap}
+.v1{background:var(--accent);color:var(--accent-ink)}.later{border:1px solid var(--line);color:var(--muted)}
+.q{display:grid;gap:10px;counter-reset:q;list-style:none;margin:0;padding:0}
+.q li{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:grid;gap:4px}
+.q li b{font-size:15px}.q li span{color:var(--muted);font-size:14px}
+@media (max-width:640px){.rules,.menu{grid-template-columns:1fr}.dial{grid-template-columns:1fr}.dial div{border-right:0;border-bottom:1px solid var(--line)}.dial div:last-child{border-bottom:0}}
+</style>
+
+<div class="wrap">
+  <header>
+    <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 14V4h10M26 4h10v10M36 26v10H26M14 36H4V26" fill="none" stroke="#e9a23b" stroke-width="3"/><circle cx="20" cy="20" r="4" fill="#efe7dd"/></svg>Champ Libre</div>
+    <h1>Le parcours</h1>
+    <p class="lede">Comment on découvre Champ Libre, comment on s'y déplace et comment une vidéo naît d'une conversation. C'est le plan des écrans à maquetter ensuite.</p>
+  </header>
+
+  <section>
+    <span class="eyebrow">Les règles du parcours</span>
+    <h2>Ce qui ne doit jamais rendre le studio rigide</h2>
+    <div class="rules">
+      <div class="rule"><b>Aucun mur à l'entrée</b><span>Pas de compte, pas de formulaire. On demande une chose seulement au moment où elle sert.</span></div>
+      <div class="rule"><b>L'agent propose, tu décides</b><span>Un template, un bloc, un plan généré : toujours une proposition avec une sortie « fais autrement ».</span></div>
+      <div class="rule"><b>Tout est un dossier</b><span>Projets, marques et templates sont des dossiers visibles dans le Finder ou l'Explorateur. L'app n'en est qu'une vue.</span></div>
+      <div class="rule"><b>Le prix avant le clic</b><span>Toute génération payante affiche son coût et attend un oui. Une voie gratuite est toujours proposée.</span></div>
+      <div class="rule"><b>Essayer avant de produire</b><span>Un essai court ou un storyboard d'abord ; le rendu complet seulement quand ça plaît.</span></div>
+      <div class="rule"><b>Rien ne s'écrase</b><span>Chaque rendu est une version. On peut revenir en arrière en un clic ou en le demandant.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Premier lancement</span>
+    <h2>L'onboarding : une vidéo en moins de deux minutes</h2>
+    <p class="muted">Quatre écrans au plus, dont deux qu'on peut passer. Le but est d'arriver vite dans un vrai projet, pas de tout configurer.</p>
+    <ol class="rail">
+      <li><h3>Bienvenue</h3><p>Une phrase, une image en plein champ, un bouton « Commencer ». Le dossier de travail est déjà choisi (<code>Documents/Champ Libre</code>) ; « changer » reste discret.</p></li>
+      <li><h3>Ton agent</h3><p>L'app cherche Claude Code, Codex et Gemini CLI sur l'ordinateur. S'il en trouve un connecté : « Claude Code est prêt, on l'utilise ? ». Sinon : un guide d'installation, ou une clé API. On peut aussi « explorer avec le projet d'exemple » sans agent.</p></li>
+      <li><h3>Ta marque <span class="opt">facultatif</span></h3><p>Dépose une charte en PDF, un logo, ou colle l'adresse de ton site. L'agent en tire une fiche de marque à valider. « Plus tard » est aussi gros que « Valider ».</p></li>
+      <li><h3>Ta première vidéo</h3><p>Un grand champ de dépôt et quatre points de départ selon ce qu'on a sous la main : une vidéo, une idée ou un texte, une campagne, un template. Ou simplement écrire ce qu'on veut. Le projet d'exemple déjà rendu est à côté, pour découvrir sans rien faire.</p></li>
+    </ol>
+    <p class="say">Les clés des fournisseurs ne sont pas demandées ici. Elles arrivent dans la conversation, le jour où l'agent veut générer quelque chose.</p>
+  </section>
+
+  <section>
+    <span class="eyebrow">Navigation</span>
+    <h2>Les menus : quatre entrées, pas plus</h2>
+    <div class="menu">
+      <div class="rule"><b>Projets</b><span>L'accueil : l'arborescence de tes dossiers, la même que sur le disque, avec les projets récents en vignettes, « Nouveau projet » et le dépôt direct d'un fichier.</span><em>Ctrl/⌘ N</em></div>
+      <div class="rule"><b>Marques</b><span>Une fiche par marque : couleurs, polices, logo, voix, et les règles apprises des retours.</span></div>
+      <div class="rule"><b>Templates</b><span>Les vidéos enregistrées comme modèles : même structure, contenu qui change.</span></div>
+      <div class="rule"><b>Réglages</b><span>Agent, fournisseurs et clés, dossier de travail, rendu, langue, mode expert.</span><em>Ctrl/⌘ ,</em></div>
+    </div>
+    <p>Dans un projet, l'écran est celui de la DA : la discussion et l'image. La barre du haut garde le nom du projet, le dossier (« ouvrir dans le Finder ou l'Explorateur »), le format et <b>Exporter</b>. Trois tiroirs s'ouvrent à la demande : <b>Fichiers</b>, <b>Timeline</b>, <b>Versions</b>.</p>
+    <p class="muted">Pour aller vite : la palette de commandes (<code>Ctrl/⌘ K</code>) et <code>F</code> pour le plein champ. Tout ce que font les menus se demande aussi dans la discussion.</p>
+  </section>
+
+  <section>
+    <span class="eyebrow">Le cœur</span>
+    <h2>La boucle d'un projet</h2>
+    <ol class="rail">
+      <li><h3>Déposer ou demander</h3><p>Une vidéo, un enregistrement, un PDF, un texte, ou juste une phrase.</p></li>
+      <li><h3>L'agent lit</h3><p>Transcription locale et gratuite des vidéos, lecture de la charte et des fichiers. Une barre discrète montre l'avancement ; on peut continuer à parler.</p></li>
+      <li><h3>L'agent propose un plan</h3><p>Une carte qu'on modifie : moments retenus, durée, formats, template ou mise en page libre, et le coût estimé. On coche, on réordonne, ou on répond par écrit.</p></li>
+      <li><h3>Un essai court</h3><p>Dix secondes ou un storyboard en images, vite et pour peu. C'est là qu'on ajuste le ton.</p></li>
+      <li><h3>Retoucher</h3><p>Par la discussion, ou en cliquant sur l'image : « ce titre, plus petit » s'accroche au timecode et à l'élément visé. La timeline n'est qu'un recours.</p></li>
+      <li><h3>Rendre et exporter</h3><p>Rendu complet, puis export en 16:9, 9:16 et 1:1 en une fois, avec les sous-titres en fichier. Tout arrive dans <code>rendus/</code>.</p></li>
+      <li><h3>Garder ce qui a marché <span class="opt">facultatif</span></h3><p>« Enregistrer comme template » pour la prochaine fois, et « retenir pour la marque » quand une correction vaut pour toutes les vidéos.</p></li>
+    </ol>
+  </section>
+
+  <section>
+    <span class="eyebrow">Liberté réglable</span>
+    <h2>Le curseur d'autonomie de l'agent</h2>
+    <p>C'est la réponse directe au bloc imposé de l'ancien studio. Il se règle par projet, et se change d'une phrase (« fais comme tu le sens »).</p>
+    <div class="dial">
+      <div><b>Demande-moi tout</b><span>Chaque choix passe par toi : plan, style, chaque génération.</span></div>
+      <div class="on"><b>Propose et attends</b><span>Par défaut. Il agit seul sur les demandes simples et claires, demande pour les vrais choix et pour tout ce qui coûte.</span></div>
+      <div><b>Fais et montre-moi</b><span>Il enchaîne jusqu'à l'essai, sous un plafond de dépense que tu fixes.</span></div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Les quatre points de départ</span>
+    <h2>On part de ce qu'on a, pas d'une tâche imposée</h2>
+    <p class="muted">L'accueil reste ouvert. Les tâches précises (résumer, sous-titrer, découper) défilent comme exemples dans le champ de saisie, puis deviennent les propositions de l'agent après un dépôt.</p>
+    <div class="cases">
+      <div class="case"><h3>Partir d'une vidéo</h3>
+        <p class="muted">Un enregistrement, une interview, un webinaire, une formation.</p>
+        <ul class="plain"><li>On dépose la vidéo ; la transcription locale démarre.</li><li>L'agent la regarde et propose : la résumer, la sous-titrer (y compris derrière la personne), la découper en clips 9:16, la recadrer, ou autre chose.</li><li>Pour un résumé : moments clés avec leur durée à garder ou retirer, durée cible, essai, rendu. Le résumé écrit et la transcription arrivent aussi dans le dossier.</li><li>Pour des sous-titres : le texte se corrige comme un document, export incrusté ou en .srt.</li></ul>
+      </div>
+      <div class="case"><h3>Partir d'une idée ou d'un texte</h3>
+        <ul class="plain"><li>Un brief, un article, des notes ou une phrase ; l'agent propose un script.</li><li>Storyboard en images générées dans la DA de la marque, prix affiché avant.</li><li>Choix de la voix en écoutant cinq secondes de chaque ; puis rendu.</li></ul>
+      </div>
+      <div class="case"><h3>Faire une campagne</h3>
+        <ul class="plain"><li>Un seul brief, et l'agent propose le lot : la vidéo, ses formats réseaux, un carrousel et une image.</li><li>Tout suit la même charte ; on valide pièce par pièce ou d'un bloc.</li></ul>
+      </div>
+      <div class="case"><h3>Partir d'un template</h3>
+        <ul class="plain"><li>On ouvre un template (« Série formation ») et on lui donne le nouveau contenu.</li><li>Même structure, même charte ; l'agent signale ce qui ne rentre pas au lieu de forcer.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Marques et fournisseurs</span>
+    <h2>Brancher sa charte et ses clés sans se casser la tête</h2>
+    <h3>La marque</h3>
+    <p>On la crée en déposant une charte (PDF), un logo ou l'adresse d'un site. L'agent remplit une fiche à valider : couleurs, polices, logo, ton, voix. Après une correction (« jamais de rouge »), il demande : « je retiens ça pour la marque ? ». Un projet est rattaché à une marque, ou à aucune.</p>
+    <h3>Les fournisseurs</h3>
+    <p>Rangés par ce qu'ils font, pas par marque : <b>Vidéo</b>, <b>Image</b>, <b>Voix</b>, <b>Transcription</b>. Chaque rubrique commence par sa voie gratuite (locale quand elle existe), puis les fournisseurs : fal, Google, Sand.ai ou Higgsfield pour MAGI-2, OpenRouter, Replicate, et tout serveur MCP.</p>
+    <ul class="plain"><li>Ajouter une clé : coller, tester, c'est rangé dans le coffre du système (Trousseau, Gestionnaire d'identification Windows, Secret Service sous Linux).</li><li>Un plafond de dépense par projet et par mois, et le total dépensé visible.</li><li>Quand une clé manque, l'agent le dit dans la discussion avec deux boutons : « ajouter une clé » ou « faire sans ».</li></ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">Organiser son travail</span>
+    <h2>La même arborescence dans l'app et sur le disque</h2>
+    <p>L'écran Projets montre les dossiers tels qu'ils sont sur l'ordinateur, et on les organise comme on veut : par client, par campagne, par année. Créer, renommer, déplacer ou glisser-déposer un dossier dans l'app le fait sur le disque, et l'inverse : un dossier rangé dans le Finder ou l'Explorateur apparaît aussitôt dans l'app.</p>
+    <ul class="plain"><li>Un dossier qui contient un <code>projet.json</code> est un projet ; tous les autres sont de simples dossiers de rangement, sur autant de niveaux qu'on veut.</li><li>Une recherche trouve un projet par son nom, sa marque ou un mot prononcé dans ses vidéos (grâce aux transcriptions).</li><li>Dans un projet, le tiroir Fichiers montre son contenu avec la même arborescence.</li></ul>
+    <div class="tree"><pre>Champ Libre/
+├── marques/
+│   └── atelier-lumen/      <span class="c">charte.md, logo.svg, polices/, regles.md</span>
+├── templates/
+│   └── serie-formation/    <span class="c">structure, exemples, notes</span>
+└── projets/
+    ├── Atelier Lumen/      <span class="c">dossier de rangement, par client</span>
+    │   └── Campagne printemps/
+    └── formation-onboarding/
+        ├── sources/        <span class="c">ce que tu as déposé</span>
+        ├── transcriptions/
+        ├── plan.md         <span class="c">le plan proposé et validé</span>
+        ├── scenes/         <span class="c">la composition, modifiable à la main</span>
+        ├── rendus/         <span class="c">v1, v2… en 16:9, 9:16, 1:1</span>
+        └── projet.json     <span class="c">marque, formats, autonomie</span></pre></div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Quand ça coince</span>
+    <h2>Les états à prévoir dès les maquettes</h2>
+    <ul class="plain">
+      <li><b>Agent déconnecté ou quota atteint</b> : un bandeau calme, « reconnecter » ou « passer sur une clé API ».</li>
+      <li><b>Fournisseur en erreur</b> : l'agent propose un autre fournisseur ou la voie gratuite, sans relancer seul une dépense.</li>
+      <li><b>Rendu long</b> : on peut quitter le projet, une notification prévient à la fin.</li>
+      <li><b>Fichier lourd</b> : on travaille sur une copie allégée, le rendu final repart de l'original.</li>
+    </ul>
+  </section>
+
+  <section>
+    <span class="eyebrow">Découpage</span>
+    <h2>Ce qui entre dans la première version</h2>
+    <div class="tbl"><table>
+      <thead><tr><th>Partie</th><th>Contenu</th><th>Quand</th></tr></thead>
+      <tbody>
+        <tr><td>Onboarding</td><td>Détection de l'agent, dossier, marque facultative, projet d'exemple</td><td><span class="pill v1">v1</span></td></tr>
+        <tr><td>Projet</td><td>Discussion et image, plein champ, formats, essai, versions, export</td><td><span class="pill v1">v1</span></td></tr>
+        <tr><td>Parcours</td><td>Résumer une formation, sous-titrer, découper en clips</td><td><span class="pill v1">v1</span></td></tr>
+        <tr><td>Marques et fournisseurs</td><td>Fiche de marque, règles apprises, clés, plafond de dépense</td><td><span class="pill v1">v1</span></td></tr>
+        <tr><td>Créer depuis un texte, templates</td><td>Script, storyboard généré, voix ; enregistrer comme template</td><td><span class="pill v1">v1</span></td></tr>
+        <tr><td>Timeline</td><td>Lecture et retouches simples en v1 ; montage complet plus tard</td><td><span class="pill later">ensuite</span></td></tr>
+        <tr><td>Relecture client en ligne</td><td>Lien de partage, commentaires, marque blanche</td><td><span class="pill later">ensuite</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <span class="eyebrow">Décidé le 27/11/2026</span>
+    <h2>Ce qui est tranché</h2>
+    <ol class="q">
+      <li><b>Autonomie par défaut</b><span>« Propose et attends ».</span></li>
+      <li><b>Projet d'exemple</b><span>Oui : un projet déjà rendu, livré avec l'app, pour découvrir sans agent.</span></li>
+      <li><b>Points de départ</b><span>Quatre, selon ce qu'on a sous la main : une vidéo, une idée ou un texte, une campagne, un template. Pas de tâche trop précise à l'accueil.</span></li>
+      <li><b>Organisation</b><span>La même arborescence de dossiers dans l'app et sur le disque, synchronisée dans les deux sens.</span></li>
+    </ol>
+  </section>
+</div>

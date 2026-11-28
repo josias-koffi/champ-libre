@@ -1,0 +1,15 @@
+//! Serveur MCP local qui expose les outils Champ à l'agent.
+//!
+//! - [`outils`] : les outils, leurs arguments validés et les réponses en texte ;
+//! - [`relais`] : côté cœur, la socket locale à jeton où arrivent les appels ;
+//! - [`serveur`] : côté `champ mcp`, le MCP en stdio qui relaie au cœur.
+
+pub mod outils;
+pub mod relais;
+pub mod serveur;
+
+pub use outils::{
+    AppelOutil, DemandeChoix, EtapePlan, OptionChoix, PropositionPlan, ReponseChoix, ReponsePlan,
+};
+pub use relais::{Gestionnaire, Relais, Reponse};
+pub use serveur::{servir, servir_stdio_depuis_env};

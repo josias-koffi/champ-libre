@@ -1,0 +1,70 @@
+/* Polices embarquées : servies par Vite (CSP font-src 'self'), aucune requête externe. */
+@import '@fontsource/syne/700.css';
+@import '@fontsource/syne/800.css';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+
+/* Jetons de la DA « plein champ tungstène » (design/da/d-fusion.html). */
+:root {
+  /* Fonds */
+  --fond: #141110;
+  --fond-barre: #171412;
+  --fond-carte: #1d1916;
+  --surface: #211d1a;
+  --surface-survol: #26211d;
+  --surface-bouton: #2f2924;
+
+  /* Traits */
+  --bordure: rgba(239, 231, 221, 0.13);
+  --bordure-champ: #3a332d;
+  --bordure-barre: #2f2924;
+  --bordure-survol: #5a4d42;
+
+  /* Textes */
+  --texte: #efe7dd;
+  --texte-doux: #ab9f92;
+  --texte-discret: #6b5f55;
+
+  /* Accent tungstène et repère */
+  --accent: #e9a23b;
+  --accent-texte: #1d1408;
+  --info: #7fb6c9;
+
+  /* Puces */
+  --puce-fond: rgba(239, 231, 221, 0.05);
+  --puce-fond-survol: rgba(239, 231, 221, 0.08);
+
+  /* Polices */
+  --police-titre: 'Syne', ui-sans-serif, system-ui, sans-serif;
+  --police-texte: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --police-mono: 'IBM Plex Mono', ui-monospace, Menlo, monospace;
+
+  /* Espacements */
+  --espace-1: 4px;
+  --espace-2: 8px;
+  --espace-3: 12px;
+  --espace-4: 16px;
+  --espace-5: 24px;
+  --espace-6: 32px;
+
+  /* Rayons */
+  --rayon-s: 6px;
+  --rayon-m: 8px;
+  --rayon-l: 10px;
+  --rayon-xl: 12px;
+  --rayon-pilule: 999px;
+
+  /* Focus */
+  --focus: 2px solid var(--accent);
+  --focus-decalage: 2px;
+
+  color-scheme: dark;
+}
+
+:focus-visible {
+  outline: var(--focus);
+  outline-offset: var(--focus-decalage);
+}

@@ -1,0 +1,436 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { Bouton } from '../composants/Bouton'
+import { Icone } from '../composants/Icone'
+import { Puce } from '../composants/Puce'
+import type { AffichageProjet, Autonomie, Evenement, Format, Projet as DonneesProjet } from '../types'
+import { joindre, reagirAEvenement } from './projet/evenements'
+import { Discussion } from './projet/discussion/Discussion'
+import { deuxDerniers } from './projet/format'
+import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
+import { MenuAutonomie } from './projet/MenuAutonomie'
+import { TiroirFichiers } from './projet/TiroirFichiers'
+import styles from './Projet.module.css'
+
+export type PropsProjet = {
+  /** Chemin relatif du projet. */
+  chemin: string
+  /** Chemin absolu du dossier de travail (pour le fil d'Ariane). */
+  dossierTravail: string
+  /** Revenir à l'écran Projets. */
+  onRetour: () => void
+  /** Le projet a été renommé ou déplacé sur le disque. */
+  onCheminChange: (nouveau: string) => void
+  /** Le projet a été supprimé : retour à Projets avec ce message. */
+  onDisparu: (message: string) => void
+}
+
+/** Format que remplit l'écran en plein fond : un autre format s'affiche en guide pointillé. */
+const FORMAT_ECRAN: Format = '16:9'
+
+const RAPPORTS: Record<Format, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5 }
+
+const DELAI_TIROIR_MS = 150
+
+function dernierSegment(chemin: string): string {
+  return chemin.split('/').filter(Boolean).pop() ?? chemin
+}
+
+export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu }: PropsProjet) {
+  const [projet, setProjet] = useState<DonneesProjet | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [format, setFormat] = useState<Format | null>(null)
+  const [plein, setPlein] = useState(false)
+  const [tiroirOuvert, setTiroirOuvert] = useState(true)
+  const [sous, setSous] = useState('')
+  const [versionTiroir, setVersionTiroir] = useState(0)
+  const [erreurOuvrir, setErreurOuvrir] = useState<string | null>(null)
+  // null tant que le réglage n'est pas lu : rien ne clignote d'une mise en page à l'autre.
+  const [affichage, setAffichage] = useState<AffichageProjet | null>(null)
+
+  const boutonPleinRef = useRef<HTMLButtonElement>(null)
+  const boutonSortirRef = useRef<HTMLButtonElement>(null)
+  const dejaPlein = useRef(false)
+
+  // Valeurs lues par l'écouteur d'événements, sans le ré-abonner à chaque rendu.
+  const etat = useRef({ chemin, sous, projet, onCheminChange, onDisparu })
+  etat.current = { chemin, sous, projet, onCheminChange, onDisparu }
+
+  const lireProjet = useCallback(
+    (cheminProjet: string): Promise<DonneesProjet> => invoke<DonneesProjet>('projet_lire', { chemin: cheminProjet }),
+    [],
+  )
+
+  // Mise en page enregistrée ; en cas d'échec de lecture, le plein fond par défaut.
+  useEffect(() => {
+    let annule = false
+    invoke<AffichageProjet>('reglages_affichage_lire')
+      .then((a) => !annule && setAffichage(a === 'cote_a_cote' ? 'cote_a_cote' : 'plein_fond'))
+      .catch(() => !annule && setAffichage('plein_fond'))
+    return () => {
+      annule = true
+    }
+  }, [])
+
+  // Chargement du projet (et nouveau chargement si le chemin change).
+  useEffect(() => {
+    let annule = false
+    setErreur(null)
+    lireProjet(chemin)
+      .then((p) => {
+        if (!annule) setProjet(p)
+      })
+      .catch((e: unknown) => {
+        if (!annule) setErreur(String(e))
+      })
+    return () => {
+      annule = true
+    }
+  }, [chemin, lireProjet])
+
+  // Format de l'image : le premier du projet, tant que le choix reste valide.
+  useEffect(() => {
+    if (!projet) return
+    setFormat((actuel) => (actuel && projet.formats.includes(actuel) ? actuel : (projet.formats[0] ?? '16:9')))
+  }, [projet])
+
+  // Écoute du disque.
+  useEffect(() => {
+    let fini = false
+    let desabonner: (() => void) | null = null
+    let minuteur: ReturnType<typeof setTimeout> | null = null
+
+    const relireTiroirPlusTard = () => {
+      if (minuteur) clearTimeout(minuteur)
+      minuteur = setTimeout(() => setVersionTiroir((v) => v + 1), DELAI_TIROIR_MS)
+    }
+
+    const disparu = () => {
+      const nom = etat.current.projet?.nom ?? dernierSegment(etat.current.chemin)
+      etat.current.onDisparu(`Le projet « ${nom} » a été supprimé ou déplacé hors du dossier de travail.`)
+    }
+
+    listen<Evenement>('arbre:change', (evt) => {
+      const { chemin: c, sous: s } = etat.current
+      const reaction = reagirAEvenement(evt.payload, c, joindre(c, s))
+      switch (reaction.action) {
+        case 'relire_tiroir':
+          relireTiroirPlusTard()
+          break
+        case 'relire_projet':
+          lireProjet(c)
+            .then((p) => !fini && setProjet(p))
+            .catch((e: unknown) => !fini && setErreur(String(e)))
+          break
+        case 'deplace':
+          etat.current.onCheminChange(reaction.nouveau)
+          break
+        case 'disparu':
+          disparu()
+          break
+        case 'rescanner':
+          lireProjet(c)
+            .then((p) => {
+              if (fini) return
+              setProjet(p)
+              relireTiroirPlusTard()
+            })
+            .catch(() => !fini && disparu())
+          break
+        case 'aucune':
+          break
+      }
+    }).then((off) => {
+      if (fini) off()
+      else desabonner = off
+    })
+
+    return () => {
+      fini = true
+      if (minuteur) clearTimeout(minuteur)
+      desabonner?.()
+    }
+  }, [lireProjet])
+
+  // Plein champ : Échap en sort, et le focus suit le bouton qui apparaît.
+  useEffect(() => {
+    if (!plein) {
+      if (dejaPlein.current) boutonPleinRef.current?.focus()
+      dejaPlein.current = false
+      return
+    }
+    dejaPlein.current = true
+    boutonSortirRef.current?.focus()
+    const surTouche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPlein(false)
+    }
+    window.addEventListener('keydown', surTouche)
+    return () => window.removeEventListener('keydown', surTouche)
+  }, [plein])
+
+  const segmentsChemin = chemin.split('/').filter(Boolean)
+  const avant = [...deuxDerniers(dossierTravail), ...segmentsChemin.slice(0, -1)]
+  const nom = projet?.nom ?? dernierSegment(chemin)
+  const formatActif: Format = format ?? '16:9'
+  const rapport = RAPPORTS[formatActif]
+  const autonomie: Autonomie = projet?.autonomie ?? 'propose_et_attends'
+
+  function choisirAffichage(choix: AffichageProjet) {
+    if (choix === affichage) return
+    setAffichage(choix)
+    setErreurOuvrir(null)
+    invoke('reglages_affichage_ecrire', { affichage: choix }).catch((e: unknown) =>
+      setErreurOuvrir(`Ce choix n'a pas pu être enregistré : ${String(e)}`),
+    )
+  }
+
+  // Mise à jour optimiste ; si l'écriture échoue, on revient à la valeur d'avant et on le dit.
+  function choisirAutonomie(choix: Autonomie) {
+    const avant = autonomie
+    if (!projet || choix === avant) return
+    setErreurOuvrir(null)
+    setProjet((p) => (p ? { ...p, autonomie: choix } : p))
+    invoke('projet_autonomie_ecrire', { chemin, autonomie: choix }).catch((e: unknown) => {
+      setProjet((p) => (p && p.autonomie === choix ? { ...p, autonomie: avant } : p))
+      setErreurOuvrir(`Le niveau d'autonomie n'a pas pu être enregistré : ${String(e)}`)
+    })
+  }
+
+  function ouvrirDossier() {
+    setErreurOuvrir(null)
+    invoke('ouvrir_dans_gestionnaire', { chemin }).catch((e: unknown) => setErreurOuvrir(String(e)))
+  }
+
+  if (erreur && !projet) {
+    return (
+      <div className={styles.erreurPage}>
+        <p role="alert">{erreur}</p>
+        <Bouton onClick={onRetour}>Retour aux projets</Bouton>
+      </div>
+    )
+  }
+  if (affichage === null) return <div className={styles.page} />
+
+  const fond = affichage === 'plein_fond'
+
+  const puces = (
+    <div className={styles.barreImage}>
+      <span className={styles.timecode}>00:00:00:00</span>
+      <div role="group" aria-label="Format de l'image" className={styles.formats}>
+        {(projet?.formats ?? []).map((f) => (
+          <Puce key={f} active={f === formatActif} onClick={() => setFormat(f)}>
+            {f}
+          </Puce>
+        ))}
+      </div>
+    </div>
+  )
+
+  const sortir = (
+    <button
+      type="button"
+      ref={boutonSortirRef}
+      className={styles.sortir}
+      aria-keyshortcuts="Escape"
+      onClick={() => setPlein(false)}
+    >
+      <Icone nom="plein-champ" taille={16} />
+      Quitter le plein champ
+    </button>
+  )
+
+  // Plein champ : pas de barre, seulement « Exporter » en haut à droite.
+  const barrePlein = (
+    <Bouton taille="petite" variante="principal" aria-disabled="true" title="Bientôt" className={styles.exporterPlein}>
+      Exporter <span className={styles.bientot}>bientôt</span>
+    </Bouton>
+  )
+
+  const entete = (
+    <header className={styles.barre}>
+        <div className={styles.identite}>
+          <h1 className={styles.titre}>{nom}</h1>
+          <nav aria-label="Fil d'Ariane" className={styles.ariane}>
+            <ol>
+              {avant.map((seg, i) => (
+                <li key={i}>
+                  <button type="button" onClick={onRetour}>
+                    {seg}
+                  </button>
+                  <span aria-hidden="true">/</span>
+                </li>
+              ))}
+              <li>
+                <span aria-current="page">{dernierSegment(chemin)}</span>
+              </li>
+            </ol>
+          </nav>
+        </div>
+        <div className={styles.actions}>
+          <Bouton taille="petite" onClick={ouvrirDossier}>
+            <IconeOuvrir />
+            Ouvrir le dossier
+          </Bouton>
+          <MenuAutonomie valeur={autonomie} onChoisir={choisirAutonomie} />
+          <div role="radiogroup" aria-label="Mise en page" className={styles.choixAffichage}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={fond}
+              aria-label="Plein fond"
+              title="Plein fond"
+              onClick={() => choisirAffichage('plein_fond')}
+            >
+              <IconePleinFond />
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={!fond}
+              aria-label="Côte à côte"
+              title="Côte à côte"
+              onClick={() => choisirAffichage('cote_a_cote')}
+            >
+              <IconeCoteACote />
+            </button>
+          </div>
+          <PleinBouton refBouton={boutonPleinRef} onClick={() => setPlein(true)} />
+          <Bouton
+            taille="petite"
+            variante="principal"
+            aria-disabled="true"
+            title="L'export arrive dans un prochain lot"
+            onClick={(e) => e.preventDefault()}
+          >
+            Exporter <span className={styles.bientot}>bientôt</span>
+          </Bouton>
+        </div>
+    </header>
+  )
+
+  const alerte = !plein && erreurOuvrir && (
+    <p role="alert" className={styles.alerteBarre}>
+      {erreurOuvrir}
+    </p>
+  )
+
+  const discussion = <Discussion projet={chemin} className={styles.discussion} />
+
+  const tiroirs = (
+    <section aria-label="Tiroirs" className={styles.tiroirs}>
+      <div role="tablist" aria-label="Tiroirs" className={styles.onglets}>
+        <button
+          type="button"
+          role="tab"
+          id="onglet-fichiers"
+          aria-selected={tiroirOuvert}
+          aria-controls="panneau-fichiers"
+          onClick={() => setTiroirOuvert((o) => !o)}
+        >
+          Fichiers
+        </button>
+        {['Timeline', 'Versions'].map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-disabled="true"
+            title="Bientôt disponible"
+            tabIndex={-1}
+            onClick={(e) => e.preventDefault()}
+          >
+            {n} <span className={styles.bientot}>bientôt</span>
+          </button>
+        ))}
+      </div>
+      {tiroirOuvert && (
+        <div role="tabpanel" id="panneau-fichiers" aria-labelledby="onglet-fichiers" className={styles.panneau}>
+          <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom} />
+        </div>
+      )}
+    </section>
+  )
+
+  if (fond) {
+    const guide = formatActif !== FORMAT_ECRAN
+    return (
+      <div className={`${styles.page} ${styles.pageFond} ${plein ? styles.pagePlein : ''}`} data-affichage="plein_fond" data-plein={plein}>
+        <div className={styles.fond} role="img" aria-label="Image en plein fond" data-testid="image-fond">
+          <div className={styles.coins} aria-hidden="true" data-testid="coins">
+            <span className={`${styles.coin} ${styles.hg}`} />
+            <span className={`${styles.coin} ${styles.hd}`} />
+            <span className={`${styles.coin} ${styles.bd}`} />
+            <span className={`${styles.coin} ${styles.bg}`} />
+          </div>
+        </div>
+        {guide && (
+          <div className={styles.zoneGuide} aria-hidden="true">
+            <div
+              className={styles.guide}
+              data-testid="guide"
+              data-format={formatActif}
+              style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
+            >
+              <span className={styles.etiquetteGuide}>{formatActif}</span>
+            </div>
+          </div>
+        )}
+        {plein ? barrePlein : entete}
+        {alerte}
+        {!plein && discussion}
+        {!plein && tiroirs}
+        {puces}
+        {plein && sortir}
+      </div>
+    )
+  }
+
+  const cadre = (
+    <div className={styles.zoneImage} data-testid="zone-image">
+      <div
+        className={styles.cadre}
+        role="img"
+        aria-label={`Image, format ${formatActif}`}
+        data-format={formatActif}
+        style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
+      />
+      {puces}
+      {plein && sortir}
+    </div>
+  )
+
+  return (
+    <div className={`${styles.page} ${plein ? styles.pagePlein : ''}`} data-affichage="cote_a_cote" data-plein={plein}>
+      {plein ? barrePlein : entete}
+      {alerte}
+      <div className={styles.zones}>
+        {!plein && discussion}
+        {cadre}
+      </div>
+      {!plein && tiroirs}
+    </div>
+  )
+}
+
+function PleinBouton({
+  refBouton,
+  onClick,
+}: {
+  refBouton: RefObject<HTMLButtonElement | null>
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      ref={refBouton}
+      className={styles.boutonPlein}
+      aria-keyshortcuts="Escape"
+      onClick={onClick}
+    >
+      <Icone nom="plein-champ" taille={16} />
+      Plein champ
+    </button>
+  )
+}

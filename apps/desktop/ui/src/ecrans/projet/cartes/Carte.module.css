@@ -1,0 +1,269 @@
+.carte {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+  padding: var(--espace-3);
+  border-radius: var(--rayon-xl);
+  border: 1px solid rgba(239, 231, 221, 0.06);
+  background: rgba(239, 231, 221, 0.07);
+  color: var(--texte);
+  font-family: var(--police-texte);
+}
+
+.repliee {
+  gap: var(--espace-1);
+  padding: var(--espace-2) var(--espace-3);
+}
+
+.expiree {
+  opacity: 0.55;
+}
+
+.enTete {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.enTete::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.expiree .enTete {
+  color: var(--texte-doux);
+}
+
+.expiree .enTete::before {
+  background: var(--texte-discret);
+}
+
+.titre {
+  margin: 0;
+  font-weight: 600;
+}
+
+.note,
+.detail {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texte-doux);
+}
+
+.mono {
+  font-family: var(--police-mono);
+  font-size: 12px;
+  color: var(--info);
+  word-break: break-all;
+}
+
+.chemins {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+}
+
+.raison {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2);
+}
+
+.lien {
+  min-height: 36px;
+  padding: 0 var(--espace-2);
+  border: 0;
+  background: transparent;
+  color: var(--texte-doux);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.lien:hover {
+  color: var(--texte);
+}
+
+.resume {
+  margin: 0;
+  font-size: 13px;
+  color: var(--texte-doux);
+}
+
+.resume strong {
+  color: var(--texte);
+  font-weight: 600;
+}
+
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.champ textarea {
+  min-height: 64px;
+  padding: var(--espace-2);
+  border-radius: var(--rayon-m);
+  border: 1px solid var(--bordure-champ);
+  background: var(--fond);
+  color: var(--texte);
+  font: inherit;
+  font-size: 14px;
+  resize: vertical;
+}
+
+/* Plan */
+.liste {
+  margin: 0;
+  padding: var(--espace-2);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: var(--rayon-l);
+  background: rgba(14, 10, 8, 0.4);
+}
+
+.etape {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 4px 6px;
+  border-radius: var(--rayon-s);
+  cursor: pointer;
+}
+
+.etape:hover {
+  background: var(--puce-fond);
+}
+
+.case {
+  position: absolute;
+  opacity: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.boite {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1.5px solid var(--bordure-survol);
+  color: var(--accent-texte);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.case:checked + .boite {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.case:focus-visible + .boite {
+  outline: var(--focus);
+  outline-offset: var(--focus-decalage);
+}
+
+.libelleEtape {
+  flex: 1;
+}
+
+.case:not(:checked) ~ .libelleEtape {
+  color: var(--texte-discret);
+}
+
+.duree {
+  font: 400 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--espace-1);
+  padding: var(--espace-2) 6px 2px;
+  border-top: 1px solid var(--bordure);
+  font: 500 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.total span:last-child {
+  color: var(--info);
+}
+
+/* Choix */
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  min-height: 48px;
+  padding: var(--espace-2) var(--espace-3);
+  border-radius: var(--rayon-m);
+  border: 1px solid var(--bordure-champ);
+  background: var(--surface);
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.option:hover {
+  border-color: var(--accent);
+  background: var(--surface-survol);
+}
+
+.optionTexte {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.optionLibelle {
+  font-weight: 600;
+}
+
+.optionDetail {
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.fleche {
+  color: var(--accent);
+}
+
+.choisie {
+  border-color: var(--accent);
+}

@@ -1,0 +1,29 @@
+.conteneur {
+  display: flex;
+  min-width: 0;
+}
+
+.libelle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.champ {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--rayon-l);
+  border: 1px solid var(--bordure-champ);
+  background: var(--fond-carte);
+  color: var(--texte);
+  font: 400 14px var(--police-texte);
+  box-sizing: border-box;
+}
+
+.champ::placeholder {
+  color: var(--texte-discret);
+}

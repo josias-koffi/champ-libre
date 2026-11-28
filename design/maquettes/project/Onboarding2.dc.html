@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Onboarding · Ton agent</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#7fb6c9}a:hover{color:#e9a23b}
+.opt:hover{border-color:#6b5f55}
+a:focus-visible,button:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="position: relative; width: 100%; height: 900px; overflow: hidden; background: #100c0a; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 15px; line-height: 1.55; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box">
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: radial-gradient(50% 60% at 72% 42%, rgba(233,162,59,0.3), transparent 62%), linear-gradient(180deg, #2e241d, #0f0b09)"></div>
+
+  <section aria-labelledby="t2" style="position: relative; width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 22px; padding: 32px; border-radius: 16px; background: rgba(28,23,20,0.78); border: 1px solid rgba(239,231,221,0.13); backdrop-filter: blur(18px); box-sizing: border-box">
+    <div style="display: flex; justify-content: space-between; align-items: center; font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92">
+      <a href="Onboarding1.dc.html" style="color: #ab9f92">← Retour</a><span>2 sur 4</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h1 id="t2" style="margin: 0; font: 800 40px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">Ton agent</h1>
+      <p style="margin: 0; color: #ab9f92">C'est lui qui monte tes vidéos. Champ Libre utilise ton propre abonnement, sur ton ordinateur.</p>
+    </div>
+
+    <div role="radiogroup" aria-label="Choisir un agent" style="display: flex; flex-direction: column; gap: 8px">
+      <sc-for list="{{ agents }}" as="a" hint-placeholder-count="3">
+        <button class="opt" type="button" role="radio" aria-checked="{{ a.on }}" onClick="{{ a.pick }}" style="display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 12px 16px; border-radius: 12px; border: 1.5px solid {{ a.border }}; background: {{ a.bg }}; cursor: pointer; text-align: left">
+          <span style="display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid {{ a.ring }}"><span style="width: 10px; height: 10px; border-radius: 50%; background: {{ a.dot }}"></span></span>
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+            <span style="font-weight: 600">{{ a.name }}</span>
+            <span style="font-size: 13px; color: #ab9f92">{{ a.desc }}</span>
+          </span>
+          <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.06em; text-transform: uppercase; padding: 5px 8px; border-radius: 6px; color: {{ a.statusColor }}; border: 1px solid {{ a.statusColor }}">{{ a.status }}</span>
+        </button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{ needsInstall }}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(127,182,201,0.1); color: #efe7dd; font-size: 14px">{{ installText }} <a href="#">Voir le guide d'installation</a></p>
+    </sc-if>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between">
+      <div style="display: flex; flex-direction: column; gap: 4px; font-size: 14px">
+        <a href="#">Utiliser une clé API à la place</a>
+        <a href="Projet.dc.html">Explorer le projet d'exemple, sans agent</a>
+      </div>
+      <a href="Onboarding3.dc.html" style="display: inline-flex; align-items: center; height: 48px; padding: 0 22px; border-radius: 10px; background: #e9a23b; color: #1d1408; font-weight: 600; text-decoration: none">{{ cta }}</a>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 'claude' };
+  }
+  renderVals() {
+    var self = this;
+    var list = [
+      { id: 'claude', name: 'Claude Code', desc: 'Trouvé sur cet ordinateur, connecté à ton compte', status: 'Prêt', ok: true },
+      { id: 'codex', name: 'Codex', desc: 'Pas encore installé', status: 'À installer', ok: false },
+      { id: 'gemini', name: 'Gemini CLI', desc: 'Pas encore installé', status: 'À installer', ok: false }
+    ];
+    var cur = list.filter(function (a) { return a.id === self.state.sel; })[0];
+    var agents = list.map(function (a) {
+      var on = a.id === self.state.sel;
+      return {
+        name: a.name, desc: a.desc, status: a.status, on: on,
+        border: on ? '#e9a23b' : 'rgba(239,231,221,0.13)',
+        bg: on ? 'rgba(233,162,59,0.1)' : 'transparent',
+        ring: on ? '#e9a23b' : '#6b5f55',
+        dot: on ? '#e9a23b' : 'transparent',
+        statusColor: a.ok ? '#7fb6c9' : '#ab9f92',
+        pick: function () { self.setState({ sel: a.id }); }
+      };
+    });
+    return {
+      agents: agents,
+      needsInstall: !cur.ok,
+      installText: cur.name + ' n’est pas encore installé. Il s’installe en deux minutes, puis Champ Libre le trouve tout seul.',
+      cta: cur.ok ? 'Continuer avec ' + cur.name : 'Je l’ai installé, vérifier'
+    };
+  }
+}
+</script>
+</body>
+</html>

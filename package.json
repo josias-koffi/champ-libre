@@ -1,0 +1,5 @@
+{
+  "name": "champ-libre",
+  "private": true,
+  "packageManager": "pnpm@11.22.0"
+}

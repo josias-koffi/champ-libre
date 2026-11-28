@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Champ Libre · Projets</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Syne:wght@700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0;background:#141110}
+a{color:#efe7dd;text-decoration:none}a:hover{color:#e9a23b}
+button{font:inherit;color:inherit}
+.row:hover{background:#26211d}
+.navlink:hover{background:#211d1a}
+.card:hover{border-color:#5a4d42}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #e9a23b;outline-offset:2px}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; display: flex; flex-wrap: wrap; background: #141110; color: #efe7dd; font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 14px; line-height: 1.5">
+
+  <nav aria-label="Navigation principale" style="flex: 1 1 232px; display: flex; flex-direction: column; gap: 24px; padding: 20px 16px; border-right: 1px solid #2f2924; background: #171412; box-sizing: border-box">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 4px 8px">
+      <svg width="28" height="28" viewBox="0 0 40 40" aria-hidden="true"><path d="M4 14V4h10M26 4h10v10M36 26v10H26M14 36H4V26" fill="none" stroke="#e9a23b" stroke-width="3"/><circle cx="20" cy="20" r="4" fill="#efe7dd"/></svg>
+      <span style="font: 800 16px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase; letter-spacing: 0.04em">Champ Libre</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <a class="navlink" href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-radius: 8px; background: #26211d; color: #efe7dd; font-weight: 500">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projets</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-radius: 8px; color: #ab9f92">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Marques</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-radius: 8px; color: #ab9f92">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>Templates</a>
+      <a class="navlink" href="#" style="display: flex; align-items: center; gap: 10px; padding: 10px 10px; border-radius: 8px; color: #ab9f92">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</a>
+    </div>
+    <div style="margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid #2f2924; border-radius: 10px">
+      <div style="display: flex; align-items: center; gap: 8px; font-weight: 500"><span style="width: 8px; height: 8px; border-radius: 50%; background: #7fb6c9"></span>Claude Code connecté</div>
+      <div style="font: 400 12px/1.4 'IBM Plex Mono', ui-monospace, monospace; color: #ab9f92">Documents / Champ Libre</div>
+    </div>
+  </nav>
+
+  <main style="flex: 999 1 640px; min-width: 0; display: flex; flex-direction: column; gap: 24px; padding: 24px 28px 32px; box-sizing: border-box">
+
+    <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center">
+      <label for="recherche" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Chercher</label>
+      <input id="recherche" type="search" placeholder="Chercher un projet, une marque, un mot dit dans une vidéo…" style="flex: 1 1 320px; min-width: 0; height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #3a332d; background: #1d1916; color: #efe7dd; font: 400 14px 'IBM Plex Sans', sans-serif; box-sizing: border-box">
+      <button type="button" style="height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid #3a332d; background: transparent; cursor: pointer; font-weight: 500">Nouveau dossier</button>
+      <button type="button" style="height: 44px; padding: 0 18px; border-radius: 10px; border: 0; background: #e9a23b; color: #1d1408; cursor: pointer; font-weight: 600">Nouveau projet</button>
+    </div>
+
+    <section aria-label="Commencer" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 12px; border: 1px solid #3a332d; background: #1d1916">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M17 10l4-3v10l-4-3"/></svg>
+        <span style="font-weight: 600">Partir d'une vidéo</span><span style="color: #ab9f92; font-size: 13px">Résumer, sous-titrer, découper…</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 12px; border: 1px solid #3a332d; background: #1d1916">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><path d="M5 4h10l4 4v12H5z"/><path d="M9 12h6M9 16h4"/></svg>
+        <span style="font-weight: 600">Partir d'une idée ou d'un texte</span><span style="color: #ab9f92; font-size: 13px">Un brief, un article, une phrase</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 12px; border: 1px solid #3a332d; background: #1d1916">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="8" height="12" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M3 19h8"/></svg>
+        <span style="font-weight: 600">Faire une campagne</span><span style="color: #ab9f92; font-size: 13px">Vidéo, formats réseaux, carrousel, image</span></a>
+      <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 12px; border: 1px solid #3a332d; background: #1d1916">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/></svg>
+        <span style="font-weight: 600">Partir d'un template</span><span style="color: #ab9f92; font-size: 13px">Même structure, nouveau contenu</span></a>
+    </section>
+
+    <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+
+      <section aria-label="Arborescence" style="flex: 1 1 260px; max-width: 340px; display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid #2f2924; border-radius: 12px; background: #171412; box-sizing: border-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; padding: 4px 8px 8px">
+          <span style="font: 500 11px/1 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: #ab9f92">Projets</span>
+          <span style="font: 400 11px/1 'IBM Plex Mono', monospace; color: #ab9f92">synchro avec le disque</span>
+        </div>
+        <sc-for list="{{ rows }}" as="r" hint-placeholder-count="8">
+          <sc-if value="{{ r.isFolder }}" hint-placeholder-val="{{ true }}">
+            <button class="row" type="button" onClick="{{ r.pick }}" aria-expanded="{{ r.open }}" style="display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 6px 8px 6px {{ r.indent }}px; border: 0; border-radius: 8px; background: {{ r.bg }}; cursor: pointer; text-align: left; box-sizing: border-box">
+              <span style="display: inline-block; width: 12px; color: #ab9f92; font-size: 10px">{{ r.chev }}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500">{{ r.name }}</span>
+            </button>
+          </sc-if>
+          <sc-if value="{{ r.isProject }}" hint-placeholder-val="{{ false }}">
+            <a class="row" href="Projet.dc.html" style="display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 8px 6px {{ r.indent }}px; border-radius: 8px; color: #efe7dd; box-sizing: border-box">
+              <span style="display: inline-block; width: 12px"></span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7fb6c9" stroke-width="1.8" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+              <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.name }}</span>
+            </a>
+          </sc-if>
+        </sc-for>
+        <div style="margin-top: 8px; padding: 10px 8px 2px; border-top: 1px solid #2f2924; color: #ab9f92; font-size: 12px; line-height: 1.45">Glisse un dossier ici ou range-le dans le Finder ou l'Explorateur : il apparaît des deux côtés.</div>
+      </section>
+
+      <section aria-label="Contenu du dossier" style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+        <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px">
+          <div>
+            <div style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92; margin-bottom: 8px">{{ crumb }}</div>
+            <h1 style="margin: 0; font: 800 34px/1 Syne, ui-sans-serif, sans-serif; text-transform: uppercase">{{ title }}</h1>
+          </div>
+          <span style="font: 400 12px/1 'IBM Plex Mono', monospace; color: #ab9f92">{{ count }}</span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px">
+          <sc-for list="{{ cards }}" as="c" hint-placeholder-count="3">
+            <sc-if value="{{ c.isProject }}" hint-placeholder-val="{{ true }}">
+              <a class="card" href="Projet.dc.html" style="display: flex; flex-direction: column; border: 1px solid #3a332d; border-radius: 12px; overflow: hidden; background: #1d1916">
+                <div style="position: relative; aspect-ratio: 16/9; background: {{ c.thumb }}">
+                  <span style="position: absolute; left: 8px; top: 8px; width: 12px; height: 12px; border-left: 2px solid #e9a23b; border-top: 2px solid #e9a23b"></span>
+                  <span style="position: absolute; right: 8px; bottom: 8px; width: 12px; height: 12px; border-right: 2px solid #e9a23b; border-bottom: 2px solid #e9a23b"></span>
+                  <span style="position: absolute; left: 10px; bottom: 8px; font: 500 11px/1 'IBM Plex Mono', monospace; color: #efe7dd; background: rgba(20,17,16,0.7); padding: 4px 6px; border-radius: 4px">{{ c.length }}</span>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 14px">
+                  <span style="font-weight: 600">{{ c.name }}</span>
+                  <span style="font: 400 12px/1.4 'IBM Plex Mono', monospace; color: #ab9f92">{{ c.meta }}</span>
+                </div>
+              </a>
+            </sc-if>
+            <sc-if value="{{ c.isFolder }}" hint-placeholder-val="{{ false }}">
+              <button class="card" type="button" onClick="{{ c.pick }}" style="display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-height: 180px; padding: 16px; border: 1px solid #3a332d; border-radius: 12px; background: #171412; cursor: pointer; text-align: left">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.5" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span style="display: flex; flex-direction: column; gap: 4px"><span style="font-weight: 600">{{ c.name }}</span><span style="font: 400 12px/1.4 'IBM Plex Mono', monospace; color: #ab9f92">{{ c.meta }}</span></span>
+              </button>
+            </sc-if>
+          </sc-for>
+          <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 180px; padding: 16px; border: 1.5px dashed #5a4d42; border-radius: 12px; color: #ab9f92; text-align: center; box-sizing: border-box">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#e9a23b" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>
+            <span style="color: #efe7dd; font-weight: 500">Dépose un fichier ici</span>
+            <span style="font-size: 12px">Une vidéo, un texte, un PDF : un projet est créé dans ce dossier.</span>
+          </div>
+        </div>
+        <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+          <p style="margin: 0; color: #ab9f92">Ce dossier est vide. Dépose un fichier ou crée un projet pour commencer.</p>
+        </sc-if>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { open: { lumen: true, produit: false, nova: true, essais: false }, sel: 'lumen' };
+  }
+  renderVals() {
+    var nodes = [
+      { id: 'lumen', name: 'Atelier Lumen', kind: 'folder', parent: null },
+      { id: 'printemps', name: 'Campagne printemps', kind: 'project', parent: 'lumen', length: '0:45', meta: '4 rendus · 16:9 9:16 1:1 · il y a 2 j', thumb: 'radial-gradient(60% 70% at 70% 40%, rgba(233,162,59,0.55), transparent 62%), linear-gradient(180deg, #4a3a2e, #16110e)' },
+      { id: 'portrait', name: 'Portrait de la fondatrice', kind: 'project', parent: 'lumen', length: '1:30', meta: 'Brouillon · 16:9 · hier', thumb: 'radial-gradient(50% 60% at 30% 40%, rgba(127,182,201,0.45), transparent 60%), linear-gradient(180deg, #2c3335, #121516)' },
+      { id: 'produit', name: 'Vidéos produit', kind: 'folder', parent: 'lumen' },
+      { id: 'demo', name: 'Démo appli mobile', kind: 'project', parent: 'produit', length: '0:30', meta: '2 rendus · 9:16 · il y a 1 sem', thumb: 'linear-gradient(135deg, #3a2c22, #1a1411)' },
+      { id: 'nova', name: 'Nova Conseil', kind: 'folder', parent: null },
+      { id: 'onboarding', name: 'Formation onboarding', kind: 'project', parent: 'nova', length: '3:00', meta: 'Plan en attente · 16:9 · aujourd’hui', thumb: 'radial-gradient(55% 65% at 70% 38%, rgba(233,162,59,0.5), transparent 62%), linear-gradient(180deg, #4a3a2e, #16110e)' },
+      { id: 'webinaire', name: 'Webinaire RH, clips', kind: 'project', parent: 'nova', length: '5 clips', meta: '5 rendus · 9:16 · il y a 3 j', thumb: 'linear-gradient(160deg, #24484a, #0d1b1d)' },
+      { id: 'essais', name: 'Essais', kind: 'folder', parent: null },
+      { id: 'exemple', name: 'Exemple · Découvrir Champ Libre', kind: 'project', parent: null, length: '0:40', meta: 'Projet d’exemple · déjà rendu', thumb: 'radial-gradient(60% 70% at 50% 40%, rgba(233,162,59,0.4), transparent 60%), linear-gradient(180deg, #3a2c22, #100c0a)' }
+    ];
+    var byId = {};
+    nodes.forEach(function (n) { byId[n.id] = n; });
+    var self = this;
+    var open = this.state.open;
+    var sel = this.state.sel;
+    function depth(n) { var d = 0, p = n.parent; while (p) { d++; p = byId[p].parent; } return d; }
+    function visible(n) { var p = n.parent; while (p) { if (!open[p]) return false; p = byId[p].parent; } return true; }
+    function pickFolder(id) {
+      return function () {
+        var o = Object.assign({}, self.state.open);
+        if (self.state.sel === id) { o[id] = !o[id]; } else { o[id] = true; }
+        self.setState({ open: o, sel: id });
+      };
+    }
+    var rows = nodes.filter(visible).map(function (n) {
+      var isFolder = n.kind === 'folder';
+      return {
+        name: n.name, isFolder: isFolder, isProject: !isFolder,
+        indent: 8 + depth(n) * 18,
+        chev: isFolder ? (open[n.id] ? '▾' : '▸') : '',
+        open: isFolder ? !!open[n.id] : undefined,
+        bg: n.id === sel ? '#26211d' : 'transparent',
+        pick: pickFolder(n.id)
+      };
+    });
+    var children = nodes.filter(function (n) { return n.parent === sel; });
+    var cards = children.map(function (n) {
+      var isFolder = n.kind === 'folder';
+      var sub = nodes.filter(function (m) { return m.parent === n.id; }).length;
+      return {
+        name: n.name, isFolder: isFolder, isProject: !isFolder,
+        meta: isFolder ? (sub + (sub > 1 ? ' éléments' : ' élément')) : n.meta,
+        length: n.length, thumb: n.thumb, pick: pickFolder(n.id)
+      };
+    });
+    var path = [];
+    var cur = byId[sel];
+    while (cur) { path.unshift(cur.name); cur = cur.parent ? byId[cur.parent] : null; }
+    var nP = children.filter(function (n) { return n.kind === 'project'; }).length;
+    var nF = children.length - nP;
+    return {
+      rows: rows,
+      cards: cards,
+      empty: children.length === 0,
+      crumb: 'Projets / ' + path.join(' / '),
+      title: byId[sel].name,
+      count: nP + (nP > 1 ? ' projets' : ' projet') + ' · ' + nF + (nF > 1 ? ' dossiers' : ' dossier')
+    };
+  }
+}
+</script>
+</body>
+</html>

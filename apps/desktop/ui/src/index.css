@@ -1,0 +1,24 @@
+@import './theme/jetons.css';
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--fond);
+  color: var(--texte);
+  font: 400 14px/1.5 var(--police-texte);
+}
+
+a {
+  color: var(--texte);
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}

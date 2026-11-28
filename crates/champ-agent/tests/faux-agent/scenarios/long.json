@@ -1,0 +1,2 @@
+{ "mode_initial": "default",
+  "tours": [ [ { "dire": "Je commence un long travail." }, { "pause_ms": 30000 }, { "dire": "Terminé." } ] ] }

@@ -1,0 +1,39 @@
+[package]
+name = "champ-libre"
+description = "Champ Libre : studio vidéo de bureau construit autour d'une conversation avec un agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "champ_libre_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+champ-core = { path = "../../../crates/champ-core", features = ["ts"] }
+champ-fs = { path = "../../../crates/champ-fs", features = ["ts"] }
+champ-index = { path = "../../../crates/champ-index", features = ["ts"] }
+champ-agent = { path = "../../../crates/champ-agent", features = ["ts"] }
+champ-mcp = { path = "../../../crates/champ-mcp", features = ["ts"] }
+# Types TypeScript de l'interface (générés par `cargo test`).
+ts-rs = "12"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Dates RFC 3339 du journal de discussion.
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt", "net", "io-std", "io-util", "time", "sync", "macros"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+{ "mode_initial": "default",
+  "tours": [ [
+    { "dire": "Je prépare un plan." },
+    { "mcp": { "serveur": "champ", "outil": "proposer_plan", "arguments": { "titre": "Résumé de la formation", "etapes": ["Transcrire", "Choisir 5 moments", "Monter 90 s", "Sous-titrer"] } } },
+    { "plan": ["Transcrire", "Monter"] },
+    { "dire": "Réponse à mon plan : {{mcp}}" }
+  ] ] }

@@ -1,0 +1,143 @@
+.page {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: #100c0a;
+  box-sizing: border-box;
+}
+
+.ambiance {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(50% 60% at 72% 42%, rgba(233, 162, 59, 0.55), transparent 62%),
+    radial-gradient(70% 70% at 10% 100%, #3a2c22, transparent 70%),
+    linear-gradient(180deg, #4a3a2e, #120e0b);
+}
+
+.coins {
+  position: absolute;
+  inset: 20px;
+  pointer-events: none;
+}
+
+.coin {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 0 solid var(--accent);
+}
+.hg {
+  left: 0;
+  top: 0;
+  border-left-width: 2px;
+  border-top-width: 2px;
+}
+.hd {
+  right: 0;
+  top: 0;
+  border-right-width: 2px;
+  border-top-width: 2px;
+}
+.bd {
+  right: 0;
+  bottom: 0;
+  border-right-width: 2px;
+  border-bottom-width: 2px;
+}
+.bg {
+  left: 0;
+  bottom: 0;
+  border-left-width: 2px;
+  border-bottom-width: 2px;
+}
+
+.contenu {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-5);
+  max-width: 620px;
+  margin-left: 8%;
+  padding: var(--espace-6) 0;
+}
+
+.titre {
+  margin: 0;
+  width: min-content;
+  font: 800 clamp(64px, 9vw, 120px) / 0.86 var(--police-titre);
+  text-transform: uppercase;
+}
+
+.phrase {
+  margin: 0;
+  max-width: 30ch;
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-4);
+  align-items: center;
+}
+
+.commencer {
+  height: 52px;
+  padding: 0 26px;
+  font-size: 16px;
+}
+
+.dossier {
+  margin: 0;
+  font: 400 12px/1.5 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.chemin {
+  color: var(--texte);
+  overflow-wrap: anywhere;
+}
+
+.changer {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  cursor: pointer;
+}
+
+.changer:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.erreur {
+  margin: 0;
+  max-width: 52ch;
+  padding: var(--espace-3) var(--espace-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-l);
+  background: rgba(20, 17, 16, 0.8);
+  line-height: 1.45;
+}
+
+.pied {
+  position: absolute;
+  left: 8%;
+  bottom: 40px;
+  margin: 0;
+  font: 400 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.avertissement {
+  margin: 0;
+  max-width: 52ch;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--texte-doux);
+}

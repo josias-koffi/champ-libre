@@ -1,0 +1,214 @@
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { DemandeChoix, DemandePermission, PropositionPlan } from '../../../types'
+import { CarteChoix, CartePermission, CartePlan } from '.'
+
+const PERMISSION: DemandePermission = {
+  id_outil: 't1',
+  titre: 'Écrire le fichier plan.json',
+  genre: 'modifier',
+  chemins: ['/home/a/Documents/Champ Libre/Clients/Nova/Formation/montage/versions/plan.json'],
+  options: [
+    { id: 'une_fois', libelle: 'Autoriser', genre: 'autoriser_une_fois' },
+    { id: 'toujours', libelle: 'Toujours', genre: 'autoriser_toujours' },
+  ],
+}
+
+const PLAN: PropositionPlan = {
+  titre: 'Résumé de 3 minutes',
+  note: 'Je garde les passages clés.',
+  etapes: [
+    { libelle: 'Accueil', duree_s: 30, cochee: true },
+    { libelle: 'Démo', duree_s: 75, cochee: true },
+    { libelle: 'Questions', duree_s: 20, cochee: false },
+  ],
+}
+
+const CHOIX: DemandeChoix = {
+  question: 'Quel format ?',
+  options: [
+    { libelle: 'Vertical', detail: 'Pour les réseaux' },
+    { libelle: 'Horizontal', detail: null },
+  ],
+  autre_chose: true,
+}
+
+describe('CartePermission', () => {
+  it('explique en clair et raccourcit le chemin', () => {
+    render(<CartePermission demande={PERMISSION} etat="en_attente" raison="C’est hors du projet" onRepondre={vi.fn()} />)
+    expect(screen.getByText('L’agent veut écrire')).toBeInTheDocument()
+    expect(screen.getByText('…/versions/plan.json')).toBeInTheDocument()
+    expect(screen.getByText('C’est hors du projet')).toBeInTheDocument()
+  })
+
+  it('envoie autoriser, refuser et toujours', async () => {
+    const onRepondre = vi.fn()
+    render(<CartePermission demande={PERMISSION} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Refuser' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Toujours autoriser' }))
+    expect(onRepondre.mock.calls).toEqual([[{ type: 'autoriser' }], [{ type: 'refuser' }], [{ type: 'option', id: 'toujours' }]])
+  })
+
+  it('cache « Toujours autoriser » sans option correspondante', () => {
+    render(<CartePermission demande={{ ...PERMISSION, options: [] }} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Toujours autoriser' })).toBeNull()
+  })
+
+  it('se replie une fois répondue', () => {
+    render(<CartePermission demande={PERMISSION} etat="repondue" reponse={{ type: 'refuser' }} onRepondre={vi.fn()} />)
+    expect(screen.getByText('Refusé')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('indique « Autorisé » pour une option « toujours »', () => {
+    render(<CartePermission demande={PERMISSION} etat="repondue" reponse={{ type: 'option', id: 'toujours' }} onRepondre={vi.fn()} />)
+    expect(screen.getByText('Toujours autorisé')).toBeInTheDocument()
+  })
+
+  it('est grisée sans boutons quand elle a expiré', () => {
+    render(<CartePermission demande={PERMISSION} etat="expiree" onRepondre={vi.fn()} />)
+    expect(screen.getByText('Sans réponse')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('CartePlan', () => {
+  it('montre les étapes cochées par défaut et le total', () => {
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.getByRole('checkbox', { name: /Accueil/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /Questions/ })).not.toBeChecked()
+    expect(screen.getByText('0:30')).toBeInTheDocument()
+    expect(screen.getByText('1:45')).toBeInTheDocument() // total 30 + 75
+  })
+
+  it('met le total à jour quand on coche', async () => {
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={vi.fn()} />)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Questions/ }))
+    expect(screen.getByText('2:05')).toBeInTheDocument()
+  })
+
+  it('n’affiche pas de total sans durée', () => {
+    const sans = { ...PLAN, etapes: PLAN.etapes.map((e) => ({ ...e, duree_s: null })) }
+    render(<CartePlan proposition={sans} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.queryByText('Durée')).toBeNull()
+  })
+
+  it('valide avec les indices cochés', async () => {
+    const onRepondre = vi.fn()
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Démo/ }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /Questions/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
+    expect(onRepondre).toHaveBeenCalledWith({ validee: true, etapes_gardees: [0, 2], remarque: null })
+  })
+
+  it('désactive Valider sans coche', async () => {
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={vi.fn()} />)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Accueil/ }))
+    await userEvent.click(screen.getByRole('checkbox', { name: /Démo/ }))
+    expect(screen.getByRole('button', { name: 'Valider' })).toBeDisabled()
+  })
+
+  it('« Fais autrement » envoie la remarque', async () => {
+    const onRepondre = vi.fn()
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fais autrement' }))
+    await userEvent.type(screen.getByRole('textbox'), ' Plus court ')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: 'Plus court' })
+  })
+
+  it('« Fais autrement » accepte une remarque vide', async () => {
+    const onRepondre = vi.fn()
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Fais autrement' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: null })
+  })
+
+  it('se pilote au clavier : Tab, Espace et Entrée', async () => {
+    render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={vi.fn()} />)
+    await userEvent.tab()
+    const premiere = screen.getByRole('checkbox', { name: /Accueil/ })
+    expect(premiere).toHaveFocus()
+    await userEvent.keyboard(' ')
+    expect(premiere).not.toBeChecked()
+    await userEvent.keyboard('{Enter}')
+    expect(premiere).toBeChecked()
+    await userEvent.tab()
+    expect(screen.getByRole('checkbox', { name: /Démo/ })).toHaveFocus()
+  })
+
+  it('résume un plan validé', () => {
+    render(
+      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: true, etapes_gardees: [0, 1], remarque: null }} onRepondre={vi.fn()} />,
+    )
+    expect(screen.getByText(/2 étapes gardées : Accueil, Démo/)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('résume « autre chose »', () => {
+    render(
+      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: false, etapes_gardees: [], remarque: null }} onRepondre={vi.fn()} />,
+    )
+    expect(screen.getByText('Tu as demandé autre chose')).toBeInTheDocument()
+  })
+
+  it('expirée : sans boutons d’action', () => {
+    render(<CartePlan proposition={PLAN} etat="expiree" onRepondre={vi.fn()} />)
+    expect(screen.getByText('Sans réponse')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
+
+describe('CarteChoix', () => {
+  it('affiche la question, les options et leur détail', () => {
+    render(<CarteChoix demande={CHOIX} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.getByRole('group', { name: 'Quel format ?' })).toBeInTheDocument()
+    expect(screen.getByText('Pour les réseaux')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Autre chose/ })).toBeInTheDocument()
+  })
+
+  it('envoie l’indice de l’option', async () => {
+    const onRepondre = vi.fn()
+    render(<CarteChoix demande={CHOIX} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('button', { name: /Horizontal/ }))
+    expect(onRepondre).toHaveBeenCalledWith({ choix: 1, autre: null })
+  })
+
+  it('« Autre chose » envoie le texte', async () => {
+    const onRepondre = vi.fn()
+    render(<CarteChoix demande={CHOIX} etat="en_attente" onRepondre={onRepondre} />)
+    await userEvent.click(screen.getByRole('button', { name: /Autre chose/ }))
+    expect(screen.getByRole('button', { name: 'Envoyer' })).toBeDisabled()
+    await userEvent.type(screen.getByRole('textbox'), 'Carré')
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    expect(onRepondre).toHaveBeenCalledWith({ choix: null, autre: 'Carré' })
+  })
+
+  it('masque « Autre chose » si la demande ne le propose pas', () => {
+    render(<CarteChoix demande={{ ...CHOIX, autre_chose: false }} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: /Autre chose/ })).toBeNull()
+  })
+
+  it('répondue : seule l’option choisie reste visible', () => {
+    render(<CarteChoix demande={CHOIX} etat="repondue" reponse={{ choix: 0, autre: null }} onRepondre={vi.fn()} />)
+    expect(screen.getByText('Vertical')).toBeInTheDocument()
+    expect(screen.queryByText('Horizontal')).toBeNull()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('répondue avec du texte libre', () => {
+    render(<CarteChoix demande={CHOIX} etat="repondue" reponse={{ choix: null, autre: 'Carré' }} onRepondre={vi.fn()} />)
+    expect(screen.getByText(/Carré/)).toBeInTheDocument()
+  })
+
+  it('expirée : sans boutons', () => {
+    render(<CarteChoix demande={CHOIX} etat="expiree" onRepondre={vi.fn()} />)
+    expect(screen.getByText('Sans réponse')).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})

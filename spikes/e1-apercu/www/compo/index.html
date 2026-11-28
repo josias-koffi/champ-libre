@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=960, height=540">
+<script src="../vendor/gsap.min.js"></script>
+<script src="../vendor/hyperframe.runtime.iife.js"></script>
+<style>
+  html, body { margin: 0; width: 960px; height: 540px; overflow: hidden; background: #000; }
+  #root { position: relative; width: 960px; height: 540px; overflow: hidden; font-family: Inter, system-ui, sans-serif; }
+  .clip { position: absolute; inset: 0; }
+  video { position: absolute; inset: 0; width: 960px; height: 540px; object-fit: cover; }
+  #titre { position: absolute; left: 60px; bottom: 80px; color: #fff; font-size: 64px; font-weight: 700;
+           text-shadow: 0 2px 12px rgba(0,0,0,.8); }
+  #barre { position: absolute; left: 60px; bottom: 50px; height: 8px; width: 0; background: #d4af37; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-duration="20" data-width="960" data-height="540">
+  <video id="v" class="clip" data-start="0" data-duration="20" data-track-index="0"
+         src="../media/proxy-540.mp4" muted playsinline></video>
+  <h1 id="titre" data-start="0" data-duration="20" data-track-index="1">Champ Libre</h1>
+  <div id="barre" data-start="0" data-duration="20" data-track-index="2"></div>
+</div>
+<script>
+  window.__timelines = window.__timelines || {};
+  const tl = gsap.timeline({ paused: true });
+  tl.from("#titre", { y: 60, opacity: 0, duration: 1, ease: "power3.out" }, 0.5)
+    .to("#barre", { width: 840, duration: 18, ease: "none" }, 1)
+    .to("#titre", { opacity: 0, duration: 0.5 }, 19);
+  window.__timelines["main"] = tl;
+</script>
+</body>
+</html>
