@@ -647,7 +647,7 @@ mod tests {
     }
 
     #[test]
-    fn l_agent_qui_ecrit_dans_scenes_previent_l_apercu_une_seule_fois() {
+    fn l_agent_qui_ecrit_dans_scenes_ne_recharge_pas_a_chaque_ecriture() {
         let (t, _c, _etat, rx) = cadre();
         let (projet, _) = projet::creer_projet(t.path(), "Film").unwrap();
         let scene = projet.join("scenes").join("16x9");
@@ -664,12 +664,14 @@ mod tests {
             projet: "Film".into(),
         };
         attendre(&rx, |n| *n == attendu);
-        // Rien d'autre : un seul rechargement pour la rafale (un second lot du système reste toléré).
+        // Pas un rechargement par écriture : le système peut étaler la rafale sur quelques lots
+        // (trois vus sur un runner Linux chargé), jamais sur les sept écritures. Le dédoublonnage
+        // dans un lot est testé dans `champ-fs`.
         let suite: Vec<_> =
             std::iter::from_fn(|| rx.recv_timeout(Duration::from_millis(1200)).ok())
                 .filter(|n| *n == attendu)
                 .collect();
-        assert!(suite.len() <= 1, "rechargements en trop : {suite:?}");
+        assert!(suite.len() <= 2, "rechargements en trop : {suite:?}");
     }
 
     #[test]
