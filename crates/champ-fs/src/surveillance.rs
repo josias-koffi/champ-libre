@@ -886,8 +886,11 @@ mod tests {
             .filter(|e| **e == compo("p"))
             .count();
         if !recus.contains(&Evenement::Rescanner) && !reste.contains(&Evenement::Rescanner) {
-            // Un seul lot du debouncer ; un deuxième lot reste toléré si le système a étalé la rafale.
-            assert!((1..=2).contains(&nb), "reçus : {recus:?} puis {reste:?}");
+            // Le système découpe la rafale en autant de lots qu'il veut (trois vus sur un runner
+            // Linux chargé) : on vérifie seulement qu'elle est vue et qu'elle ne donne pas un
+            // événement par écriture. Le dédoublonnage dans un lot est testé par
+            // `conversion_scenes_donne_composition_modifiee_sans_doublon`.
+            assert!((1..=3).contains(&nb), "reçus : {recus:?} puis {reste:?}");
         }
 
         // Une suppression compte aussi.
