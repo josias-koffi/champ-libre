@@ -1,9 +1,12 @@
 //! Cœur de l'application de bureau Champ Libre.
 
 pub mod agent;
+pub mod apercu;
 pub mod cartes;
 pub mod discussion;
 mod espace;
+pub mod moteur;
+pub mod rendu;
 pub mod sessions;
 
 use std::path::{Path, PathBuf};
@@ -19,9 +22,14 @@ use serde::Serialize;
 use tauri::{Emitter, Manager, State};
 
 use agent::EtatAgent;
+use apercu::{Apercu, InfoApercu};
 use cartes::ReponseCarte;
+use champ_core::versions::Version;
+use champ_render::rendu::DemandeRendu;
 use discussion::EntreeDiscussion;
 use espace::{Emetteur, EtatEspace, Notification};
+use moteur::Reel;
+use rendu::{EssaiRendu, EtatRendu, MoteurRendu, PayloadRecharger, Portee, SortieMoteur};
 use sessions::{ConfigAgents, EtatAgents, Sortie, StatutSession};
 
 /// Réglages de l'app, chargés au démarrage, avec le dossier où ils sont enregistrés.
@@ -203,6 +211,24 @@ fn emetteur(app: &tauri::AppHandle) -> Emetteur {
                 fermer_sessions_disparues(&app, &evenement);
                 app.emit("arbre:change", evenement)
             }
+            Notification::CompositionModifiee { projet } => {
+                app.emit("apercu:recharger", PayloadRecharger { projet })
+            }
+        };
+    })
+}
+
+/// Branche le moteur de rendu sur les événements Tauri `rendu:*` (voir [`SortieMoteur::nom`]).
+fn emetteur_rendu(app: &tauri::AppHandle) -> rendu::Emetteur {
+    let app = app.clone();
+    Arc::new(move |sortie| {
+        let nom = sortie.nom();
+        let _ = match sortie {
+            SortieMoteur::Preparation(p) => app.emit(nom, p),
+            SortieMoteur::Progression(p) => app.emit(nom, p),
+            SortieMoteur::Fin(p) => app.emit(nom, p),
+            SortieMoteur::Erreur(p) => app.emit(nom, p),
+            SortieMoteur::Recharger(p) => app.emit(nom, p),
         };
     })
 }
@@ -241,6 +267,7 @@ fn emetteur_agents(app: &tauri::AppHandle) -> sessions::Emetteur {
             Sortie::Erreur(p) => app.emit(nom, p),
             Sortie::AccordeSeul(p) => app.emit(nom, p),
             Sortie::Installation(p) => app.emit(nom, p),
+            Sortie::Afficher(p) => app.emit(nom, p),
         };
     })
 }
@@ -394,6 +421,131 @@ async fn discussion_lire(
     discussion::lire(&dossier).map_err(|e| format!("Impossible de lire la discussion : {e}"))
 }
 
+/// Ce qui est prêt pour rendre (Node, FFmpeg, Chrome, HyperFrames) et ce qui manque.
+#[tauri::command]
+fn rendu_etat(moteur: State<'_, MoteurRendu>) -> EtatRendu {
+    moteur.etat()
+}
+
+/// Installe ce qui manque (Node, FFmpeg, Chrome, puis HyperFrames) en tâche de fond et rend la main ;
+/// l'avancement arrive par `rendu:preparation`, qui finit par `pret` ou `echec`.
+#[tauri::command]
+fn rendu_preparer(moteur: State<'_, MoteurRendu>) {
+    moteur.preparer_en_fond(Portee::Rendu);
+}
+
+/// Interrompt le téléchargement lancé par `rendu_preparer`.
+#[tauri::command]
+fn rendu_preparation_annuler(moteur: State<'_, MoteurRendu>) {
+    moteur.annuler_preparation();
+}
+
+/// Ouvre l'aperçu d'un projet : URL du lecteur et des compositions. Si HyperFrames manque, lance sa
+/// préparation et rend `pret: false`.
+#[tauri::command]
+async fn apercu_ouvrir(
+    projet: String,
+    apercu: State<'_, Apercu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<InfoApercu, String> {
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    apercu.ouvrir(&cle, &dossier).await
+}
+
+/// Ferme l'aperçu d'un projet.
+#[tauri::command]
+async fn apercu_fermer(
+    projet: String,
+    apercu: State<'_, Apercu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    apercu.fermer(&cle).await;
+    Ok(())
+}
+
+/// URL pour lire un fichier du projet (vidéo d'une version ou d'un essai).
+#[tauri::command]
+async fn media_url(
+    projet: String,
+    chemin_relatif: String,
+    apercu: State<'_, Apercu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    apercu.media_url(&cle, &dossier, &chemin_relatif).await
+}
+
+/// Lance un essai court ou un rendu complet et rend la main ; la suite arrive par `rendu:progression`,
+/// puis `rendu:fin` ou `rendu:erreur`. Un seul rendu à la fois par projet.
+#[tauri::command]
+async fn rendu_lancer(
+    projet: String,
+    demande: DemandeRendu,
+    moteur: State<'_, MoteurRendu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    moteur.lancer(&cle, &dossier, demande)
+}
+
+/// Annule le rendu en cours d'un projet (le rendu finit par `rendu:erreur` avec `annule`).
+#[tauri::command]
+async fn rendu_annuler(
+    projet: String,
+    moteur: State<'_, MoteurRendu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<(), String> {
+    let (cle, _) = espace.dossier_projet(&projet)?;
+    moteur.annuler(&cle);
+    Ok(())
+}
+
+/// Temps de calcul estimé, en secondes, pour une demande et une composition de `duree_s` secondes
+/// (l'interface la lit dans le lecteur : `duration`).
+#[tauri::command]
+async fn rendu_estimer(
+    projet: String,
+    demande: DemandeRendu,
+    duree_s: f64,
+    espace: State<'_, EtatEspace>,
+) -> Result<f64, String> {
+    espace.dossier_projet(&projet)?;
+    Ok(champ_render::rendu::estimer(&demande, duree_s).as_secs_f64())
+}
+
+/// Les versions (`rendus/vN/`) d'un projet.
+#[tauri::command]
+async fn versions_lister(
+    projet: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<Version>, String> {
+    let (_, dossier) = espace.dossier_projet(&projet)?;
+    rendu::versions_lister(&dossier)
+}
+
+/// Les essais courts (`rendus/essais/`), du plus récent au plus ancien.
+#[tauri::command]
+async fn essais_lister(
+    projet: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<EssaiRendu>, String> {
+    let (_, dossier) = espace.dossier_projet(&projet)?;
+    rendu::essais_lister(&dossier)
+}
+
+/// Revient à une version ; renvoie la sauvegarde de l'état d'avant.
+#[tauri::command]
+async fn version_revenir(
+    projet: String,
+    numero: u32,
+    moteur: State<'_, MoteurRendu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<Version, String> {
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    moteur.revenir(&cle, &dossier, numero).await
+}
+
 /// L'arbre des dossiers et des projets du dossier de travail.
 #[tauri::command]
 async fn arbre_lire(espace: State<'_, EtatEspace>) -> Result<Arbre, String> {
@@ -527,6 +679,10 @@ pub fn run() {
                 },
                 emetteur_agents(app.handle()),
             );
+            // Le pack d'exécution (Node, FFmpeg, Chrome) et HyperFrames vivent dans le dossier de données.
+            let fournisseur: Arc<dyn moteur::Fournisseur> =
+                Arc::new(Reel::nouveau(app.path().app_data_dir()?));
+            agents.fixer_fournisseur(fournisseur.clone());
             agents.definir_prefere(agent_choisi);
             // Développement : `CHAMP_FAUX_AGENT=<scénario>` remplace la détection par le faux agent.
             let faux = if cfg!(debug_assertions) {
@@ -549,7 +705,11 @@ pub fn run() {
                     agents.lancer_detection(Recherche::du_systeme());
                 }
             }
+            let moteur = MoteurRendu::nouveau(fournisseur, emetteur_rendu(app.handle()));
+            agents.fixer_moteur(moteur.clone());
             app.manage(agents);
+            app.manage(Apercu::nouveau(moteur.clone()));
+            app.manage(moteur);
             // L'index est un cache : il vit dans le dossier de cache de l'app, jamais dans le dossier de travail.
             let fichier_index = app.path().app_cache_dir()?.join("index.sqlite");
             app.manage(EtatEspace::nouveau(fichier_index));
@@ -597,15 +757,33 @@ pub fn run() {
             agent_fermer,
             agent_repondre,
             agent_statut,
-            discussion_lire
+            discussion_lire,
+            rendu_etat,
+            rendu_preparer,
+            rendu_preparation_annuler,
+            apercu_ouvrir,
+            apercu_fermer,
+            media_url,
+            rendu_lancer,
+            rendu_annuler,
+            rendu_estimer,
+            versions_lister,
+            essais_lister,
+            version_revenir
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")
         .run(|app, evenement| {
-            // Aucun agent ne doit survivre à l'app.
+            // Aucun agent ni aucun rendu (donc aucun Chrome) ne doit survivre à l'app.
             if let tauri::RunEvent::Exit = evenement {
                 if let Some(agents) = app.try_state::<EtatAgents>() {
                     tauri::async_runtime::block_on(agents.fermer_tout());
+                }
+                if let Some(moteur) = app.try_state::<MoteurRendu>() {
+                    tauri::async_runtime::block_on(moteur.fermer_tout());
+                }
+                if let Some(apercu) = app.try_state::<Apercu>() {
+                    tauri::async_runtime::block_on(apercu.arreter());
                 }
             }
         });

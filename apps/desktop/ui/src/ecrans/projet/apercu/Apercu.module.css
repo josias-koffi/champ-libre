@@ -1,0 +1,11 @@
+.cadre { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: #000; object-fit: contain; }
+.alerte { position: absolute; left: var(--espace-3); bottom: var(--espace-3); max-width: calc(100% - 2 * var(--espace-3)); margin: 0; padding: 6px 10px; border-radius: var(--rayon-m); background: rgba(20, 17, 16, 0.92); color: var(--accent); font: 400 13px/1.4 var(--police-texte); }
+.vide { grid-area: 1 / 1; margin: 0; max-width: 32ch; padding: var(--espace-2) var(--espace-3); text-align: center; font: 400 15px/1.5 var(--police-texte); color: var(--texte); text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+
+.lecture { display: flex; align-items: center; gap: var(--espace-2); }
+.lire { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--accent); color: #1d1408; cursor: pointer; }
+.lire:disabled { opacity: 0.5; cursor: not-allowed; }
+.lire:focus-visible, .position:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.timecode { padding: 0 var(--espace-1); font: 500 12px/1 var(--police-mono); color: var(--info); }
+.position { width: clamp(90px, 14vw, 200px); accent-color: var(--accent); cursor: pointer; }
+.position:disabled { cursor: not-allowed; opacity: 0.5; }

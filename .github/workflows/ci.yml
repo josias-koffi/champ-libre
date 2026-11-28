@@ -99,3 +99,43 @@ jobs:
 
       # Vérifie que l'app se construit partout ; paquets et signature viendront au lot L8.
       - run: pnpm --filter ui tauri build --debug --no-bundle
+
+  # Rendu réel (L3.12) : vrai pack (Node, FFmpeg, Chrome), vraie CLI HyperFrames, vraie vidéo. Linux seulement.
+  # Le test est `#[ignore]` : le job le lance à la demande, avec `--ignored`. Le dossier de données est mis en
+  # cache (environ 1,2 Go une fois extrait) : sans cache, chaque exécution retélécharge environ 460 Mo.
+  rendu-reel:
+    name: Rendu réel (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CHAMP_DONNEES_TEST: ${{ github.workspace }}/.donnees-test
+    steps:
+      - uses: actions/checkout@v7
+
+      # Bibliothèques dont Chrome sans interface a besoin sur ubuntu-24.04 (noms en « t64 » depuis 24.04).
+      - name: Paquets système (Chrome sans interface)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgbm1 \
+            libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libasound2t64 \
+            libpango-1.0-0 libcairo2 libx11-6 libxext6 fonts-liberation
+
+      # La clé suit le manifeste du pack et la version de HyperFrames (lue dans le code, une seule source).
+      - name: Version de HyperFrames
+        id: hyperframes
+        run: |
+          version=$(sed -n 's/^pub const VERSION_HYPERFRAMES: &str = "\(.*\)";/\1/p' crates/champ-render/src/hyperframes.rs)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.CHAMP_DONNEES_TEST }}
+          key: donnees-test-${{ runner.os }}-${{ hashFiles('crates/champ-render/src/pack/manifeste.toml') }}-hyperframes-${{ steps.hyperframes.outputs.version }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Rendu réel de l'exemple
+        run: cargo test -p champ-render --test rendu_reel -- --ignored --nocapture

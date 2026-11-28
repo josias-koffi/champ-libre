@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { AffichageProjet, Entree, Evenement, Projet as DonneesProjet } from '../types'
+import type { AffichageProjet, Entree, Evenement, InfoApercu, Projet as DonneesProjet, Version } from '../types'
 import { Projet } from './Projet'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -32,6 +32,13 @@ let projetLu: () => Promise<DonneesProjet>
 let emettre: (e: Evenement) => void
 let desabonner: ReturnType<typeof vi.fn>
 let affichageEnregistre: AffichageProjet
+let ecouteurs: Record<string, ((payload: unknown) => void)[]>
+let infoApercu: InfoApercu
+let versions: Version[]
+
+const HOTE = 'http://127.0.0.1:4000/jeton/lecteur/champ-hote.html'
+const COMPOSITION_169 = 'http://127.0.0.1:4000/jeton/p-0123456789/scenes/16x9/index.html'
+
 
 function props(over: Partial<React.ComponentProps<typeof Projet>> = {}) {
   return {
@@ -52,6 +59,18 @@ beforeEach(() => {
   projetLu = async () => PROJET
   affichageEnregistre = 'plein_fond'
   desabonner = vi.fn()
+  ecouteurs = {}
+  versions = []
+  infoApercu = {
+    pret: true,
+    lecteur_js: 'http://127.0.0.1:4000/jeton/lecteur/hyperframes-player.global.js',
+    hote: HOTE,
+    compositions: [
+      { format: '16:9', url: COMPOSITION_169 },
+      { format: '9:16', url: null },
+      { format: '4:5', url: null },
+    ],
+  }
   vi.mocked(invoke).mockReset()
   vi.mocked(invoke).mockImplementation(async (commande: string, args?: unknown) => {
     const a = (args ?? {}) as { chemin?: string }
@@ -67,6 +86,11 @@ beforeEach(() => {
     if (commande === 'agent_etat') return { trouves: [{ genre: 'claude_code', executable: '/usr/bin/claude', version: null }], choisi: 'claude_code', node: true, probleme: null }
     if (commande === 'projet_autonomie_ecrire') return null
     if (commande === 'reglages_affichage_lire') return affichageEnregistre
+    if (commande === 'apercu_ouvrir') return infoApercu
+    if (commande === 'apercu_fermer') return null
+    if (commande === 'versions_lister') return versions
+    if (commande === 'essais_lister') return []
+    if (commande === 'rendu_etat') return { pack: [], hyperframes: true, pret: true }
     if (commande === 'reglages_affichage_ecrire') {
       affichageEnregistre = (args as { affichage: AffichageProjet }).affichage
       return affichageEnregistre
@@ -76,6 +100,7 @@ beforeEach(() => {
   vi.mocked(listen).mockReset()
   vi.mocked(listen).mockImplementation((async (nom: string, cb: (e: { payload: Evenement }) => void) => {
     if (nom === 'arbre:change') emettre = (payload) => cb({ payload })
+    else (ecouteurs[nom] ??= []).push((payload) => cb({ payload: payload as Evenement }))
     return desabonner
   }) as unknown as typeof listen)
 })
@@ -102,11 +127,11 @@ describe('écran Projet', () => {
     render(<Projet {...props()} />)
     await screen.findByRole('heading', { level: 1 })
     expect(screen.getByRole('button', { name: /Autonomie de l.agent : Propose et attends/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Exporter/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Exporter' })).toBeEnabled()
     expect(await screen.findByText(/Dis à l’agent ce que tu veux faire/)).toBeInTheDocument()
     expect(screen.getByPlaceholderText('Dis ce que tu veux…')).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Timeline/ })).toHaveAttribute('aria-disabled', 'true')
-    expect(screen.getByRole('tab', { name: /Versions/ })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('tab', { name: 'Versions' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('« Ouvrir le dossier » appelle le gestionnaire', async () => {
@@ -155,7 +180,7 @@ describe('écran Projet', () => {
     expect(screen.getByRole('radio', { name: 'Côte à côte' })).toHaveAttribute('aria-checked', 'true')
     // Le cadre suit le rapport exact du format.
     await u.click(screen.getByRole('button', { name: '9:16' }))
-    expect(screen.getByRole('img', { name: /format 9:16/ }).style.aspectRatio).toBe(`${9 / 16}`)
+    expect(screen.getByRole('group', { name: /format 9:16/ }).style.aspectRatio).toBe(`${9 / 16}`)
     await u.click(screen.getByRole('radio', { name: 'Plein fond' }))
     expect(affichageEnregistre).toBe('plein_fond')
     expect(screen.getByTestId('image-fond')).toBeInTheDocument()
@@ -164,7 +189,7 @@ describe('écran Projet', () => {
   it('le choix enregistré est relu au lancement', async () => {
     affichageEnregistre = 'cote_a_cote'
     render(<Projet {...props()} />)
-    const cadre = await screen.findByRole('img', { name: /Image, format 16:9/ })
+    const cadre = await screen.findByRole('group', { name: /Image, format 16:9/ })
     expect(cadre.style.aspectRatio).toBe(`${16 / 9}`)
     expect(screen.queryByTestId('image-fond')).not.toBeInTheDocument()
   })

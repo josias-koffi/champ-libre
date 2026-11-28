@@ -1,0 +1,6 @@
+.bandeau { display: flex; flex-direction: column; gap: var(--espace-1); max-width: 460px; padding: var(--espace-3) var(--espace-4); border-radius: var(--rayon-l, 12px); background: rgba(20, 17, 16, 0.94); backdrop-filter: blur(18px); color: var(--texte); }
+.titre { margin: 0; font: 600 13px/1.4 var(--police-texte); }
+.detail { margin: 0; font: 400 12px/1.4 var(--police-mono); color: var(--texte-doux); }
+.piste { height: 4px; margin: var(--espace-1) 0; border-radius: 2px; background: rgba(255, 255, 255, 0.14); overflow: hidden; }
+.remplissage { display: block; height: 100%; background: var(--accent); }
+.actions { display: flex; gap: var(--espace-2); }

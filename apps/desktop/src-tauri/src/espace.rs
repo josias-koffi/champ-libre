@@ -29,6 +29,12 @@ pub enum Notification {
     IndexErreur(String),
     /// Le disque a changé et l'index est à jour : `arbre:change`, avec l'événement.
     ArbreChange(Evenement),
+    /// Un fichier de `scenes/` d'un projet a changé : `apercu:recharger`. Ce n'est pas un changement
+    /// d'arbre, il n'est pas envoyé en `arbre:change`.
+    CompositionModifiee {
+        /// Chemin relatif du projet.
+        projet: String,
+    },
 }
 
 /// Fonction qui transmet une [`Notification`] (appelée depuis des fils de travail).
@@ -137,6 +143,8 @@ fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
                 .try_for_each(|p| index.indexer_projet(racine, p))
         }),
         Evenement::Rescanner => index.reconstruire(racine),
+        // La composition n'est pas dans l'index.
+        Evenement::CompositionModifiee { .. } => Ok(()),
     };
     if let Err(e) = resultat {
         eprintln!("Index : mise à jour impossible ({e}), reconstruction complète.");
@@ -193,6 +201,10 @@ impl EtatEspace {
                 for evenement in reception {
                     if courante.load(Ordering::SeqCst) != generation {
                         break;
+                    }
+                    if let Evenement::CompositionModifiee { projet } = evenement {
+                        emettre(Notification::CompositionModifiee { projet });
+                        continue;
                     }
                     appliquer(&index, &chemin, &evenement);
                     emettre(Notification::ArbreChange(evenement));
@@ -632,6 +644,32 @@ mod tests {
             assert!(Instant::now() < fin, "projet jamais retiré de l'index");
             let _ = rx.recv_timeout(Duration::from_millis(200));
         }
+    }
+
+    #[test]
+    fn l_agent_qui_ecrit_dans_scenes_previent_l_apercu_une_seule_fois() {
+        let (t, _c, _etat, rx) = cadre();
+        let (projet, _) = projet::creer_projet(t.path(), "Film").unwrap();
+        let scene = projet.join("scenes").join("16x9");
+        fs::create_dir_all(&scene).unwrap();
+        // Laisse retomber la création du projet.
+        while rx.recv_timeout(Duration::from_millis(1200)).is_ok() {}
+
+        // Une rafale d'écritures, comme l'agent.
+        for i in 0..6 {
+            fs::write(scene.join("index.html"), format!("<p>{i}</p>")).unwrap();
+        }
+        fs::write(scene.join("style.css"), "p{}").unwrap();
+        let attendu = Notification::CompositionModifiee {
+            projet: "Film".into(),
+        };
+        attendre(&rx, |n| *n == attendu);
+        // Rien d'autre : un seul rechargement pour la rafale (un second lot du système reste toléré).
+        let suite: Vec<_> =
+            std::iter::from_fn(|| rx.recv_timeout(Duration::from_millis(1200)).ok())
+                .filter(|n| *n == attendu)
+                .collect();
+        assert!(suite.len() <= 1, "rechargements en trop : {suite:?}");
     }
 
     #[test]

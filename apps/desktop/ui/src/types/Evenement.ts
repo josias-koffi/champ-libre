@@ -23,4 +23,8 @@ vers: string, } | { "type": "projet_modifie",
 /**
  * Le dossier du projet (`""` pour la racine).
  */
-chemin_projet: string, } | { "type": "rescanner" };
+chemin_projet: string, } | { "type": "composition_modifiee", 
+/**
+ * Le dossier du projet, relatif à la racine (`""` pour la racine).
+ */
+projet: string, } | { "type": "rescanner" };

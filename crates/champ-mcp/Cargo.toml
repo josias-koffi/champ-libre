@@ -15,6 +15,7 @@ workspace = true
 ts = ["dep:ts-rs"]
 
 [dependencies]
+champ-core = { path = "../champ-core" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { version = "1", features = ["rt", "net", "io-util", "io-std", "sync", "macros"] }

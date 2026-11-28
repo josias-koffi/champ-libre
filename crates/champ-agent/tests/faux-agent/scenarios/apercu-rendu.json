@@ -1,0 +1,14 @@
+{ "mode_initial": "default",
+  "tours": [ [
+    { "dire": "Je regarde l'aperçu. " },
+    { "mcp": { "serveur": "champ", "outil": "apercu_afficher", "arguments": { "temps_s": 12, "format": "9:16" } } },
+    { "dire": "APERCU=[{{mcp}}] " },
+    { "mcp": { "serveur": "champ", "outil": "apercu_afficher", "arguments": { "format": "4:5" } } },
+    { "dire": "ABSENT=[{{mcp}}] " },
+    { "mcp": { "serveur": "champ", "outil": "rendre", "arguments": { "genre": "essai", "secondes": 5 } } },
+    { "dire": "ESSAI=[{{mcp}}] " },
+    { "mcp": { "serveur": "champ", "outil": "rendre", "arguments": { "genre": "complet", "formats": ["16:9"] } } },
+    { "dire": "COMPLET=[{{mcp}}] " },
+    { "mcp": { "serveur": "champ", "outil": "rendre", "arguments": { "genre": "essai", "qualite": "4k" } } },
+    { "dire": "INVALIDE=[{{mcp}}]" }
+  ] ] }

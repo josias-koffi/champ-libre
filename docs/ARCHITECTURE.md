@@ -56,7 +56,8 @@ Un espace de travail Cargo, une bibliothèque par sujet :
 | `champ-mcp` | Serveur MCP local (livré en L2) qui expose les outils Champ à l'agent |
 | `champ-providers` | Fournisseurs décrits par fichiers, devis, appels, suivi des tâches longues |
 | `champ-secrets` | Clés dans le coffre du système via `keyring` : Trousseau macOS, Gestionnaire d'identification Windows, Secret Service sous Linux |
-| `champ-render` | Pilotage de HyperFrames et FFmpeg : aperçu, rendu, proxys, export multi-formats |
+| `champ-apercu` | Serveur HTTP local de l'aperçu (livré en L3) : `127.0.0.1:<port>/<jeton>/<montage>/<chemin>`, requêtes Range, fichiers lus en flux, montages ajoutés et retirés à chaud, réécriture à la volée des pages `.html` (GSAP) |
+| `champ-render` | Pilotage de HyperFrames et FFmpeg (livré en L3) : `pack` (Node, FFmpeg, Chrome : manifeste, téléchargement vérifié, état), `hyperframes` (installation de la CLI et du lecteur, commande à lancer), `rendu` (essai, rendu complet, annulation, progression, estimation). Les proxys viendront en L4 |
 | `champ-transcribe` | Transcription locale avec whisper.cpp (`whisper-rs`). Modèle `small-q5_1` par défaut (182 Mo, environ 28 min pour 1 h sans carte graphique), `medium-q5_0` en option, téléchargés au premier usage |
 
 ### 2.3 Agent, par ACP
@@ -72,8 +73,8 @@ un agent de code. Le cœur est un **client ACP**, avec la bibliothèque Rust off
 
 Les adaptateurs (`claude-agent-acp` 0.113.0, `codex-acp` 2.12.1 ; versions figées dans
 `crates/champ-core/src/agents.rs`) sont installés au premier usage dans le dossier de données de l'app, avec
-`npm install --omit=optional`. Node est donc requis jusqu'au pack d'exécution (E3) ; Gemini CLI n'en a pas
-besoin.
+`npm install --omit=optional`. Ils utilisent le Node du pack d'exécution (§2.6), donc la personne n'a plus à installer Node ; Gemini CLI n'en a
+pas besoin.
 
 - Une session par projet, avec le dossier du projet comme dossier de travail.
 - Les demandes de permission de l'agent (`session/request_permission`) passent par la **politique
@@ -105,7 +106,7 @@ besoin.
 Le serveur MCP est déclaré en **stdio** : l'agent lance `champ mcp`, qui relaie chaque appel au cœur par une
 socket sur `127.0.0.1`, protégée par un jeton propre à la session. Le stdio est accepté par tous les agents
 ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; les autres arrivent
-avec leurs lots (`marque_lire` en L5, `generer` en L6, `apercu_afficher`, `transcrire` et `rendre` en L3 et L4).
+avec leurs lots (`marque_lire` en L5, `generer` en L6, `transcrire` en L4). `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
 Outils prévus :
 
 | Outil | Effet |
@@ -136,21 +137,64 @@ On reprend les règles HyperFrames de l'ancien dépôt (`workspace/`) et les le�
 
 ### 2.6 Aperçu et rendu
 
-- Une composition HyperFrames est du HTML. **L'aperçu affiche directement la composition** dans un cadre de
-  la vue web, avec le lecteur HyperFrames. La page, la composition et les scripts passent par un protocole
-  propre (`champ://`). **Les médias passent par un petit serveur HTTP local** (`127.0.0.1:<port>/<jeton>`,
-  requêtes Range) : sous Linux, WebKitGTK refuse de lire une vidéo servie par un protocole propre (essai E1). On parcourt la vidéo sans la
-  rendre.
-- Les vidéos sources passent par des **proxys** légers (FFmpeg) pour l'aperçu. Le rendu final repart des
-  originaux.
-- Le rendu MP4 lance la ligne de commande HyperFrames avec Node, FFmpeg et Chrome sans interface.
-  **L'installeur reste léger** (app, `hyperframes`, adaptateur ACP : environ 40 Mo). Node, FFmpeg et Chrome
-  arrivent au premier lancement dans un « pack d'exécution » versionné et vérifié (SHA-256), hors de
-  l'updater Tauri, qui retélécharge l'installeur entier (essai E3). Chrome est téléchargé chez Google, pas
-  redistribué ; FFmpeg est en GPL v3 (libx264).
-- L'export multi-formats rend chaque format demandé (16:9, 9:16, 1:1) dans `rendus/vN/`, avec le .srt et le
-  résumé écrit en option.
-- Linux : le paquet déclare `gstreamer1.0-libav` (H.264 et AAC). À confirmer en CI : macOS et Windows.
+**Compositions.** Une composition HyperFrames est du HTML. Il y en a une par format, dans le projet :
+`scenes/16x9/`, `scenes/9x16/`, `scenes/1x1/`, `scenes/4x5/` (chacune avec son `index.html`), et
+`scenes/index.html` pour le format principal (le premier de `projet.json`). Chaque format est recadré et remis en
+page, jamais étiré. Les règles d'écriture données à l'agent sont dans `.champ-libre/hyperframes.md`.
+
+**Aperçu.** Il passe par un serveur HTTP local à jeton (`champ-apercu`), **sur les trois systèmes**, sans
+`champ://` (décision du lot L3, voir `essais/E1-apercu.md`).
+
+- Le serveur sert le lecteur `<hyperframes-player>`, GSAP et le dossier du projet entier (la composition lit
+  `../../sources/…`), sous `127.0.0.1:<port>/<jeton>/…`. Il démarre au premier besoin.
+- Le lecteur et l'iframe de la composition doivent avoir la même origine : une **page hôte** (`champ-hote.html`),
+  servie par ce même serveur, les contient. L'interface l'affiche dans une `<iframe>` et la pilote par
+  `postMessage` (lire, pause, position, format, rechargement). La page ne répond qu'à la fenêtre de l'app et ne
+  charge que des compositions de sa propre origine.
+- Les compositions chargent GSAP depuis le CDN (`cdn.jsdelivr.net/npm/gsap@3.15.0/…`). Le serveur **réécrit ce
+  préfixe à la volée** vers la copie locale de la CLI HyperFrames (3.14.2 et 3.15.0) : l'aperçu marche hors
+  ligne, et le fichier sur le disque n'est jamais modifié.
+- Un fichier de `scenes/` qui change recharge l'aperçu. `apercu_afficher` (outil MCP) y place la tête de lecture
+  et choisit le format affiché.
+
+**Pack d'exécution et HyperFrames.** L'installeur reste léger. Au **premier usage**, l'app prépare le rendu
+(« Je prépare le rendu sur ton ordinateur, une seule fois ») :
+
+- le **pack d'exécution** (`<données>/pack/`) : Node 24.22.3, FFmpeg et ffprobe 9.0.2, Chrome headless shell
+  158.0.8127.88. Les URL officielles, les tailles et les SHA-256 sont figés dans `champ-render/src/pack/manifeste.toml` ;
+  un fichier dont l'empreinte diffère est supprimé, et un pack n'apparaît qu'une fois complet. À télécharger :
+  environ 317 Mo sous Linux, 215 Mo (Apple) ou 234 Mo (Intel) sous macOS, 361 Mo sous Windows ; environ 1 Go
+  une fois extrait. Chrome vient de chez Google (jamais redistribué par nous) ; FFmpeg est en GPL v3 (libx264),
+  lancé comme programme séparé. Le **miroir FFmpeg à nous est prévu au lot L8** ;
+- **`hyperframes` et `@hyperframes/player` 0.9.104**, installés avec le npm du pack dans
+  `<données>/hyperframes-0.9.104/` (environ 150 Mo). Au lot L8, ils passeront dans l'installeur ;
+- le **Node du pack sert aussi à l'agent** (adaptateurs ACP) : plus besoin d'installer Node.
+
+Tant qu'un composant manque, l'app utilise celui de l'ordinateur s'il existe (repli système).
+
+**Rendu.** `champ-render` lance `node hyperframes.mjs render` avec FFmpeg et Chrome du pack (variables
+`HYPERFRAMES_*`), dans son propre groupe de processus pour pouvoir annuler proprement.
+
+- **Essai** : le début de la vidéo (10 s par défaut) en brouillon, dans `rendus/essais/<date>-<format>.mp4`. Ce
+  n'est pas une version.
+- **Rendu complet** (export multi-formats) : un mp4 par format demandé (16:9, 9:16, 1:1, 4:5), l'un après
+  l'autre, en qualité brouillon, 1080p ou 4K (pas de 4K pour le 4:5). Il crée une **version** :
+  `rendus/vN/<format>.mp4`, une copie de `scenes/` et `version.json` (origine, note, fichiers).
+- **Versions.** Rien ne s'écrase. **Revenir à une version** remet sa copie de `scenes/` en place, après avoir
+  sauvegardé l'état actuel dans une nouvelle version. Un rendu annulé ou en échec garde les formats déjà finis ;
+  s'il n'y en a aucun, la version réservée est retirée.
+- Une estimation du temps (« ≈ N min sur ton ordinateur ») est montrée avant le clic.
+- Le rendu réel est testé par `crates/champ-render/tests/rendu_reel.rs` (ignoré par défaut, lancé par la CI
+  Linux) sur la composition d'exemple `crates/champ-render/tests/exemple/`.
+
+**Ce qui reste pour L4** : les proxys légers (FFmpeg) des vidéos sources pour l'aperçu (le rendu final repart des
+originaux), les sous-titres (.srt) et le résumé écrit en option à l'export, avec la transcription.
+
+Linux : le paquet déclare `gstreamer1.0-libav` (H.264 et AAC). À confirmer en CI : macOS et Windows.
+
+**À vérifier avant la vente : licence de GSAP.** GSAP est gratuit, y compris en usage commercial, mais sa licence
+interdit de s'en servir dans un outil d'animation sans code qui concurrence Webflow. Champ Libre n'en est pas un
+(l'agent écrit des compositions HTML), mais la frontière est floue : à faire relire avant de vendre.
 
 ### 2.7 Fournisseurs
 
@@ -170,6 +214,8 @@ interroger). Ajouter un fournisseur courant revient à ajouter un fichier.
 ```
 Champ Libre/                      dossier de travail, choisi à l'onboarding
 ├── AGENTS.md, CLAUDE.md          consignes de l'agent, écrites par l'app
+├── .champ-libre/hyperframes.md   guide de composition HyperFrames (l'app ne le réécrit plus si on le modifie)
+├── .claude/skills/hyperframes/   skill qui renvoie vers ce guide (SKILL.md)
 ├── marques/<marque>/             charte.md, logo, polices/, regles.md, voix
 ├── templates/<template>/         structure, exemples, notes
 └── projets/                      rangés librement, sur autant de niveaux qu'on veut
@@ -179,8 +225,11 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
         ├── proxys/               copies légères pour l'aperçu (régénérables)
         ├── transcriptions/
         ├── plan.md               plan proposé et validé
-        ├── scenes/               composition HyperFrames, modifiable à la main
-        ├── rendus/v1, v2…        exports par version et par format
+        ├── scenes/               compositions HyperFrames, modifiables à la main : index.html (format
+        │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun)
+        ├── rendus/
+        │   ├── essais/           essais courts (<date>-<format>.mp4), pas des versions
+        │   └── v1, v2…/          une version : <format>.mp4, scenes/ (copie), version.json
         └── .champ/               discussion.jsonl (le journal de la discussion), journal des coûts, état local
 ```
 
@@ -226,9 +275,9 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 
 | # | Essai | Question |
 |---|---|---|
-| E1 | Aperçu | ✅ Oui, avec les médias en HTTP local : sous Linux, `champ://` est refusé pour la vidéo. Voir [`essais/E1-apercu.md`](essais/E1-apercu.md) |
+| E1 | Aperçu | ✅ Oui, en HTTP local : sous Linux, `champ://` est refusé pour la vidéo ; le lot L3 a retenu HTTP local sur les trois systèmes. Voir [`essais/E1-apercu.md`](essais/E1-apercu.md) |
 | E2 | Agent | ✅ Oui, avec MCP en stdio et le mode `default` forcé. Voir [`essais/E2-agent.md`](essais/E2-agent.md) |
-| E3 | Embarquement | ✅ Installeur d'environ 40 Mo ; Node, FFmpeg et Chrome téléchargés au premier lancement. Voir [`essais/E3-embarquement.md`](essais/E3-embarquement.md) |
+| E3 | Embarquement | ✅ Installeur d'environ 40 Mo ; Node, FFmpeg et Chrome téléchargés au premier usage (versions figées en L3). Voir [`essais/E3-embarquement.md`](essais/E3-embarquement.md) |
 | E4 | Transcription | ✅ `small-q5_1` par défaut, `medium-q5_0` en option. Voir [`essais/E4-transcription.md`](essais/E4-transcription.md) |
 
 ## 8. Lots

@@ -11,6 +11,13 @@ import { deuxDerniers } from './projet/format'
 import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
 import { MenuAutonomie } from './projet/MenuAutonomie'
 import { TiroirFichiers } from './projet/TiroirFichiers'
+import { BarreLecture, CadreApercu, EtatVideApercu } from './projet/apercu/Apercu'
+import { EssaiCourt } from './projet/apercu/EssaiCourt'
+import { Preparation } from './projet/apercu/Preparation'
+import { useApercu } from './projet/apercu/useApercu'
+import { useRendu } from './projet/apercu/useRendu'
+import { Export } from './projet/export/Export'
+import { TiroirVersions } from './projet/versions/TiroirVersions'
 import styles from './Projet.module.css'
 
 export type PropsProjet = {
@@ -42,7 +49,8 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
   const [erreur, setErreur] = useState<string | null>(null)
   const [format, setFormat] = useState<Format | null>(null)
   const [plein, setPlein] = useState(false)
-  const [tiroirOuvert, setTiroirOuvert] = useState(true)
+  // Tiroir ouvert : un seul à la fois, ou aucun.
+  const [tiroir, setTiroir] = useState<'fichiers' | 'versions' | null>('fichiers')
   const [sous, setSous] = useState('')
   const [versionTiroir, setVersionTiroir] = useState(0)
   const [erreurOuvrir, setErreurOuvrir] = useState<string | null>(null)
@@ -94,6 +102,47 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     if (!projet) return
     setFormat((actuel) => (actuel && projet.formats.includes(actuel) ? actuel : (projet.formats[0] ?? '16:9')))
   }, [projet])
+
+  const formatActif: Format = format ?? '16:9'
+  const apercu = useApercu({ projet: chemin, format: formatActif, onFormat: setFormat })
+  const rendu = useRendu({
+    projet: chemin,
+    format: formatActif,
+    dureeS: apercu.dureeComposition,
+    lireVideo: apercu.lireVideo,
+    rechargerApercu: apercu.recharger,
+    revenirComposition: apercu.revenirComposition,
+    annoncerPreparation: apercu.annoncerPreparation,
+  })
+  const exportOuvert = rendu.exportEtat !== null
+  const basculerLecture = apercu.basculer
+
+  // Raccourcis : F pour le plein champ, Espace pour lire ou mettre en pause (hors champs de saisie et boutons,
+  // qui gardent leur propre Espace).
+  useEffect(() => {
+    if (exportOuvert) return
+    const surTouche = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
+      const cible = e.target instanceof HTMLElement ? e.target : null
+      if (cible) {
+        const saisie =
+          cible.isContentEditable ||
+          cible.tagName === 'TEXTAREA' ||
+          cible.tagName === 'SELECT' ||
+          (cible.tagName === 'INPUT' && (cible as HTMLInputElement).type !== 'range')
+        if (saisie) return
+      }
+      if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault()
+        setPlein((p) => !p)
+      } else if (e.key === ' ' && !cible?.closest('button, a, [role="tab"], [role="radio"], [role="menuitem"]')) {
+        e.preventDefault()
+        basculerLecture()
+      }
+    }
+    window.addEventListener('keydown', surTouche)
+    return () => window.removeEventListener('keydown', surTouche)
+  }, [exportOuvert, basculerLecture])
 
   // Écoute du disque.
   useEffect(() => {
@@ -172,7 +221,6 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
   const segmentsChemin = chemin.split('/').filter(Boolean)
   const avant = [...deuxDerniers(dossierTravail), ...segmentsChemin.slice(0, -1)]
   const nom = projet?.nom ?? dernierSegment(chemin)
-  const formatActif: Format = format ?? '16:9'
   const rapport = RAPPORTS[formatActif]
   const autonomie: Autonomie = projet?.autonomie ?? 'propose_et_attends'
 
@@ -202,6 +250,14 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     invoke('ouvrir_dans_gestionnaire', { chemin }).catch((e: unknown) => setErreurOuvrir(String(e)))
   }
 
+  /** Ouvre un dossier du projet (`rendus/v2`) dans le gestionnaire de fichiers. */
+  function ouvrirDossierRelatif(relatif: string) {
+    setErreurOuvrir(null)
+    invoke('ouvrir_dans_gestionnaire', { chemin: `${chemin}/${relatif}` }).catch((e: unknown) =>
+      setErreurOuvrir(String(e)),
+    )
+  }
+
   if (erreur && !projet) {
     return (
       <div className={styles.erreurPage}>
@@ -213,10 +269,28 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
   if (affichage === null) return <div className={styles.page} />
 
   const fond = affichage === 'plein_fond'
+  const lectureVideo = apercu.media !== null
+
+  function annulerPreparation() {
+    invoke('rendu_preparation_annuler')?.catch?.(() => {})
+    rendu.annulerRendu()
+    apercu.fermerPreparation()
+  }
+
+  function reessayerPreparation() {
+    apercu.annoncerPreparation()
+    invoke('rendu_preparer')?.catch?.((e: unknown) => setErreurOuvrir(String(e)))
+  }
+
+  const bandeau = apercu.preparation && (
+    <div className={styles.bandeau}>
+      <Preparation etat={apercu.preparation} onAnnuler={annulerPreparation} onReessayer={reessayerPreparation} />
+    </div>
+  )
 
   const puces = (
     <div className={styles.barreImage}>
-      <span className={styles.timecode}>00:00:00:00</span>
+      <BarreLecture apercu={apercu} />
       <div role="group" aria-label="Format de l'image" className={styles.formats}>
         {(projet?.formats ?? []).map((f) => (
           <Puce key={f} active={f === formatActif} onClick={() => setFormat(f)}>
@@ -224,6 +298,14 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
           </Puce>
         ))}
       </div>
+      <EssaiCourt
+        format={formatActif}
+        etat={rendu.essai}
+        lectureVideo={lectureVideo}
+        onLancer={() => void rendu.lancerEssai()}
+        onAnnuler={rendu.annulerRendu}
+        onRevenirComposition={apercu.revenirComposition}
+      />
     </div>
   )
 
@@ -240,12 +322,14 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     </button>
   )
 
-  // Plein champ : pas de barre, seulement « Exporter » en haut à droite.
-  const barrePlein = (
-    <Bouton taille="petite" variante="principal" aria-disabled="true" title="Bientôt" className={styles.exporterPlein}>
-      Exporter <span className={styles.bientot}>bientôt</span>
+  const boutonExporter = (classe?: string) => (
+    <Bouton taille="petite" variante="principal" className={classe} onClick={rendu.ouvrirExport}>
+      Exporter
     </Bouton>
   )
+
+  // Plein champ : pas de barre, seulement « Exporter » en haut à droite.
+  const barrePlein = boutonExporter(styles.exporterPlein)
 
   const entete = (
     <header className={styles.barre}>
@@ -296,15 +380,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             </button>
           </div>
           <PleinBouton refBouton={boutonPleinRef} onClick={() => setPlein(true)} />
-          <Bouton
-            taille="petite"
-            variante="principal"
-            aria-disabled="true"
-            title="L'export arrive dans un prochain lot"
-            onClick={(e) => e.preventDefault()}
-          >
-            Exporter <span className={styles.bientot}>bientôt</span>
-          </Bouton>
+          {boutonExporter()}
         </div>
     </header>
   )
@@ -317,40 +393,72 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
 
   const discussion = <Discussion projet={chemin} className={styles.discussion} />
 
+  const ongletTiroir = (id: 'fichiers' | 'versions', libelle: string) => (
+    <button
+      type="button"
+      role="tab"
+      id={`onglet-${id}`}
+      aria-selected={tiroir === id}
+      aria-controls={`panneau-${id}`}
+      onClick={() => setTiroir((o) => (o === id ? null : id))}
+    >
+      {libelle}
+    </button>
+  )
+
   const tiroirs = (
     <section aria-label="Tiroirs" className={styles.tiroirs}>
       <div role="tablist" aria-label="Tiroirs" className={styles.onglets}>
+        {ongletTiroir('fichiers', 'Fichiers')}
         <button
           type="button"
           role="tab"
-          id="onglet-fichiers"
-          aria-selected={tiroirOuvert}
-          aria-controls="panneau-fichiers"
-          onClick={() => setTiroirOuvert((o) => !o)}
+          aria-selected="false"
+          aria-disabled="true"
+          title="Bientôt disponible"
+          tabIndex={-1}
+          onClick={(e) => e.preventDefault()}
         >
-          Fichiers
+          Timeline <span className={styles.bientot}>bientôt</span>
         </button>
-        {['Timeline', 'Versions'].map((n) => (
-          <button
-            key={n}
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-disabled="true"
-            title="Bientôt disponible"
-            tabIndex={-1}
-            onClick={(e) => e.preventDefault()}
-          >
-            {n} <span className={styles.bientot}>bientôt</span>
-          </button>
-        ))}
+        {ongletTiroir('versions', 'Versions')}
       </div>
-      {tiroirOuvert && (
+      {tiroir === 'fichiers' && (
         <div role="tabpanel" id="panneau-fichiers" aria-labelledby="onglet-fichiers" className={styles.panneau}>
           <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom} />
         </div>
       )}
+      {tiroir === 'versions' && (
+        <div role="tabpanel" id="panneau-versions" aria-labelledby="onglet-versions" className={styles.panneau}>
+          <TiroirVersions
+            versions={rendu.versions}
+            essais={rendu.essais}
+            enLecture={apercu.media?.chemin ?? null}
+            onLire={(c) => void apercu.lireVideo(c).catch((e: unknown) => setErreurOuvrir(String(e)))}
+            onRevenir={rendu.revenir}
+            onOuvrirDossier={(d) => ouvrirDossierRelatif(d)}
+          />
+        </div>
+      )}
     </section>
+  )
+
+  const boiteExport = rendu.exportEtat && (
+    <Export
+      nomProjet={nom}
+      prochaineVersion={rendu.prochaineVersion}
+      dureeS={apercu.dureeComposition}
+      formatsProjet={projet?.formats ?? []}
+      estimer={rendu.estimer}
+      etat={rendu.exportEtat}
+      onExporter={(d) => void rendu.exporter(d)}
+      onAnnuler={rendu.annulerExport}
+      onOuvrirDossier={() => {
+        const e = rendu.exportEtat
+        if (e?.type === 'fini' && e.resultat.type === 'version') ouvrirDossierRelatif(`rendus/v${e.resultat.numero}`)
+      }}
+      onFermer={rendu.fermerExport}
+    />
   )
 
   if (fond) {
@@ -365,24 +473,37 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             <span className={`${styles.coin} ${styles.bg}`} />
           </div>
         </div>
-        {guide && (
-          <div className={styles.zoneGuide} aria-hidden="true">
+        {!guide && (
+          <div className={styles.coucheImage}>
+            <div className={styles.imagePleine}>
+              <CadreApercu apercu={apercu} format={formatActif} />
+            </div>
+          </div>
+        )}
+        <div className={styles.zoneGuide}>
+          {guide ? (
             <div
               className={styles.guide}
               data-testid="guide"
               data-format={formatActif}
               style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
             >
-              <span className={styles.etiquetteGuide}>{formatActif}</span>
+              <CadreApercu apercu={apercu} format={formatActif} />
+              <span className={styles.etiquetteGuide} aria-hidden="true">
+                {formatActif}
+              </span>
             </div>
-          </div>
-        )}
+          ) : null}
+          <EtatVideApercu apercu={apercu} format={formatActif} />
+        </div>
         {plein ? barrePlein : entete}
         {alerte}
+        {bandeau}
         {!plein && discussion}
         {!plein && tiroirs}
         {puces}
         {plein && sortir}
+        {boiteExport}
       </div>
     )
   }
@@ -391,11 +512,15 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     <div className={styles.zoneImage} data-testid="zone-image">
       <div
         className={styles.cadre}
-        role="img"
+        role="group"
         aria-label={`Image, format ${formatActif}`}
         data-format={formatActif}
         style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
-      />
+      >
+        <CadreApercu apercu={apercu} format={formatActif} />
+        <EtatVideApercu apercu={apercu} format={formatActif} />
+      </div>
+      {bandeau}
       {puces}
       {plein && sortir}
     </div>
@@ -410,6 +535,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         {cadre}
       </div>
       {!plein && tiroirs}
+      {boiteExport}
     </div>
   )
 }

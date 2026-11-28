@@ -1,0 +1,142 @@
+# Manifeste du pack d'exécution (L3.2). Versions figées, SHA-256 vérifiés au téléchargement.
+# Établi le 28/11/2026. Pour changer une version : changer l'URL, la taille et le SHA-256 ensemble.
+# Les noms de plateforme : linux-x64, macos-arm64, macos-x64, windows-x64.
+# `racine` : dossier de tête de l'archive, retiré à l'extraction. `executables` : chemins relatifs à cette racine.
+
+# ---------------------------------------------------------------------------------------------
+# Node.js 24.22.3 « Krypton » (LTS), nodejs.org. Licence MIT. SHA-256 du SHASUMS256.txt officiel.
+# L'archive entière est gardée : npm en fait partie.
+[node]
+version = "24.22.3"
+licence = "MIT"
+source = "https://nodejs.org/dist/v24.22.3/SHASUMS256.txt"
+
+[[node.plateformes.linux-x64.archives]]
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz"
+sha256 = "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"
+format = "tar.xz"
+taille = 32064292
+racine = "node-v24.22.3-linux-x64"
+executables = { node = "bin/node", npm = "bin/npm" }
+
+[[node.plateformes.macos-arm64.archives]]
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-arm64.tar.gz"
+sha256 = "ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd"
+format = "tar.gz"
+taille = 53084299
+racine = "node-v24.22.3-darwin-arm64"
+executables = { node = "bin/node", npm = "bin/npm" }
+
+[[node.plateformes.macos-x64.archives]]
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-darwin-x64.tar.gz"
+sha256 = "977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7"
+format = "tar.gz"
+taille = 54395976
+racine = "node-v24.22.3-darwin-x64"
+executables = { node = "bin/node", npm = "bin/npm" }
+
+[[node.plateformes.windows-x64.archives]]
+url = "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip"
+sha256 = "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f"
+format = "zip"
+taille = 37762649
+racine = "node-v24.22.3-win-x64"
+executables = { node = "node.exe", npm = "npm.cmd" }
+
+# ---------------------------------------------------------------------------------------------
+# FFmpeg + ffprobe 9.0.2, builds statiques GPL v3 (--enable-gpl --enable-version3, libx264/libx265).
+# Programme séparé lancé par chemin : il ne fait pas de Champ une œuvre dérivée (voir E3, « Licences »).
+# Si on redistribue (miroir du lot L8), fournir le texte de la licence et la source correspondante.
+# Linux et Windows : BtbN/FFmpeg-Builds, lié depuis ffmpeg.org, tag mensuel figé « autobuild-2026-10-31-12-59 »,
+#   SHA-256 du checksums.sha256 publié dans la release.
+# macOS : ffmpeg.martin-riedl.de (releases datées, non liées depuis ffmpeg.org), SHA-256 publiés
+#   à côté de chaque zip (.sha256). Ce sont deux zips séparés (ffmpeg, ffprobe), sans dossier de tête.
+[ffmpeg]
+version = "9.0.2"
+licence = "GPL-3.0-or-later (programme séparé)"
+source = "https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59"
+
+[[ffmpeg.plateformes.linux-x64.archives]]
+url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0.tar.xz"
+sha256 = "73e29a56974ae5a651133a04584c7483b21afe941e17dc91d79814a758b608d3"
+format = "tar.xz"
+taille = 153175100
+racine = "ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-gpl-9.0"
+executables = { ffmpeg = "bin/ffmpeg", ffprobe = "bin/ffprobe" }
+
+[[ffmpeg.plateformes.windows-x64.archives]]
+url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip"
+sha256 = "693f3e224bc184b40524a62ca47526cfebaf2504414021b92fe75f677ad868b9"
+format = "zip"
+taille = 195110184
+racine = "ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0"
+executables = { ffmpeg = "bin/ffmpeg.exe", ffprobe = "bin/ffprobe.exe" }
+
+[[ffmpeg.plateformes.macos-arm64.archives]]
+url = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffmpeg.zip"
+sha256 = "c8ed4c4e6978a03c485edbfe4e0a5dc2380f8a30bba5150531b31b094492d924"
+format = "zip"
+taille = 28395699
+executables = { ffmpeg = "ffmpeg" }
+
+[[ffmpeg.plateformes.macos-arm64.archives]]
+url = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1789931890_9.0.2/ffprobe.zip"
+sha256 = "fcbe839537485eaee7a7a8bc5cbc0f90d53617e80943e8a5b2e31cb851197ea6"
+format = "zip"
+taille = 28317701
+executables = { ffprobe = "ffprobe" }
+
+[[ffmpeg.plateformes.macos-x64.archives]]
+url = "https://ffmpeg.martin-riedl.de/download/macos/amd64/1789931006_9.0.2/ffmpeg.zip"
+sha256 = "7c6b4125b191cbf773832dc51f424cf2b6bb7da43007d1e066f95909e47cacd4"
+format = "zip"
+taille = 33816391
+executables = { ffmpeg = "ffmpeg" }
+
+[[ffmpeg.plateformes.macos-x64.archives]]
+url = "https://ffmpeg.martin-riedl.de/download/macos/amd64/1789931006_9.0.2/ffprobe.zip"
+sha256 = "2322438ed2f6319a691291b247d09c69dcaa3a982460d1f269a7e1af335cfdfd"
+format = "zip"
+taille = 33719233
+executables = { ffprobe = "ffprobe" }
+
+# ---------------------------------------------------------------------------------------------
+# chrome-headless-shell 158.0.8127.88 (Chrome for Testing, canal Stable), version figée par hyperframes 0.9.104.
+# Téléchargé chez Google, jamais redistribué par nous. Pas de SHA publié : calculés le 28/11/2026
+# sur les archives téléchargées (puis supprimées).
+[chrome]
+version = "158.0.8127.88"
+licence = "Google Chrome, tous droits réservés (conditions de chrome://terms) ; ne pas redistribuer"
+source = "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
+
+[[chrome.plateformes.linux-x64.archives]]
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip"
+sha256 = "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b"
+format = "zip"
+taille = 132091593
+racine = "chrome-headless-shell-linux64"
+executables = { chrome = "chrome-headless-shell" }
+
+[[chrome.plateformes.macos-arm64.archives]]
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-headless-shell-mac-arm64.zip"
+sha256 = "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3"
+format = "zip"
+taille = 105060087
+racine = "chrome-headless-shell-mac-arm64"
+executables = { chrome = "chrome-headless-shell" }
+
+[[chrome.plateformes.macos-x64.archives]]
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-x64/chrome-headless-shell-mac-x64.zip"
+sha256 = "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548"
+format = "zip"
+taille = 112314759
+racine = "chrome-headless-shell-mac-x64"
+executables = { chrome = "chrome-headless-shell" }
+
+[[chrome.plateformes.windows-x64.archives]]
+url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/win64/chrome-headless-shell-win64.zip"
+sha256 = "e935ea2d4633495b5e9ab7bc66bcd982806329c0ee9ecbafc1ac9596a3b34cdb"
+format = "zip"
+taille = 127879225
+racine = "chrome-headless-shell-win64"
+executables = { chrome = "chrome-headless-shell.exe" }

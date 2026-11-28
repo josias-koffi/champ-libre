@@ -15,7 +15,7 @@ trouves: Array<AgentTrouve>,
  */
 choisi: GenreAgent | null, 
 /**
- * Node.js est-il installé ?
+ * Node.js est-il utilisable (installé, ou installable par Champ Libre à la demande) ?
  */
 node: boolean, 
 /**

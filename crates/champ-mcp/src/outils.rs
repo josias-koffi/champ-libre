@@ -2,6 +2,7 @@
 //!
 //! Règle produit rappelée à l'agent dans chaque description : **proposer, jamais imposer**.
 
+use champ_core::projet::Format;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -19,6 +20,15 @@ pub const OPTIONS_MAX: usize = 8;
 pub const PROJET_LIRE: &str = "projet_lire";
 pub const PROPOSER_PLAN: &str = "proposer_plan";
 pub const DEMANDER_CHOIX: &str = "demander_choix";
+pub const APERCU_AFFICHER: &str = "apercu_afficher";
+pub const RENDRE: &str = "rendre";
+
+/// Durée d'un essai par défaut, en secondes.
+pub const ESSAI_DEFAUT_S: u32 = 10;
+/// Durée maximale d'un essai, en secondes.
+pub const ESSAI_MAX_S: u32 = 60;
+/// Nombre de formats possibles.
+const FORMATS_MAX: usize = 4;
 
 fn vrai() -> bool {
     true
@@ -79,12 +89,65 @@ pub struct ReponseChoix {
     pub autre: Option<String>,
 }
 
+/// Ce que l'agent demande à l'aperçu (`apercu_afficher`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeApercu {
+    /// Recharge la composition depuis le disque (vrai par défaut).
+    pub recharger: bool,
+    /// Place la tête de lecture à cet instant, en secondes (≥ 0).
+    pub temps_s: Option<f64>,
+    /// Montre le cadre de ce format.
+    pub format: Option<Format>,
+}
+
+/// Qualité d'un rendu complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum QualiteDemandee {
+    /// Taille de la composition.
+    #[serde(rename = "1080p")]
+    Hd1080,
+    /// 4K (16:9, 9:16 et 1:1 seulement).
+    #[serde(rename = "4k")]
+    Uhd4k,
+}
+
+impl QualiteDemandee {
+    /// Comme l'agent et la personne la lisent.
+    pub fn libelle(self) -> &'static str {
+        match self {
+            Self::Hd1080 => "1080p",
+            Self::Uhd4k => "4K",
+        }
+    }
+}
+
+/// Essai court ou rendu complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GenreDemande {
+    /// Les premières secondes, en brouillon. Pas une version.
+    Essai { secondes: u32 },
+    /// Le film entier : une nouvelle version.
+    Complet { qualite: QualiteDemandee },
+}
+
+/// Ce que l'agent demande au rendu (`rendre`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeRendre {
+    pub genre: GenreDemande,
+    /// Formats demandés, sans doublon ; `None` : ceux du projet (l'essai : le format principal seul).
+    pub formats: Option<Vec<Format>>,
+    /// Note gardée avec la version (rendu complet seulement).
+    pub note: Option<String>,
+}
+
 /// Un appel d'outil décodé et validé.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppelOutil {
     ProjetLire,
     ProposerPlan(PropositionPlan),
     DemanderChoix(DemandeChoix),
+    ApercuAfficher(DemandeApercu),
+    Rendre(DemandeRendre),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -154,11 +217,64 @@ pub fn definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": APERCU_AFFICHER,
+            "description": "À appeler après chaque changement de la composition : l'aperçu de la personne \
+                se recharge, la tête de lecture se place où tu veux et le cadre du format demandé s'affiche. \
+                Réponds-lui ensuite en lui disant ce qu'elle voit. Rend tout de suite. \
+                Erreur si le format demandé n'a pas de composition (scenes/<format>/index.html).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "recharger": {"type": "boolean", "default": true, "description": "Recharge la composition depuis le disque."},
+                    "temps_s": {"type": "number", "minimum": 0, "description": "Place la tête de lecture à cet instant, en secondes."},
+                    "format": {"type": "string", "enum": FORMATS, "description": "Montre le cadre de ce format."}
+                },
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": RENDRE,
+            "description": "Fait un rendu MP4 sur l'ordinateur de la personne, puis rend le résultat quand il est fini \
+                (ça peut durer plusieurs minutes : attends). `essai` : les premières secondes en brouillon, \
+                gratuit, lancé sans demander, à faire avant tout rendu complet ; ce n'est pas une version. \
+                `complet` : le film entier, une nouvelle version dans rendus/ ; selon son niveau d'autonomie, \
+                la personne peut être consultée d'abord, et si elle préfère attendre, ne relance pas. \
+                Règle du produit : tu proposes, tu n'imposes jamais.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "genre": {"type": "string", "enum": ["essai", "complet"]},
+                    "formats": {
+                        "type": "array", "minItems": 1, "maxItems": FORMATS_MAX, "uniqueItems": true,
+                        "items": {"type": "string", "enum": FORMATS},
+                        "description": "Formats à rendre. Par défaut : ceux de projet.json (essai : le format principal seul)."
+                    },
+                    "secondes": {
+                        "type": "integer", "minimum": 1, "maximum": ESSAI_MAX_S, "default": ESSAI_DEFAUT_S,
+                        "description": "Durée de l'essai. Essai seulement."
+                    },
+                    "qualite": {"type": "string", "enum": ["1080p", "4k"], "default": "1080p", "description": "Rendu complet seulement."},
+                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Gardée avec la version. Rendu complet seulement."}
+                },
+                "required": ["genre"],
+                "additionalProperties": false
+            }
+        }),
     ]
 }
 
+const FORMATS: [&str; 4] = ["16:9", "9:16", "1:1", "4:5"];
+
 fn noms() -> String {
-    [PROJET_LIRE, PROPOSER_PLAN, DEMANDER_CHOIX].join(", ")
+    [
+        PROJET_LIRE,
+        PROPOSER_PLAN,
+        DEMANDER_CHOIX,
+        APERCU_AFFICHER,
+        RENDRE,
+    ]
+    .join(", ")
 }
 
 impl AppelOutil {
@@ -168,6 +284,8 @@ impl AppelOutil {
             Self::ProjetLire => PROJET_LIRE,
             Self::ProposerPlan(_) => PROPOSER_PLAN,
             Self::DemanderChoix(_) => DEMANDER_CHOIX,
+            Self::ApercuAfficher(_) => APERCU_AFFICHER,
+            Self::Rendre(_) => RENDRE,
         }
     }
 
@@ -182,6 +300,8 @@ impl AppelOutil {
             }
             PROPOSER_PLAN => decoder_plan(arguments).map(Self::ProposerPlan),
             DEMANDER_CHOIX => decoder_choix(arguments).map(Self::DemanderChoix),
+            APERCU_AFFICHER => decoder_apercu(arguments).map(Self::ApercuAfficher),
+            RENDRE => decoder_rendre(arguments).map(Self::Rendre),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -195,6 +315,8 @@ impl AppelOutil {
             Self::ProjetLire => json!({}),
             Self::ProposerPlan(p) => serde_json::to_value(p).unwrap_or(Value::Null),
             Self::DemanderChoix(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::ApercuAfficher(a) => serde_json::to_value(a).unwrap_or(Value::Null),
+            Self::Rendre(r) => r.arguments(),
         }
     }
 }
@@ -376,6 +498,158 @@ fn decoder_choix(arguments: &Value) -> Result<DemandeChoix, String> {
     })
 }
 
+/// Un format écrit comme la personne le lit : `16:9`, `9:16`, `1:1` ou `4:5`.
+fn format_de(v: &Value, champ: &str, contexte: &str) -> Result<Format, String> {
+    v.as_str()
+        .filter(|t| FORMATS.contains(t))
+        .and_then(|t| serde_json::from_value(Value::String(t.to_string())).ok())
+        .ok_or_else(|| {
+            format!(
+                "{contexte} : « {champ} » doit être l'un de {}.",
+                FORMATS.join(", ")
+            )
+        })
+}
+
+fn decoder_apercu(arguments: &Value) -> Result<DemandeApercu, String> {
+    const C: &str = "apercu_afficher";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["recharger", "temps_s", "format"], C)?;
+    let temps_s = match obj.get("temps_s") {
+        None | Some(Value::Null) => None,
+        Some(v) => match v.as_f64() {
+            Some(t) if t.is_finite() && t >= 0.0 => Some(t),
+            Some(_) => {
+                return Err(format!(
+                    "{C} : « temps_s » doit être un nombre de secondes, 0 ou plus."
+                ))
+            }
+            None => {
+                return Err(format!(
+                    "{C} : « temps_s » doit être un nombre de secondes."
+                ))
+            }
+        },
+    };
+    let format = match obj.get("format") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(format_de(v, "format", C)?),
+    };
+    Ok(DemandeApercu {
+        recharger: booleen(obj, "recharger", C)?,
+        temps_s,
+        format,
+    })
+}
+
+fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
+    const C: &str = "rendre";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["genre", "formats", "secondes", "qualite", "note"], C)?;
+    let present = |champ: &str| !matches!(obj.get(champ), None | Some(Value::Null));
+    let genre = match obj.get("genre") {
+        None | Some(Value::Null) => {
+            return Err(format!(
+                "{C} : le champ « genre » est obligatoire (« essai » ou « complet »)."
+            ))
+        }
+        Some(Value::String(g)) if g == "essai" || g == "complet" => g.as_str(),
+        Some(_) => {
+            return Err(format!(
+                "{C} : « genre » doit être « essai » ou « complet »."
+            ))
+        }
+    };
+    let formats = match obj.get("formats") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(liste)) => {
+            if liste.is_empty() {
+                return Err(format!(
+                    "{C} : « formats » ne doit pas être vide. Retire-le pour prendre ceux du projet."
+                ));
+            }
+            let mut formats: Vec<Format> = Vec::new();
+            for v in liste {
+                let f = format_de(v, "formats", C)?;
+                if !formats.contains(&f) {
+                    formats.push(f);
+                }
+            }
+            Some(formats)
+        }
+        Some(_) => return Err(format!("{C} : « formats » doit être une liste de formats.")),
+    };
+    let note = texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?;
+    let genre = if genre == "essai" {
+        for champ in ["qualite", "note"] {
+            if present(champ) {
+                return Err(format!(
+                    "{C} : « {champ} » ne s'applique qu'au rendu complet. Retire-le de l'essai."
+                ));
+            }
+        }
+        let secondes = match obj.get("secondes") {
+            None | Some(Value::Null) => ESSAI_DEFAUT_S,
+            Some(v) => v
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| (1..=ESSAI_MAX_S).contains(n))
+                .ok_or_else(|| {
+                    format!("{C} : « secondes » doit être un entier entre 1 et {ESSAI_MAX_S}.")
+                })?,
+        };
+        GenreDemande::Essai { secondes }
+    } else {
+        if present("secondes") {
+            return Err(format!(
+                "{C} : « secondes » ne s'applique qu'à l'essai. Retire-le du rendu complet."
+            ));
+        }
+        let qualite = match obj.get("qualite") {
+            None | Some(Value::Null) => QualiteDemandee::Hd1080,
+            Some(Value::String(q)) if q == "1080p" => QualiteDemandee::Hd1080,
+            Some(Value::String(q)) if q == "4k" => QualiteDemandee::Uhd4k,
+            Some(_) => return Err(format!("{C} : « qualite » doit être « 1080p » ou « 4k ».")),
+        };
+        GenreDemande::Complet { qualite }
+    };
+    Ok(DemandeRendre {
+        genre,
+        formats,
+        note,
+    })
+}
+
+impl DemandeRendre {
+    /// Les arguments tels que l'agent les écrit (inverse de [`AppelOutil::decoder`]).
+    fn arguments(&self) -> Value {
+        let mut o = Map::new();
+        match self.genre {
+            GenreDemande::Essai { secondes } => {
+                o.insert("genre".into(), json!("essai"));
+                o.insert("secondes".into(), json!(secondes));
+            }
+            GenreDemande::Complet { qualite } => {
+                o.insert("genre".into(), json!("complet"));
+                o.insert(
+                    "qualite".into(),
+                    serde_json::to_value(qualite).unwrap_or(Value::Null),
+                );
+            }
+        }
+        if let Some(f) = &self.formats {
+            o.insert(
+                "formats".into(),
+                serde_json::to_value(f).unwrap_or(Value::Null),
+            );
+        }
+        if let Some(n) = &self.note {
+            o.insert("note".into(), json!(n));
+        }
+        Value::Object(o)
+    }
+}
+
 fn numeros(indices: &[usize]) -> String {
     indices
         .iter()
@@ -445,10 +719,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_trois_outils() {
+    fn definitions_contiennent_les_cinq_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
-        assert_eq!(noms, [PROJET_LIRE, PROPOSER_PLAN, DEMANDER_CHOIX]);
+        assert_eq!(
+            noms,
+            [
+                PROJET_LIRE,
+                PROPOSER_PLAN,
+                DEMANDER_CHOIX,
+                APERCU_AFFICHER,
+                RENDRE
+            ]
+        );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
     }
 
@@ -590,5 +873,113 @@ mod tests {
         }
         .texte()
         .contains("aucune option"));
+    }
+
+    #[test]
+    fn apercu_defauts_et_valeurs() {
+        let defaut = AppelOutil::decoder(APERCU_AFFICHER, &Value::Null).unwrap();
+        assert_eq!(
+            defaut,
+            AppelOutil::ApercuAfficher(DemandeApercu {
+                recharger: true,
+                temps_s: None,
+                format: None
+            })
+        );
+        let a = AppelOutil::decoder(
+            APERCU_AFFICHER,
+            &json!({"recharger": false, "temps_s": 12.5, "format": "9:16"}),
+        )
+        .unwrap();
+        assert_eq!(
+            a,
+            AppelOutil::ApercuAfficher(DemandeApercu {
+                recharger: false,
+                temps_s: Some(12.5),
+                format: Some(Format::Vertical)
+            })
+        );
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        // La limite basse est permise.
+        assert!(AppelOutil::decoder(APERCU_AFFICHER, &json!({"temps_s": 0})).is_ok());
+    }
+
+    #[test]
+    fn apercu_invalide() {
+        let essai = |v: Value| AppelOutil::decoder(APERCU_AFFICHER, &v).unwrap_err();
+        assert!(essai(json!({"temps_s": -0.1})).contains("0 ou plus"));
+        assert!(essai(json!({"temps_s": "12"})).contains("temps_s"));
+        assert!(essai(json!({"format": "2:1"})).contains("16:9, 9:16, 1:1, 4:5"));
+        assert!(essai(json!({"format": 169})).contains("format"));
+        assert!(essai(json!({"recharger": "oui"})).contains("true ou false"));
+        assert!(essai(json!({"zzz": 1})).contains("champ inconnu « zzz »"));
+    }
+
+    #[test]
+    fn rendre_essai_defauts() {
+        let a = AppelOutil::decoder(RENDRE, &json!({"genre": "essai"})).unwrap();
+        assert_eq!(
+            a,
+            AppelOutil::Rendre(DemandeRendre {
+                genre: GenreDemande::Essai { secondes: 10 },
+                formats: None,
+                note: None
+            })
+        );
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        for s in [1, 60] {
+            assert!(AppelOutil::decoder(RENDRE, &json!({"genre": "essai", "secondes": s})).is_ok());
+        }
+    }
+
+    #[test]
+    fn rendre_complet_et_formats() {
+        let a = AppelOutil::decoder(
+            RENDRE,
+            &json!({"genre": "complet", "formats": ["16:9", "9:16", "16:9"], "qualite": "4k", "note": " V3 "}),
+        )
+        .unwrap();
+        assert_eq!(
+            a,
+            AppelOutil::Rendre(DemandeRendre {
+                genre: GenreDemande::Complet {
+                    qualite: QualiteDemandee::Uhd4k
+                },
+                formats: Some(vec![Format::Paysage, Format::Vertical]),
+                note: Some("V3".into())
+            })
+        );
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let AppelOutil::Rendre(d) =
+            AppelOutil::decoder(RENDRE, &json!({"genre": "complet"})).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            d.genre,
+            GenreDemande::Complet {
+                qualite: QualiteDemandee::Hd1080
+            }
+        );
+    }
+
+    #[test]
+    fn rendre_invalide() {
+        let essai = |v: Value| AppelOutil::decoder(RENDRE, &v).unwrap_err();
+        assert!(essai(json!({})).contains("« genre » est obligatoire"));
+        assert!(essai(json!({"genre": "brouillon"})).contains("« essai » ou « complet »"));
+        assert!(essai(json!({"genre": "essai", "secondes": 0})).contains("entre 1 et 60"));
+        assert!(essai(json!({"genre": "essai", "secondes": 61})).contains("entre 1 et 60"));
+        assert!(essai(json!({"genre": "essai", "secondes": 2.5})).contains("entier"));
+        // Un champ du mauvais genre est refusé, pas ignoré : l'agent se corrige.
+        assert!(essai(json!({"genre": "essai", "qualite": "4k"})).contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "essai", "note": "x"})).contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "complet", "secondes": 10})).contains("qu'à l'essai"));
+        assert!(essai(json!({"genre": "complet", "qualite": "8k"})).contains("1080p"));
+        assert!(essai(json!({"genre": "complet", "formats": []})).contains("pas être vide"));
+        assert!(essai(json!({"genre": "complet", "formats": ["3:2"]})).contains("formats"));
+        assert!(essai(json!({"genre": "complet", "formats": "16:9"})).contains("liste"));
+        assert!(essai(json!({"genre": "complet", "note": "x".repeat(1001)})).contains("note"));
+        assert!(essai(json!({"genre": "complet", "zzz": 1})).contains("champ inconnu « zzz »"));
     }
 }

@@ -9,6 +9,11 @@
 //! Une simple modification du contenu d'un fichier ordinaire n'émet rien :
 //! l'arbre ne montre que des dossiers et des projets. Seule celle d'un
 //! `projet.json` donne [`Evenement::ProjetModifie`].
+//!
+//! Tout changement (création, suppression, renommage, contenu) d'un fichier sous `<projet>/scenes/`
+//! donne en plus [`Evenement::CompositionModifiee`] : l'aperçu se recharge. Un projet est un dossier
+//! qui contient `projet.json`. Une rafale d'écritures de l'agent tient dans un lot du debouncer :
+//! un seul événement par projet et par lot.
 
 use std::path::Path;
 use std::time::Duration;
@@ -51,6 +56,11 @@ pub enum Evenement {
     ProjetModifie {
         /// Le dossier du projet (`""` pour la racine).
         chemin_projet: String,
+    },
+    /// Un fichier de la composition (`<projet>/scenes/…`) a été créé, modifié, renommé ou supprimé.
+    CompositionModifiee {
+        /// Le dossier du projet, relatif à la racine (`""` pour la racine).
+        projet: String,
     },
     /// Trop de changements, erreur du système ou événement incompréhensible :
     /// l'app doit tout relire.
@@ -198,8 +208,16 @@ fn convertir_un(racine: &Racine, brut: &Event) -> Vec<Evenement> {
             None => return vec![Evenement::Rescanner],
         }
     }
+    let compositions = match brut.kind {
+        EventKind::Create(_)
+        | EventKind::Remove(_)
+        | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Data(_) | ModifyKind::Any) => {
+            compositions_touchees(racine, &relatifs)
+        }
+        _ => Vec::new(),
+    };
     let mut it = relatifs.into_iter();
-    match brut.kind {
+    let mut sortie = match brut.kind {
         EventKind::Create(_) => it
             .filter_map(|r| apparition(r, true))
             .flat_map(|e| avec_projet_deja_la(racine, e))
@@ -224,7 +242,47 @@ fn convertir_un(racine: &Racine, brut: &Event) -> Vec<Evenement> {
             .collect(),
         // Accès, métadonnées, autres : rien à montrer.
         _ => Vec::new(),
+    };
+    for e in compositions {
+        if !sortie.contains(&e) {
+            sortie.push(e);
+        }
     }
+    sortie
+}
+
+/// Les projets dont `scenes/` est touché par ces chemins relatifs (sans doublon).
+fn compositions_touchees(racine: &Racine, relatifs: &[String]) -> Vec<Evenement> {
+    let mut sortie: Vec<Evenement> = Vec::new();
+    for r in relatifs {
+        if est_ignore(r) {
+            continue;
+        }
+        let Some(projet) = projet_de_composition(racine, r) else {
+            continue;
+        };
+        let e = Evenement::CompositionModifiee { projet };
+        if !sortie.contains(&e) {
+            sortie.push(e);
+        }
+    }
+    sortie
+}
+
+/// Le projet dont `relatif` est `scenes` ou un élément de `scenes/…` : le dossier parent de `scenes`
+/// doit contenir `projet.json` (lu sur le disque).
+fn projet_de_composition(racine: &Racine, relatif: &str) -> Option<String> {
+    let segments: Vec<&str> = relatif.split('/').filter(|s| !s.is_empty()).collect();
+    (0..segments.len())
+        .filter(|&i| segments[i] == "scenes")
+        .find_map(|i| {
+            let mut absolu = racine.chemin().to_path_buf();
+            absolu.extend(&segments[..i]);
+            absolu
+                .join(FICHIER_PROJET)
+                .is_file()
+                .then(|| segments[..i].join("/"))
+        })
 }
 
 /// Un dossier créé peut déjà contenir son `projet.json` : le système n'observe un
@@ -529,6 +587,117 @@ mod tests {
         assert_eq!(convertir(&r, &[e]), vec![supprime("")]);
     }
 
+    fn compo(p: &str) -> Evenement {
+        Evenement::CompositionModifiee { projet: p.into() }
+    }
+
+    fn projet_avec_scenes(r: &Racine, p: &str) {
+        fs::create_dir_all(r.chemin().join(p).join("scenes/16x9")).unwrap();
+        fs::write(r.chemin().join(p).join(FICHIER_PROJET), "{}").unwrap();
+    }
+
+    #[test]
+    fn conversion_scenes_donne_composition_modifiee_sans_doublon() {
+        let (_t, r) = racine();
+        projet_avec_scenes(&r, "c/p");
+        let lot = [
+            brut(
+                &r,
+                EventKind::Create(CreateKind::File),
+                &["c/p/scenes/16x9/index.html"],
+            ),
+            brut(
+                &r,
+                EventKind::Modify(ModifyKind::Data(DataChange::Content)),
+                &["c/p/scenes/16x9/index.html"],
+            ),
+            brut(
+                &r,
+                EventKind::Remove(RemoveKind::File),
+                &["c/p/scenes/9x16/index.html"],
+            ),
+        ];
+        assert_eq!(
+            convertir(&r, &lot),
+            vec![
+                cree("c/p/scenes/16x9/index.html"),
+                compo("c/p"),
+                supprime("c/p/scenes/9x16/index.html")
+            ]
+        );
+    }
+
+    #[test]
+    fn conversion_scenes_renommage_et_dossier_scenes() {
+        let (_t, r) = racine();
+        projet_avec_scenes(&r, "p");
+        let rn = brut(
+            &r,
+            EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+            &["p/scenes/a.html", "p/scenes/b.html"],
+        );
+        let dossier = brut(&r, EventKind::Remove(RemoveKind::Folder), &["p/scenes"]);
+        let evts = convertir(&r, &[rn, dossier]);
+        assert!(evts.contains(&compo("p")));
+        assert_eq!(evts.iter().filter(|e| **e == compo("p")).count(), 1);
+    }
+
+    #[test]
+    fn conversion_scenes_ignore_caches_temporaires_et_non_projets() {
+        let (_t, r) = racine();
+        projet_avec_scenes(&r, "p");
+        fs::create_dir_all(r.chemin().join("simple/scenes")).unwrap();
+        let lot = [
+            brut(
+                &r,
+                EventKind::Create(CreateKind::File),
+                &["p/scenes/.cache"],
+            ),
+            brut(
+                &r,
+                EventKind::Create(CreateKind::File),
+                &["p/scenes/x.html.tmp"],
+            ),
+            brut(
+                &r,
+                EventKind::Create(CreateKind::File),
+                &["p/sources/scenes.txt"],
+            ),
+            // Dossier sans projet.json : pas un projet.
+            brut(
+                &r,
+                EventKind::Create(CreateKind::File),
+                &["simple/scenes/a.html"],
+            ),
+            // Simple lecture ou métadonnées : rien.
+            brut(
+                &r,
+                EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+                &["p/scenes/a.html"],
+            ),
+        ];
+        let evts = convertir(&r, &lot);
+        assert!(
+            !evts
+                .iter()
+                .any(|e| matches!(e, Evenement::CompositionModifiee { .. })),
+            "{evts:?}"
+        );
+    }
+
+    #[test]
+    fn conversion_scenes_du_projet_a_la_racine() {
+        let (_t, r) = racine();
+        fs::create_dir_all(r.chemin().join("scenes")).unwrap();
+        fs::write(r.chemin().join(FICHIER_PROJET), "{}").unwrap();
+        let e = brut(
+            &r,
+            EventKind::Create(CreateKind::File),
+            &["scenes/index.html"],
+        );
+        assert!(convertir(&r, &[e]).contains(&compo("")));
+    }
+
     #[test]
     fn serialisation_pour_l_interface() {
         let j = serde_json::to_string(&Evenement::Renomme {
@@ -539,6 +708,8 @@ mod tests {
         assert_eq!(j, r#"{"type":"renomme","de":"a","vers":"b"}"#);
         let j = serde_json::to_string(&Evenement::Rescanner).unwrap();
         assert_eq!(j, r#"{"type":"rescanner"}"#);
+        let j = serde_json::to_string(&compo("a/b")).unwrap();
+        assert_eq!(j, r#"{"type":"composition_modifiee","projet":"a/b"}"#);
     }
 
     // ---------- Intégration sur le vrai disque ----------
@@ -693,6 +864,36 @@ mod tests {
             *e == Evenement::Rescanner || (cfg!(target_os = "macos") && *e == cree("ordinaire.txt"))
         };
         assert!(recus.iter().all(tolere), "reçus : {recus:?}");
+    }
+
+    #[test]
+    fn integration_rafale_dans_scenes_un_seul_evenement() {
+        let b = banc();
+        fs::create_dir_all(b.chemin("p/scenes/16x9")).unwrap();
+        fs::write(b.chemin("p/projet.json"), "{}").unwrap();
+        b.vider();
+
+        // L'agent écrit plusieurs fois de suite, vite.
+        for i in 0..5 {
+            fs::write(b.chemin("p/scenes/16x9/index.html"), format!("<p>{i}</p>")).unwrap();
+        }
+        fs::write(b.chemin("p/scenes/16x9/style.css"), "a{}").unwrap();
+        let recus = b.attendre(|r| r.contains(&compo("p")) || r.contains(&Evenement::Rescanner));
+        let reste: Vec<_> = std::iter::from_fn(|| b.rx.recv_timeout(SILENCE).ok()).collect();
+        let nb = recus
+            .iter()
+            .chain(&reste)
+            .filter(|e| **e == compo("p"))
+            .count();
+        if !recus.contains(&Evenement::Rescanner) && !reste.contains(&Evenement::Rescanner) {
+            // Un seul lot du debouncer ; un deuxième lot reste toléré si le système a étalé la rafale.
+            assert!((1..=2).contains(&nb), "reçus : {recus:?} puis {reste:?}");
+        }
+
+        // Une suppression compte aussi.
+        b.vider();
+        fs::remove_file(b.chemin("p/scenes/16x9/style.css")).unwrap();
+        b.attendre(|r| r.contains(&compo("p")) || r.contains(&Evenement::Rescanner));
     }
 
     #[test]
