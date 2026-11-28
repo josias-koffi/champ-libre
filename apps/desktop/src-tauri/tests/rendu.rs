@@ -40,6 +40,8 @@ fn faux_hyperframes(env: &[(&str, &str)]) -> CommandeHyperframes {
 
 /// Un projet (`client/film`) avec une composition 16:9, une source et un « lecteur » et un « GSAP » factices.
 struct Cadre {
+    // Lu seulement par les tests réservés à Unix ; ailleurs, il garde le dossier temporaire en vie.
+    #[cfg_attr(not(unix), allow(dead_code))]
     tmp: TempDir,
     projet: PathBuf,
     lecteur: PathBuf,

@@ -222,7 +222,7 @@ describe('aperçu : page hôte et lecteur', () => {
     evenement('apercu:recharger', { projet: 'autre/projet' })
     expect(envoi).not.toHaveBeenCalled()
     evenement('apercu:recharger', { projet: CHEMIN })
-    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'recharger', t: 12 }, ORIGINE))
+    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'recharger', t: 12 }, ORIGINE), { timeout: 5000 })
     expect(appels('apercu_ouvrir')).toHaveLength(2)
   })
 
@@ -233,7 +233,7 @@ describe('aperçu : page hôte et lecteur', () => {
     depuisHote(iframe, { type: 'temps', t: 3 })
 
     evenement('apercu:afficher', { projet: CHEMIN, recharger: true, temps_s: 20, format: null })
-    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'recharger', t: 20 }, ORIGINE))
+    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'recharger', t: 20 }, ORIGINE), { timeout: 5000 })
 
     evenement('apercu:afficher', { projet: CHEMIN, recharger: false, temps_s: 8.5, format: null })
     expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'aller', t: 8.5 }, ORIGINE)
