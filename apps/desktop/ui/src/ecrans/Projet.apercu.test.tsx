@@ -148,14 +148,16 @@ describe('aperçu : page hôte et lecteur', () => {
     expect(screen.getByText('00:00:00:00')).toBeInTheDocument()
 
     depuisHote(iframe, { type: 'pret', duree: 42 })
-    await u.click(screen.getByRole('button', { name: 'Lire' }))
-    expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'lire' }, ORIGINE)
+    const lire = await screen.findByRole('button', { name: 'Lire' })
+    await waitFor(() => expect(lire).toBeEnabled())
+    await u.click(lire)
+    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'lire' }, ORIGINE))
 
     depuisHote(iframe, { type: 'lecture', enCours: true })
     depuisHote(iframe, { type: 'temps', t: 12.27 })
-    expect(screen.getByText('00:00:12:08')).toBeInTheDocument()
-    await u.click(screen.getByRole('button', { name: 'Pause' }))
-    expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'pause' }, ORIGINE)
+    expect(await screen.findByText('00:00:12:08')).toBeInTheDocument()
+    await u.click(await screen.findByRole('button', { name: 'Pause' }))
+    await waitFor(() => expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'pause' }, ORIGINE))
 
     depuisHote(iframe, { type: 'fin' })
     expect(screen.getByRole('button', { name: 'Lire' })).toBeInTheDocument()
