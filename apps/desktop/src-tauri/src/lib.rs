@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 
 use champ_core::agents::{GenreAgent, Recherche};
 use champ_core::consignes;
-use champ_core::projet::{Autonomie, Projet};
+use champ_core::projet::{Autonomie, Format, Projet};
 use champ_core::reglages::{self, AffichageProjet, ErreurReglages, Reglages};
 use champ_fs::{Arbre, Entree};
 use champ_index::Resultat;
@@ -626,6 +626,16 @@ async fn projet_autonomie_ecrire(
     espace.projet_autonomie_ecrire(&chemin, autonomie)
 }
 
+/// Change les formats du projet dans `projet.json` ; renvoie le projet réécrit.
+#[tauri::command]
+async fn projet_formats_ecrire(
+    chemin: String,
+    formats: Vec<Format>,
+    espace: State<'_, EtatEspace>,
+) -> Result<Projet, String> {
+    espace.projet_formats_ecrire(&chemin, formats)
+}
+
 /// Cherche des projets par nom, marque ou dossier.
 #[tauri::command]
 async fn chercher(
@@ -747,6 +757,7 @@ pub fn run() {
             projet_creer,
             projet_lire,
             projet_autonomie_ecrire,
+            projet_formats_ecrire,
             chercher,
             ouvrir_dans_gestionnaire,
             agent_etat,

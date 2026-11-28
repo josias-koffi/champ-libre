@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 
-use champ_core::projet::{self, Autonomie, ErreurProjet, Projet, FICHIER_PROJET};
+use champ_core::projet::{self, Autonomie, ErreurProjet, Format, Projet, FICHIER_PROJET};
 use champ_fs::nom::valider_nom;
 use champ_fs::{Arbre, Entree, Evenement, Racine, Surveillance};
 use champ_index::{ErreurIndex, Index, Resultat};
@@ -339,6 +339,30 @@ impl EtatEspace {
         Ok(projet)
     }
 
+    /// Change les formats d'un projet : relit `projet.json`, modifie ce seul champ (les autres, y compris
+    /// inconnus, sont conservés) et réécrit de façon atomique. Refuse une liste vide ou avec doublons.
+    pub fn projet_formats_ecrire(
+        &self,
+        chemin: &str,
+        formats: Vec<Format>,
+    ) -> Result<Projet, String> {
+        if formats.is_empty() {
+            return Err("Un projet garde au moins un format.".into());
+        }
+        let mut vus = std::collections::HashSet::new();
+        if !formats.iter().all(|f| vus.insert(*f)) {
+            return Err("Un format ne peut figurer qu'une fois.".into());
+        }
+        let dossier = self.racine()?.resoudre(chemin).map_err(|e| e.to_string())?;
+        let mut projet = projet::lire(&dossier).map_err(|e| match e {
+            ErreurProjet::FichierAbsent(_) => format!("« {chemin} » n'est pas un projet."),
+            autre => autre.to_string(),
+        })?;
+        projet.formats = formats;
+        projet::ecrire(&dossier, &projet).map_err(|e| e.to_string())?;
+        Ok(projet)
+    }
+
     /// Cherche des projets dans l'index (attend la fin d'une reconstruction en cours).
     pub fn chercher(&self, texte: &str, limite: usize) -> Result<Vec<Resultat>, String> {
         let racine = self.racine()?;
@@ -578,6 +602,45 @@ mod tests {
         etat.dossier_creer("", "Vide").unwrap();
         assert!(etat
             .projet_autonomie_ecrire("Vide", Autonomie::DemandeTout)
+            .unwrap_err()
+            .contains("n'est pas un projet"));
+    }
+
+    #[test]
+    fn projet_formats_ecrire_change_seulement_les_formats() {
+        let (t, _c, etat, _rx) = cadre();
+        let chemin = etat.projet_creer("", "P").unwrap();
+        let fichier = t.path().join("P/projet.json");
+        let texte = fs::read_to_string(&fichier).unwrap();
+        let texte = texte.replacen('{', "{\"inconnu\":{\"a\":[1,2]},", 1);
+        fs::write(&fichier, texte).unwrap();
+        etat.projet_autonomie_ecrire(&chemin, Autonomie::FaisEtMontre)
+            .unwrap();
+
+        let ecrit = etat
+            .projet_formats_ecrire(&chemin, vec![Format::Paysage, Format::Vertical])
+            .unwrap();
+        assert_eq!(ecrit.formats, vec![Format::Paysage, Format::Vertical]);
+        let relu = fs::read_to_string(&fichier).unwrap();
+        assert!(relu.contains("\"9:16\""), "{relu}");
+        assert!(relu.contains("\"inconnu\""), "{relu}");
+        assert!(relu.contains("\"nom\": \"P\""), "{relu}");
+        let lu = etat.projet_lire(&chemin).unwrap();
+        assert_eq!(lu.formats, vec![Format::Paysage, Format::Vertical]);
+        assert_eq!(lu.autonomie, Autonomie::FaisEtMontre);
+
+        // Refus : liste vide, doublons, chemin hors du dossier, dossier qui n'est pas un projet.
+        assert!(etat.projet_formats_ecrire(&chemin, vec![]).is_err());
+        assert!(etat
+            .projet_formats_ecrire(&chemin, vec![Format::Carre, Format::Carre])
+            .is_err());
+        assert_eq!(etat.projet_lire(&chemin).unwrap().formats, lu.formats);
+        assert!(etat
+            .projet_formats_ecrire("../dehors", vec![Format::Paysage])
+            .is_err());
+        etat.dossier_creer("", "Vide").unwrap();
+        assert!(etat
+            .projet_formats_ecrire("Vide", vec![Format::Paysage])
             .unwrap_err()
             .contains("n'est pas un projet"));
     }

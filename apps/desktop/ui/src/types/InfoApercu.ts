@@ -20,6 +20,7 @@ lecteur_js: string | null,
  */
 hote: string | null, 
 /**
- * Une entrée par format de `projet.json`, dans l'ordre ; vide si pas `pret`.
+ * Une entrée par format de `projet.json` (dans l'ordre), puis par composition trouvée dans `scenes/`
+ * (16:9, 9:16, 1:1, 4:5) ; vide si pas `pret`.
  */
 compositions: Array<CompositionApercu>, };

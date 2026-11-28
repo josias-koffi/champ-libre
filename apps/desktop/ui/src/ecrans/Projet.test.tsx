@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -66,9 +66,9 @@ beforeEach(() => {
     lecteur_js: 'http://127.0.0.1:4000/jeton/lecteur/hyperframes-player.global.js',
     hote: HOTE,
     compositions: [
-      { format: '16:9', url: COMPOSITION_169 },
-      { format: '9:16', url: null },
-      { format: '4:5', url: null },
+      { format: '16:9', url: COMPOSITION_169, declare: true },
+      { format: '9:16', url: null, declare: true },
+      { format: '4:5', url: null, declare: true },
     ],
   }
   vi.mocked(invoke).mockReset()
@@ -84,7 +84,7 @@ beforeEach(() => {
     if (commande === 'discussion_lire') return []
     if (commande === 'agent_statut') return { tour_en_cours: false, session_ouverte: false, cartes: [] }
     if (commande === 'agent_etat') return { trouves: [{ genre: 'claude_code', executable: '/usr/bin/claude', version: null }], choisi: 'claude_code', node: true, probleme: null }
-    if (commande === 'projet_autonomie_ecrire') return null
+    if (commande === 'projet_autonomie_ecrire' || commande === 'projet_formats_ecrire') return null
     if (commande === 'reglages_affichage_lire') return affichageEnregistre
     if (commande === 'apercu_ouvrir') return infoApercu
     if (commande === 'apercu_fermer') return null
@@ -119,7 +119,7 @@ describe('écran Projet', () => {
     expect(p.onRetour).toHaveBeenCalled()
 
     const formats = screen.getByRole('group', { name: "Format de l'image" })
-    expect(within(formats).getAllByRole('button').map((b) => b.textContent)).toEqual(['16:9', '9:16', '4:5'])
+    expect(within(formats).getAllByRole('button').map((b) => b.textContent)).toEqual(['16:9', '9:16', '4:5', '+'])
     expect(screen.getByText('00:00:00:00')).toBeInTheDocument()
   })
 
@@ -444,6 +444,117 @@ describe('écran Projet', () => {
       const user = await ouvrir()
       await user.click(bouton())
       expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
+    })
+  })
+
+  describe('formats', () => {
+    const COMPOSITION_916 = 'http://127.0.0.1:4000/jeton/p-0123456789/scenes/9x16/index.html'
+    const groupe = () => screen.getByRole('group', { name: "Format de l'image" })
+    const plus = () => screen.getByRole('button', { name: 'Ajouter un format' })
+    const appelsFormats = () => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'projet_formats_ecrire')
+
+    beforeEach(() => {
+      projetLu = async () => ({ ...PROJET, formats: ['16:9'] })
+      infoApercu = {
+        ...infoApercu,
+        compositions: [
+          { format: '16:9', url: COMPOSITION_169, declare: true },
+          { format: '9:16', url: COMPOSITION_916, declare: false },
+        ],
+      }
+    })
+
+    async function ouvrir() {
+      const user = userEvent.setup()
+      render(<Projet {...props()} />)
+      await screen.findByTitle(/Aperçu de la composition en 16:9/)
+      return user
+    }
+
+    it('montre une composition trouvée comme puce discrète, sélectionnable', async () => {
+      const user = await ouvrir()
+      const puce = await within(groupe()).findByRole('button', { name: '9:16' })
+      expect(puce).toHaveAttribute('title', 'Composition trouvée dans scenes/, pas encore dans le projet')
+      expect(within(groupe()).getByRole('button', { name: '16:9' })).not.toHaveAttribute('title')
+      await user.click(puce)
+      expect(puce).toHaveAttribute('aria-pressed', 'true')
+      expect(await screen.findByTitle(/Aperçu de la composition en 9:16/)).toBeInTheDocument()
+    })
+
+    it('fait apparaître la puce quand l’agent crée une composition (apercu:recharger)', async () => {
+      infoApercu = { ...infoApercu, compositions: [{ format: '16:9', url: COMPOSITION_169, declare: true }] }
+      await ouvrir()
+      expect(within(groupe()).queryByRole('button', { name: '9:16' })).not.toBeInTheDocument()
+      infoApercu = {
+        ...infoApercu,
+        compositions: [
+          { format: '16:9', url: COMPOSITION_169, declare: true },
+          { format: '9:16', url: COMPOSITION_916, declare: false },
+        ],
+      }
+      act(() => ecouteurs['apercu:recharger']?.forEach((cb) => cb({ projet: CHEMIN } as never)))
+      expect(await within(groupe()).findByRole('button', { name: '9:16' })).toBeInTheDocument()
+    })
+
+    it('ajoute un format au projet par le menu « + »', async () => {
+      const user = await ouvrir()
+      await user.click(plus())
+      const items = within(screen.getByRole('menu')).getAllByRole('menuitemcheckbox')
+      expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual(['true', 'false', 'false', 'false'])
+      expect(items[0]).toHaveAccessibleDescription('Format principal')
+      expect(items[1]).toHaveAccessibleDescription('Reels, TikTok, Stories')
+      await user.click(screen.getByRole('menuitemcheckbox', { name: '1:1' }))
+      expect(appelsFormats()).toEqual([['projet_formats_ecrire', { chemin: CHEMIN, formats: ['16:9', '1:1'] }]])
+      // Déclaré : la puce n'est plus pointillée et le menu le coche.
+      expect(within(groupe()).getByRole('button', { name: '1:1' })).not.toHaveAttribute('title')
+      expect(screen.getByRole('menuitemcheckbox', { name: '1:1' })).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('ajouter un format sans composition affiche l’état vide', async () => {
+      const user = await ouvrir()
+      await user.click(plus())
+      await user.click(screen.getByRole('menuitemcheckbox', { name: '4:5' }))
+      await user.click(within(groupe()).getByRole('button', { name: '4:5' }))
+      expect(await screen.findByText('Pas encore de composition en 4:5. Demande-la à l’agent.')).toBeInTheDocument()
+    })
+
+    it('retire un format, mais pas le format principal', async () => {
+      projetLu = async () => ({ ...PROJET, formats: ['16:9', '9:16'] })
+      const user = await ouvrir()
+      await user.click(plus())
+      const principal = screen.getByRole('menuitemcheckbox', { name: '16:9' })
+      expect(principal).toHaveAttribute('aria-disabled', 'true')
+      await user.click(principal)
+      expect(appelsFormats()).toHaveLength(0)
+      await user.click(screen.getByRole('menuitemcheckbox', { name: '9:16' }))
+      expect(appelsFormats()).toEqual([['projet_formats_ecrire', { chemin: CHEMIN, formats: ['16:9'] }]])
+    })
+
+    it('revient en arrière et le dit si l’écriture échoue', async () => {
+      const user = await ouvrir()
+      const base = vi.mocked(invoke).getMockImplementation() as (c: string, a?: unknown) => Promise<unknown>
+      vi.mocked(invoke).mockImplementation(async (commande: string, args?: unknown) => {
+        if (commande === 'projet_formats_ecrire') throw new Error('disque plein')
+        return base(commande, args as never)
+      })
+      await user.click(plus())
+      await user.click(screen.getByRole('menuitemcheckbox', { name: '1:1' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent('disque plein')
+      expect(screen.getByRole('menuitemcheckbox', { name: '1:1' })).toHaveAttribute('aria-checked', 'false')
+      expect(within(groupe()).queryByRole('button', { name: '1:1' })).not.toBeInTheDocument()
+    })
+
+    it('se manœuvre au clavier et se ferme avec Échap', async () => {
+      const user = await ouvrir()
+      plus().focus()
+      await user.keyboard('{ArrowDown}')
+      const items = screen.getAllByRole('menuitemcheckbox')
+      expect(items[0]).toHaveFocus()
+      await user.keyboard('{ArrowDown}')
+      expect(items[1]).toHaveFocus()
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+      expect(plus()).toHaveFocus()
     })
   })
 })

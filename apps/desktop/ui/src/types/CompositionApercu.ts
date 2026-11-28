@@ -9,4 +9,9 @@ export type CompositionApercu = { format: Format,
  * URL de `scenes/<format>/index.html` (ou `scenes/index.html` pour le format principal) ; absente si
  * la composition n'existe pas encore.
  */
-url: string | null, };
+url: string | null, 
+/**
+ * Le format est dans `projet.json` (`formats`). Faux : composition trouvée dans `scenes/`, pas
+ * encore déclarée dans le projet.
+ */
+declare: boolean, };

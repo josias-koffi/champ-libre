@@ -53,9 +53,9 @@ beforeEach(() => {
     lecteur_js: `${ORIGINE}/jeton/lecteur/hyperframes-player.global.js`,
     hote: HOTE,
     compositions: [
-      { format: '16:9', url: COMPOSITION },
-      { format: '9:16', url: null },
-      { format: '4:5', url: null },
+      { format: '16:9', url: COMPOSITION, declare: true },
+      { format: '9:16', url: null, declare: true },
+      { format: '4:5', url: null, declare: true },
     ],
   }
   vi.mocked(invoke).mockReset()
@@ -294,7 +294,7 @@ describe('aperçu : préparation', () => {
     expect(await screen.findByText(/Chrome · 50 Mo reçus sur 100 Mo/)).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Préparation du rendu' })).toHaveAttribute('aria-valuenow', '50')
 
-    info = { ...info, pret: true, hote: HOTE, compositions: [{ format: '16:9', url: COMPOSITION }] }
+    info = { ...info, pret: true, hote: HOTE, compositions: [{ format: '16:9', url: COMPOSITION, declare: true }] }
     evenement('rendu:preparation', { composant: null, etape: 'pret', recus: 0, total: 0, message: 'Prêt' })
     expect(await screen.findByTitle(/Aperçu de la composition/)).toBeInTheDocument()
     expect(screen.queryByText(/Je prépare le rendu/)).not.toBeInTheDocument()

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Bouton } from '../composants/Bouton'
@@ -10,6 +10,7 @@ import { Discussion } from './projet/discussion/Discussion'
 import { deuxDerniers } from './projet/format'
 import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
 import { MenuAutonomie } from './projet/MenuAutonomie'
+import { MenuFormats } from './projet/MenuFormats'
 import { TiroirFichiers } from './projet/TiroirFichiers'
 import { BarreLecture, CadreApercu, EtatVideApercu } from './projet/apercu/Apercu'
 import { EssaiCourt } from './projet/apercu/EssaiCourt'
@@ -97,12 +98,6 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     }
   }, [chemin, lireProjet])
 
-  // Format de l'image : le premier du projet, tant que le choix reste valide.
-  useEffect(() => {
-    if (!projet) return
-    setFormat((actuel) => (actuel && projet.formats.includes(actuel) ? actuel : (projet.formats[0] ?? '16:9')))
-  }, [projet])
-
   const formatActif: Format = format ?? '16:9'
   const apercu = useApercu({ projet: chemin, format: formatActif, onFormat: setFormat })
   const rendu = useRendu({
@@ -115,6 +110,23 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     annoncerPreparation: apercu.annoncerPreparation,
   })
   const exportOuvert = rendu.exportEtat !== null
+
+  // Formats à montrer : ceux du projet, puis les compositions trouvées dans scenes/ qu'il ne déclare pas.
+  const formatsProjet = projet?.formats
+  const formatsDetectes = useMemo<Format[]>(() => {
+    if (!formatsProjet || !apercu.info?.pret) return []
+    return apercu.info.compositions
+      .filter((c) => c.url !== null && !formatsProjet.includes(c.format))
+      .map((c) => c.format)
+  }, [apercu.info, formatsProjet])
+
+  // Format de l'image : le premier du projet, tant que le choix reste valide.
+  useEffect(() => {
+    if (!formatsProjet) return
+    setFormat((actuel) =>
+      actuel && (formatsProjet.includes(actuel) || formatsDetectes.includes(actuel)) ? actuel : (formatsProjet[0] ?? '16:9'),
+    )
+  }, [formatsProjet, formatsDetectes])
   const basculerLecture = apercu.basculer
 
   // Raccourcis : F pour le plein champ, Espace pour lire ou mettre en pause (hors champs de saisie et boutons,
@@ -245,6 +257,18 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     })
   }
 
+  // Mise à jour optimiste ; si l'écriture échoue, on revient à la liste d'avant et on le dit.
+  function changerFormats(formats: Format[]) {
+    const avant = projet?.formats
+    if (!projet || !avant) return
+    setErreurOuvrir(null)
+    setProjet((p) => (p ? { ...p, formats } : p))
+    invoke('projet_formats_ecrire', { chemin, formats }).catch((e: unknown) => {
+      setProjet((p) => (p && p.formats === formats ? { ...p, formats: avant } : p))
+      setErreurOuvrir(`Les formats n'ont pas pu être enregistrés : ${String(e)}`)
+    })
+  }
+
   function ouvrirDossier() {
     setErreurOuvrir(null)
     invoke('ouvrir_dans_gestionnaire', { chemin }).catch((e: unknown) => setErreurOuvrir(String(e)))
@@ -297,6 +321,18 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             {f}
           </Puce>
         ))}
+        {formatsDetectes.map((f) => (
+          <Puce
+            key={f}
+            detectee
+            active={f === formatActif}
+            title="Composition trouvée dans scenes/, pas encore dans le projet"
+            onClick={() => setFormat(f)}
+          >
+            {f}
+          </Puce>
+        ))}
+        {projet && <MenuFormats declares={projet.formats} onChanger={changerFormats} />}
       </div>
       <EssaiCourt
         format={formatActif}

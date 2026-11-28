@@ -53,6 +53,9 @@ pub struct CompositionApercu {
     /// URL de `scenes/<format>/index.html` (ou `scenes/index.html` pour le format principal) ; absente si
     /// la composition n'existe pas encore.
     pub url: Option<String>,
+    /// Le format est dans `projet.json` (`formats`). Faux : composition trouvée dans `scenes/`, pas
+    /// encore déclarée dans le projet.
+    pub declare: bool,
 }
 
 /// Ce qu'il faut à l'interface pour afficher l'aperçu d'un projet.
@@ -67,7 +70,8 @@ pub struct InfoApercu {
     /// URL de la page hôte (même origine que le lecteur et les compositions), si `pret`. L'interface
     /// l'affiche dans une `<iframe>` avec `?composition=<URL>&parent=<origine>`.
     pub hote: Option<String>,
-    /// Une entrée par format de `projet.json`, dans l'ordre ; vide si pas `pret`.
+    /// Une entrée par format de `projet.json` (dans l'ordre), puis par composition trouvée dans `scenes/`
+    /// (16:9, 9:16, 1:1, 4:5) ; vide si pas `pret`.
     pub compositions: Vec<CompositionApercu>,
 }
 
@@ -198,13 +202,12 @@ impl Apercu {
         };
         let base = self.monter_projet(&serveur, cle, dossier)?;
         let projet = projet::lire(dossier).map_err(|e| e.to_string())?;
-        let compositions = projet
-            .formats
-            .iter()
-            .enumerate()
-            .map(|(i, &format)| CompositionApercu {
+        let compositions = formats_a_montrer(dossier, &projet.formats)
+            .into_iter()
+            .map(|(format, declare, principal)| CompositionApercu {
                 format,
-                url: composition_de(dossier, format, i == 0).map(|rel| format!("{base}{rel}")),
+                declare,
+                url: composition_de(dossier, format, principal).map(|rel| format!("{base}{rel}")),
             })
             .collect();
         Ok(InfoApercu {
@@ -264,6 +267,34 @@ fn ecrire_page_hote(dossier_lecteur: &Path) -> Result<(), String> {
     }
     std::fs::write(&cible, PAGE_HOTE)
         .map_err(|e| format!("Impossible de préparer la page de l'aperçu : {e}"))
+}
+
+/// Les quatre formats, dans l'ordre de détection.
+const TOUS_LES_FORMATS: [Format; 4] = [
+    Format::Paysage,
+    Format::Vertical,
+    Format::Carre,
+    Format::Portrait,
+];
+
+/// Les formats à montrer : ceux de `projet.json` d'abord (le premier est le principal), puis ceux dont
+/// `scenes/<fmt>/index.html` existe. Chaque entrée : (format, déclaré, principal).
+fn formats_a_montrer(dossier: &Path, declares: &[Format]) -> Vec<(Format, bool, bool)> {
+    let mut res: Vec<(Format, bool, bool)> = Vec::new();
+    for (i, &f) in declares.iter().enumerate() {
+        if !res.iter().any(|(g, _, _)| *g == f) {
+            res.push((f, true, i == 0));
+        }
+    }
+    for f in TOUS_LES_FORMATS {
+        let present = dossier
+            .join(format!("scenes/{}/index.html", nom_de_format(f)))
+            .is_file();
+        if present && !res.iter().any(|(g, _, _)| *g == f) {
+            res.push((f, false, false));
+        }
+    }
+    res
 }
 
 /// Chemin relatif (au projet, encodé pour une URL) de la composition d'un format : `scenes/<fmt>/index.html`,
@@ -345,6 +376,38 @@ mod tests {
         let js = get(format!("{base}hyperframes-player.global.js")).await;
         assert!(js.starts_with("HTTP/1.1 200"), "{js}");
         serveur.arreter().await;
+    }
+
+    #[test]
+    fn les_formats_a_montrer_sont_declares_puis_detectes_dans_l_ordre() {
+        let t = tempfile::tempdir().unwrap();
+        for dossier in ["4x5", "9x16", "1x1"] {
+            let d = t.path().join("scenes").join(dossier);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("index.html"), "<html></html>").unwrap();
+        }
+        // 1:1 est déclaré en premier : principal, et il reste devant les détectés.
+        let res = formats_a_montrer(t.path(), &[Format::Carre, Format::Paysage]);
+        assert_eq!(
+            res,
+            vec![
+                (Format::Carre, true, true),
+                (Format::Paysage, true, false),
+                (Format::Vertical, false, false),
+                (Format::Portrait, false, false),
+            ]
+        );
+        // Rien de déclaré en double, et un dossier sans index.html n'est pas une composition.
+        std::fs::remove_file(t.path().join("scenes/9x16/index.html")).unwrap();
+        let res = formats_a_montrer(t.path(), &[Format::Paysage, Format::Paysage]);
+        assert_eq!(
+            res,
+            vec![
+                (Format::Paysage, true, true),
+                (Format::Carre, false, false),
+                (Format::Portrait, false, false),
+            ]
+        );
     }
 
     #[test]

@@ -62,10 +62,12 @@ et un choix, puis un second tour. L'agent apparaît comme « Faux agent » (affi
 `crates/champ-render/tests/exemple/` est un petit projet valide : deux formats (16:9 et 9:16), 2 secondes, un
 titre animé avec GSAP, recadré différemment dans chaque format. Il sert aussi au test de rendu réel.
 
-1. Lancer l'app (voir plus haut) et créer un projet dans le dossier de travail, avec les formats 16:9 et 9:16.
+1. Lancer l'app (voir plus haut) et créer un projet dans le dossier de travail (il démarre en 16:9).
 2. Copier l'exemple dans ce projet :
    `cp -r crates/champ-render/tests/exemple/scenes/. <projet>/scenes/` (les deux dossiers `16x9/` et `9x16/`).
-3. Ouvrir le projet. L'aperçu affiche la composition ; les boutons 16:9 et 9:16 changent de format.
+3. Ouvrir le projet. L'aperçu affiche le 16:9. Le 9:16 apparaît à côté comme une puce en pointillés
+   (« Composition trouvée dans scenes/, pas encore dans le projet ») : tu peux déjà la sélectionner pour la voir.
+   Pour l'ajouter au projet (et donc à l'export), clique sur « + » à droite des puces et coche 9:16.
 4. **Première fois seulement** : l'app dit « Je prépare le rendu sur ton ordinateur (une seule fois) » et télécharge
    le pack d'exécution (Node, FFmpeg, Chrome sans interface), puis installe HyperFrames 0.9.104. Tailles à
    télécharger, d'après `crates/champ-render/src/pack/manifeste.toml` :
