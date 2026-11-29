@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 
-use champ_core::projet::{self, Autonomie, ErreurProjet, Projet, FICHIER_PROJET};
+use champ_core::projet::{self, Autonomie, ErreurProjet, Format, Projet, FICHIER_PROJET};
 use champ_fs::nom::valider_nom;
 use champ_fs::{Arbre, Entree, Evenement, Racine, Surveillance};
 use champ_index::{ErreurIndex, Index, Resultat};
@@ -29,6 +29,12 @@ pub enum Notification {
     IndexErreur(String),
     /// Le disque a changé et l'index est à jour : `arbre:change`, avec l'événement.
     ArbreChange(Evenement),
+    /// Un fichier de `scenes/` d'un projet a changé : `apercu:recharger`. Ce n'est pas un changement
+    /// d'arbre, il n'est pas envoyé en `arbre:change`.
+    CompositionModifiee {
+        /// Chemin relatif du projet.
+        projet: String,
+    },
 }
 
 /// Fonction qui transmet une [`Notification`] (appelée depuis des fils de travail).
@@ -137,6 +143,8 @@ fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
                 .try_for_each(|p| index.indexer_projet(racine, p))
         }),
         Evenement::Rescanner => index.reconstruire(racine),
+        // La composition n'est pas dans l'index.
+        Evenement::CompositionModifiee { .. } => Ok(()),
     };
     if let Err(e) = resultat {
         eprintln!("Index : mise à jour impossible ({e}), reconstruction complète.");
@@ -193,6 +201,10 @@ impl EtatEspace {
                 for evenement in reception {
                     if courante.load(Ordering::SeqCst) != generation {
                         break;
+                    }
+                    if let Evenement::CompositionModifiee { projet } = evenement {
+                        emettre(Notification::CompositionModifiee { projet });
+                        continue;
                     }
                     appliquer(&index, &chemin, &evenement);
                     emettre(Notification::ArbreChange(evenement));
@@ -323,6 +335,30 @@ impl EtatEspace {
             autre => autre.to_string(),
         })?;
         projet.autonomie = autonomie;
+        projet::ecrire(&dossier, &projet).map_err(|e| e.to_string())?;
+        Ok(projet)
+    }
+
+    /// Change les formats d'un projet : relit `projet.json`, modifie ce seul champ (les autres, y compris
+    /// inconnus, sont conservés) et réécrit de façon atomique. Refuse une liste vide ou avec doublons.
+    pub fn projet_formats_ecrire(
+        &self,
+        chemin: &str,
+        formats: Vec<Format>,
+    ) -> Result<Projet, String> {
+        if formats.is_empty() {
+            return Err("Un projet garde au moins un format.".into());
+        }
+        let mut vus = std::collections::HashSet::new();
+        if !formats.iter().all(|f| vus.insert(*f)) {
+            return Err("Un format ne peut figurer qu'une fois.".into());
+        }
+        let dossier = self.racine()?.resoudre(chemin).map_err(|e| e.to_string())?;
+        let mut projet = projet::lire(&dossier).map_err(|e| match e {
+            ErreurProjet::FichierAbsent(_) => format!("« {chemin} » n'est pas un projet."),
+            autre => autre.to_string(),
+        })?;
+        projet.formats = formats;
         projet::ecrire(&dossier, &projet).map_err(|e| e.to_string())?;
         Ok(projet)
     }
@@ -571,6 +607,45 @@ mod tests {
     }
 
     #[test]
+    fn projet_formats_ecrire_change_seulement_les_formats() {
+        let (t, _c, etat, _rx) = cadre();
+        let chemin = etat.projet_creer("", "P").unwrap();
+        let fichier = t.path().join("P/projet.json");
+        let texte = fs::read_to_string(&fichier).unwrap();
+        let texte = texte.replacen('{', "{\"inconnu\":{\"a\":[1,2]},", 1);
+        fs::write(&fichier, texte).unwrap();
+        etat.projet_autonomie_ecrire(&chemin, Autonomie::FaisEtMontre)
+            .unwrap();
+
+        let ecrit = etat
+            .projet_formats_ecrire(&chemin, vec![Format::Paysage, Format::Vertical])
+            .unwrap();
+        assert_eq!(ecrit.formats, vec![Format::Paysage, Format::Vertical]);
+        let relu = fs::read_to_string(&fichier).unwrap();
+        assert!(relu.contains("\"9:16\""), "{relu}");
+        assert!(relu.contains("\"inconnu\""), "{relu}");
+        assert!(relu.contains("\"nom\": \"P\""), "{relu}");
+        let lu = etat.projet_lire(&chemin).unwrap();
+        assert_eq!(lu.formats, vec![Format::Paysage, Format::Vertical]);
+        assert_eq!(lu.autonomie, Autonomie::FaisEtMontre);
+
+        // Refus : liste vide, doublons, chemin hors du dossier, dossier qui n'est pas un projet.
+        assert!(etat.projet_formats_ecrire(&chemin, vec![]).is_err());
+        assert!(etat
+            .projet_formats_ecrire(&chemin, vec![Format::Carre, Format::Carre])
+            .is_err());
+        assert_eq!(etat.projet_lire(&chemin).unwrap().formats, lu.formats);
+        assert!(etat
+            .projet_formats_ecrire("../dehors", vec![Format::Paysage])
+            .is_err());
+        etat.dossier_creer("", "Vide").unwrap();
+        assert!(etat
+            .projet_formats_ecrire("Vide", vec![Format::Paysage])
+            .unwrap_err()
+            .contains("n'est pas un projet"));
+    }
+
+    #[test]
     fn projet_creer_puis_lire_puis_chercher_le_trouve() {
         let (t, _c, etat, rx) = cadre();
         etat.dossier_creer("", "Clients").unwrap();
@@ -632,6 +707,34 @@ mod tests {
             assert!(Instant::now() < fin, "projet jamais retiré de l'index");
             let _ = rx.recv_timeout(Duration::from_millis(200));
         }
+    }
+
+    #[test]
+    fn l_agent_qui_ecrit_dans_scenes_ne_recharge_pas_a_chaque_ecriture() {
+        let (t, _c, _etat, rx) = cadre();
+        let (projet, _) = projet::creer_projet(t.path(), "Film").unwrap();
+        let scene = projet.join("scenes").join("16x9");
+        fs::create_dir_all(&scene).unwrap();
+        // Laisse retomber la création du projet.
+        while rx.recv_timeout(Duration::from_millis(1200)).is_ok() {}
+
+        // Une rafale d'écritures, comme l'agent.
+        for i in 0..6 {
+            fs::write(scene.join("index.html"), format!("<p>{i}</p>")).unwrap();
+        }
+        fs::write(scene.join("style.css"), "p{}").unwrap();
+        let attendu = Notification::CompositionModifiee {
+            projet: "Film".into(),
+        };
+        attendre(&rx, |n| *n == attendu);
+        // Pas un rechargement par écriture : le système peut étaler la rafale sur quelques lots
+        // (trois vus sur un runner Linux chargé), jamais sur les sept écritures. Le dédoublonnage
+        // dans un lot est testé dans `champ-fs`.
+        let suite: Vec<_> =
+            std::iter::from_fn(|| rx.recv_timeout(Duration::from_millis(1200)).ok())
+                .filter(|n| *n == attendu)
+                .collect();
+        assert!(suite.len() <= 2, "rechargements en trop : {suite:?}");
     }
 
     #[test]

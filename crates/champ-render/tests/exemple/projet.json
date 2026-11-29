@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "nom": "Exemple",
+  "formats": ["16:9", "9:16"],
+  "autonomie": "propose_et_attends"
+}

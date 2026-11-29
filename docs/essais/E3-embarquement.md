@@ -1,5 +1,19 @@
 # Essai E3 : embarquer ou télécharger Node, Chrome, FFmpeg
 
+> **Versions figées au lot L3 (28/11/2026)**, dans `crates/champ-render/src/pack/manifeste.toml`, avec SHA-256
+> vérifiés au téléchargement. Elles remplacent celles mesurées ci-dessous :
+>
+> - **Node 24.22.3** (LTS « Krypton », et non 26.13.1) ;
+> - **FFmpeg et ffprobe 9.0.2**, builds GPL v3 : BtbN pour Linux et Windows (tag figé `autobuild-2026-10-31-12-59`),
+>   martin-riedl.de pour macOS. La même version partout règle le point « FFmpeg Linux en retard » ;
+> - **Chrome headless shell 158.0.8127.88**, la version que `hyperframes` 0.9.104 fige, téléchargé chez Google.
+>
+> Le pack et HyperFrames 0.9.104 (installé avec le npm du pack) sont téléchargés **dès L3**, au premier usage ; le
+> Node du pack sert aussi à l'agent (plus besoin d'installer Node). Le **miroir FFmpeg à nous est reporté au
+> lot L8** : tant que les builds viennent des hébergeurs tiers, c'est à eux de fournir licence et source ; si on
+> redistribue, on devra le faire. Un rendu réel Linux (essai 1 s, puis deux formats en brouillon) est testé par
+> `crates/champ-render/tests/rendu_reel.rs`. Windows et macOS restent à valider.
+
 *27/11/2026 · issue #3 · aucun code : mesures sur les archives officielles et sur les paquets npm*
 
 ## Verdict

@@ -37,6 +37,9 @@ export function reagirAEvenement(evt: Evenement, projet: string, dossier: string
   switch (evt.type) {
     case 'rescanner':
       return { action: 'rescanner' }
+    case 'composition_modifiee':
+      // Arrive par `apercu:recharger`, jamais par `arbre:change`.
+      return AUCUNE
     case 'projet_modifie':
       return evt.chemin_projet === projet ? { action: 'relire_projet' } : AUCUNE
     case 'supprime':

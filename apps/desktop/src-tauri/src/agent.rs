@@ -13,8 +13,10 @@ use serde::Serialize;
 pub struct Detection {
     /// Les agents trouvés, dans l'ordre de préférence par défaut.
     pub agents: Vec<AgentTrouve>,
-    /// Node et npm.
+    /// Node et npm : ceux de l'ordinateur, complétés par ceux du pack d'exécution s'il est installé.
     pub outils: Outils,
+    /// Node manque, mais le pack d'exécution peut l'installer à la demande (premier tour avec l'agent).
+    pub node_installable: bool,
 }
 
 /// Ce que l'interface sait de l'agent.
@@ -25,7 +27,7 @@ pub struct EtatAgent {
     pub trouves: Vec<AgentTrouve>,
     /// Celui qui sera lancé : le choix de la personne s'il est trouvé, sinon Claude Code, Codex, Gemini.
     pub choisi: Option<GenreAgent>,
-    /// Node.js est-il installé ?
+    /// Node.js est-il utilisable (installé, ou installable par Champ Libre à la demande) ?
     pub node: bool,
     /// Ce qui empêche de travailler, en une phrase simple (absent si tout va bien).
     pub probleme: Option<String>,
@@ -41,7 +43,7 @@ pub fn etat_agent(
     EtatAgent {
         trouves: detection.agents.clone(),
         choisi: choisi.map(|a| a.genre),
-        node: detection.outils.node.is_some(),
+        node: detection.outils.node.is_some() || detection.node_installable,
         probleme: probleme(detection, choisi, dossier_adaptateurs),
     }
 }
@@ -63,14 +65,19 @@ fn probleme(
     if genre == GenreAgent::Gemini {
         return None;
     }
-    if detection.outils.node.is_none() {
+    // Node absent mais installable : Champ Libre le télécharge au premier tour (pack d'exécution).
+    let node_a_venir = detection.node_installable;
+    if detection.outils.node.is_none() && !node_a_venir {
         return Some(format!(
             "Node.js est introuvable : il est nécessaire pour utiliser {}. Installe Node.js, puis \
              relance la recherche.",
             genre.nom()
         ));
     }
-    if !adaptateur_present(genre, dossier_adaptateurs) && detection.outils.npm.is_none() {
+    if !adaptateur_present(genre, dossier_adaptateurs)
+        && detection.outils.npm.is_none()
+        && !node_a_venir
+    {
         return Some(format!(
             "npm est introuvable : il est nécessaire pour préparer {}. Installe Node.js avec npm, \
              puis relance la recherche.",
@@ -130,6 +137,7 @@ pub fn faux_agent_de_dev(valeur: &str) -> Result<(CommandeAgent, Detection), Str
             version: Some(format!("Faux agent ({nom})")),
         }],
         outils: Outils::default(),
+        node_installable: false,
     };
     Ok((commande, detection))
 }
@@ -167,6 +175,7 @@ mod tests {
         let d = Detection {
             agents: vec![trouve(GenreAgent::ClaudeCode), trouve(GenreAgent::Gemini)],
             outils: outils(false, false),
+            ..Detection::default()
         };
         let e = etat_agent(&d, None, Path::new("/a"));
         assert_eq!(e.choisi, Some(GenreAgent::ClaudeCode));
@@ -177,10 +186,32 @@ mod tests {
     }
 
     #[test]
+    fn node_installable_par_le_pack_n_est_pas_un_probleme() {
+        let d = Detection {
+            agents: vec![trouve(GenreAgent::ClaudeCode)],
+            outils: outils(false, false),
+            node_installable: true,
+        };
+        let e = etat_agent(&d, None, Path::new("/introuvable"));
+        assert!(e.node);
+        assert_eq!(e.probleme, None);
+        // Pack indisponible pour cet ordinateur : le problème revient.
+        let d = Detection {
+            node_installable: false,
+            ..d
+        };
+        assert!(etat_agent(&d, None, Path::new("/a"))
+            .probleme
+            .unwrap()
+            .contains("Node.js"));
+    }
+
+    #[test]
     fn adaptateur_absent_sans_npm_est_un_probleme() {
         let d = Detection {
             agents: vec![trouve(GenreAgent::Codex)],
             outils: outils(true, false),
+            ..Detection::default()
         };
         let e = etat_agent(&d, None, Path::new("/introuvable"));
         assert!(e.probleme.unwrap().contains("npm"));
@@ -199,6 +230,7 @@ mod tests {
         let d = Detection {
             agents: vec![trouve(GenreAgent::ClaudeCode), trouve(GenreAgent::Codex)],
             outils: outils(true, true),
+            ..Detection::default()
         };
         let e = etat_agent(&d, Some(GenreAgent::Codex), Path::new("/a"));
         assert_eq!(e.choisi, Some(GenreAgent::Codex));

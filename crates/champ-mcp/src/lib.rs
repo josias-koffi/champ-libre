@@ -9,7 +9,8 @@ pub mod relais;
 pub mod serveur;
 
 pub use outils::{
-    AppelOutil, DemandeChoix, EtapePlan, OptionChoix, PropositionPlan, ReponseChoix, ReponsePlan,
+    AppelOutil, DemandeApercu, DemandeChoix, DemandeRendre, EtapePlan, GenreDemande, OptionChoix,
+    PropositionPlan, QualiteDemandee, ReponseChoix, ReponsePlan,
 };
 pub use relais::{Gestionnaire, Relais, Reponse};
 pub use serveur::{servir, servir_stdio_depuis_env};

@@ -21,6 +21,9 @@ champ-fs = { path = "../../../crates/champ-fs", features = ["ts"] }
 champ-index = { path = "../../../crates/champ-index", features = ["ts"] }
 champ-agent = { path = "../../../crates/champ-agent", features = ["ts"] }
 champ-mcp = { path = "../../../crates/champ-mcp", features = ["ts"] }
+champ-apercu = { path = "../../../crates/champ-apercu" }
+champ-render = { path = "../../../crates/champ-render", features = ["ts"] }
+percent-encoding = "2"
 # Types TypeScript de l'interface (générés par `cargo test`).
 ts-rs = "12"
 tauri-plugin-dialog = "2"

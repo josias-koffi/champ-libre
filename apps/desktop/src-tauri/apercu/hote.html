@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aperçu Champ Libre</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #100c0a; }
+  hyperframes-player { display: block; width: 100%; height: 100%; }
+</style>
+<!-- Le lecteur est servi par le même serveur que cette page : même origine, donc le lecteur peut lire
+     l'iframe de la composition. La fenêtre de l'app, elle, parle à cette page par postMessage. -->
+<script src="hyperframes-player.global.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  'use strict';
+  // Paramètres : composition = URL de la composition (même origine que cette page),
+  //              parent = origine de la fenêtre de l'app, seule autorisée à nous commander.
+  var params = new URLSearchParams(location.search);
+  var parentOrigine = params.get('parent') || '';
+  var composition = params.get('composition') || '';
+  var depart = Number(params.get('t'));
+  var lecteur = null;
+  var aReprendre = isFinite(depart) && depart > 0 ? depart : null;
+  var enAttente = null; // commande « lire » reçue avant que le lecteur soit prêt
+
+  function envoyer(message) {
+    if (!parentOrigine || parentOrigine === 'null' || window.parent === window) return;
+    message.champ = 'hote';
+    try { window.parent.postMessage(message, parentOrigine); } catch (e) { /* fenêtre fermée */ }
+  }
+
+  function memeOrigine(url) {
+    try { return new URL(url, location.href).origin === location.origin; } catch (e) { return false; }
+  }
+
+  function duree() {
+    var d = lecteur && Number(lecteur.duration);
+    return d && isFinite(d) ? d : 0;
+  }
+
+  function temps() {
+    var t = lecteur && Number(lecteur.currentTime);
+    return t && isFinite(t) ? t : 0;
+  }
+
+  function monter(source, reprise) {
+    if (lecteur) { lecteur.remove(); lecteur = null; }
+    aReprendre = reprise;
+    if (!source || !memeOrigine(source)) {
+      envoyer({ type: 'erreur', message: 'La composition n’est pas servie par l’aperçu.' });
+      return;
+    }
+    var el = document.createElement('hyperframes-player');
+    el.addEventListener('ready', function () {
+      if (lecteur !== el) return;
+      envoyer({ type: 'pret', duree: duree() });
+      if (aReprendre !== null) {
+        try { el.seek(aReprendre, { keepPlaying: false }); } catch (e) { /* pas de reprise */ }
+        envoyer({ type: 'temps', t: aReprendre });
+        aReprendre = null;
+      }
+      if (enAttente === 'lire') { enAttente = null; el.play(); }
+    });
+    el.addEventListener('timeupdate', function () { if (lecteur === el) envoyer({ type: 'temps', t: temps() }); });
+    el.addEventListener('durationchange', function () { if (lecteur === el) envoyer({ type: 'duree', duree: duree() }); });
+    el.addEventListener('play', function () { if (lecteur === el) envoyer({ type: 'lecture', enCours: true }); });
+    el.addEventListener('pause', function () { if (lecteur === el) envoyer({ type: 'lecture', enCours: false }); });
+    el.addEventListener('ended', function () { if (lecteur === el) envoyer({ type: 'fin' }); });
+    el.addEventListener('error', function (e) {
+      if (lecteur !== el) return;
+      var d = e && e.detail;
+      envoyer({ type: 'erreur', message: (d && (d.message || String(d))) || 'La composition n’a pas pu être lue.' });
+    });
+    lecteur = el;
+    el.setAttribute('src', source);
+    document.body.appendChild(el);
+  }
+
+  function avecAntiCache(url) {
+    return url + (url.indexOf('?') < 0 ? '?' : '&') + 'r=' + Date.now();
+  }
+
+  window.addEventListener('message', function (e) {
+    // Seule la fenêtre de l'app, depuis son origine, peut nous commander.
+    if (e.source !== window.parent || e.origin !== parentOrigine) return;
+    var m = e.data;
+    if (!m || m.champ !== 'hote' || typeof m.type !== 'string') return;
+    switch (m.type) {
+      case 'lire':
+        if (lecteur && lecteur.ready) lecteur.play(); else enAttente = 'lire';
+        break;
+      case 'pause':
+        enAttente = null;
+        if (lecteur) lecteur.pause();
+        break;
+      case 'aller':
+        if (lecteur && lecteur.ready && isFinite(m.t)) {
+          lecteur.seek(Math.max(0, Number(m.t)), { keepPlaying: !lecteur.paused });
+          envoyer({ type: 'temps', t: temps() });
+        } else if (isFinite(m.t)) {
+          aReprendre = Math.max(0, Number(m.t));
+        }
+        break;
+      case 'recharger':
+        monter(avecAntiCache(composition), isFinite(m.t) ? Math.max(0, Number(m.t)) : temps());
+        break;
+    }
+  });
+
+  monter(composition, aReprendre);
+  envoyer({ type: 'hote' });
+})();
+</script>
+</body>
+</html>

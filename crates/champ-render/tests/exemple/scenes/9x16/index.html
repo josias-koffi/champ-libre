@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Exemple 9x16</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      body { margin: 0; background: #141110; color: #efe7dd; font-family: sans-serif; }
+      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }
+      .cadre { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 32px; padding: 0 6%; box-sizing: border-box; }
+      .clip { position: relative; }
+      h1 { margin: 0; font-size: 110px; color: #e9a23b; text-align: center; max-width: 100%; }
+      p { margin: 0; font-size: 44px; color: #7fb6c9; text-align: center; max-width: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="exemple-9x16" data-start="0"
+         data-width="1080" data-height="1920" data-duration="2">
+      <div id="exemple-9x16-cadre" class="cadre">
+        <h1 id="exemple-9x16-titre" class="clip" data-start="0" data-duration="2" data-track-index="0" data-label="Titre">Champ Libre</h1>
+        <p id="exemple-9x16-sous" class="clip" data-start="0" data-duration="2" data-track-index="1" data-label="Sous-titre">Format vertical</p>
+      </div>
+    </div>
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      tl.from("#exemple-9x16-titre", { y: 80, opacity: 0, duration: 0.6, ease: "power3.out" }, 0.2);
+      tl.from("#exemple-9x16-sous", { opacity: 0, duration: 0.5 }, 0.8);
+      window.__timelines["exemple-9x16"] = tl;
+    </script>
+  </body>
+</html>

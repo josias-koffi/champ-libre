@@ -15,8 +15,12 @@ export type NomIcone =
   | 'campagne'
   | 'deposer'
   | 'fleche'
+  | 'lecture'
+  | 'pause'
 
 const trace: Record<NomIcone, ReactNode> = {
+  lecture: <path d="M8 5v14l11-7z" fill="currentColor" />,
+  pause: <path d="M8 5v14M16 5v14" />,
   dossier: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
   projet: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,
   marques: (

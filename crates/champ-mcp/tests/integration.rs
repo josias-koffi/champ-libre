@@ -72,6 +72,8 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                     autre: None,
                 }
                 .texte_pour(&d)),
+                AppelOutil::ApercuAfficher(_) => Ok("Aperçu rechargé.".into()),
+                AppelOutil::Rendre(_) => Ok("Essai prêt.".into()),
             }
         })
     })
@@ -147,7 +149,16 @@ async fn initialize_ping_liste_et_notification() {
         .iter()
         .map(|o| o["name"].as_str().unwrap())
         .collect();
-    assert_eq!(noms, ["projet_lire", "proposer_plan", "demander_choix"]);
+    assert_eq!(
+        noms,
+        [
+            "projet_lire",
+            "proposer_plan",
+            "demander_choix",
+            "apercu_afficher",
+            "rendre"
+        ]
+    );
 
     c.envoyer(json!({"jsonrpc":"2.0","id":5,"method":"inconnue"}))
         .await;

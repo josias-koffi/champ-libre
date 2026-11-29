@@ -6,3 +6,4 @@ dist/
 .DS_Store
 # Tauri : gen/schemas reste suivi
 *.tsbuildinfo
+/.donnees-test/

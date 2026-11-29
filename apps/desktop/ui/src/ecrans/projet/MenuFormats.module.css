@@ -1,0 +1,14 @@
+.racine { position: relative; display: inline-flex; }
+.bouton { min-height: 34px; min-width: 34px; padding: 0 12px; border: 1px dashed var(--bordure-champ); border-radius: var(--rayon-pilule); background: transparent; color: var(--texte-doux); font: 500 14px/1 var(--police-mono); cursor: pointer; }
+.bouton:hover, .bouton[aria-expanded='true'] { border-color: var(--accent); color: var(--texte); }
+.bouton:focus-visible, .item:focus-visible { outline: var(--focus); outline-offset: var(--focus-decalage); }
+/* S'ouvre vers le haut : la barre de l'image est collée en bas de l'écran. */
+.panneau { position: absolute; bottom: calc(100% + 6px); right: 0; z-index: 50; display: flex; flex-direction: column; gap: 2px; width: 260px; max-width: calc(100vw - 32px); box-sizing: border-box; padding: 6px; border: 1px solid var(--bordure-champ); border-radius: var(--rayon-xl); background: var(--fond-carte); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.item { display: flex; align-items: flex-start; gap: var(--espace-2); width: 100%; padding: var(--espace-2) var(--espace-3) var(--espace-2) var(--espace-2); border: 0; border-radius: var(--rayon-m); background: transparent; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.item:hover, .item:focus-visible { background: var(--surface-survol); }
+.item[aria-disabled='true'] { cursor: default; opacity: 0.7; }
+.item[aria-disabled='true']:hover { background: transparent; }
+.coche { flex: none; width: 12px; padding-top: 2px; font-size: 12px; line-height: 1.4; color: var(--accent); }
+.texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.libelle { font: 500 13px/1.4 var(--police-mono); }
+.explication { font: 400 12px/1.4 var(--police-texte); color: var(--texte-doux); }

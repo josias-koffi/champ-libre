@@ -18,3 +18,15 @@
   background: var(--accent);
   color: var(--accent-texte);
 }
+
+/* Composition trouvée dans scenes/, pas encore dans le projet. */
+.detectee {
+  border-style: dashed;
+  background: transparent;
+  color: var(--texte-doux);
+}
+
+.detectee.active {
+  background: var(--accent);
+  color: var(--accent-texte);
+}

@@ -1,4 +1,5 @@
-//! Consignes de l'agent : `AGENTS.md` et `CLAUDE.md` à la racine du dossier de travail (L2.6).
+//! Consignes de l'agent (L2.6, L3.8) : `AGENTS.md` et `CLAUDE.md` à la racine du dossier de travail, le guide
+//! HyperFrames dans `.champ-libre/hyperframes.md` et la skill `.claude/skills/hyperframes/SKILL.md`.
 //!
 //! Chaque fichier écrit finit par un marqueur HTML qui porte l'empreinte du texte qui le précède.
 //! Si l'empreinte ne correspond plus, la personne a modifié le fichier : on n'y touche jamais.
@@ -12,11 +13,17 @@ const MODELE_AGENTS: &str = include_str!("consignes/agents.md");
 const MODELE_CLAUDE: &str =
     "Les consignes de l'agent sont dans `AGENTS.md`, lis-les d'abord.\n\n@AGENTS.md\n";
 
+const MODELE_GUIDE_HYPERFRAMES: &str = include_str!("consignes/hyperframes.md");
+const MODELE_SKILL_HYPERFRAMES: &str = include_str!("consignes/skill-hyperframes.md");
+
 const FICHIER_AGENTS: &str = "AGENTS.md";
 const FICHIER_CLAUDE: &str = "CLAUDE.md";
+/// Dossier caché : invisible dans l'arborescence de l'app, lisible par tous les agents.
+const FICHIER_GUIDE_HYPERFRAMES: &str = ".champ-libre/hyperframes.md";
+const FICHIER_SKILL_HYPERFRAMES: &str = ".claude/skills/hyperframes/SKILL.md";
 
 const DEBUT_MARQUEUR: &str = "<!-- champ-libre consignes v";
-const VERSION_MODELE: u32 = 1;
+const VERSION_MODELE: u32 = 2;
 const SEPARATEUR_EMPREINTE: &str = " · empreinte ";
 
 /// Ce qui s'est passé pour un fichier.
@@ -37,6 +44,10 @@ pub enum EtatConsignes {
 pub struct BilanConsignes {
     pub agents_md: EtatConsignes,
     pub claude_md: EtatConsignes,
+    /// `.champ-libre/hyperframes.md`.
+    pub guide_hyperframes: EtatConsignes,
+    /// `.claude/skills/hyperframes/SKILL.md`.
+    pub skill_hyperframes: EtatConsignes,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -105,12 +116,22 @@ fn ecrire_atomique(dossier: &Path, nom: &str, texte: &str) -> Result<(), ErreurC
     Ok(())
 }
 
-fn traiter(dossier: &Path, nom: &str, corps: &str) -> Result<EtatConsignes, ErreurConsignes> {
+/// `nom` est un chemin relatif au dossier de travail, avec des `/` ; les dossiers manquants sont créés.
+fn traiter(racine: &Path, nom: &str, corps: &str) -> Result<EtatConsignes, ErreurConsignes> {
     let voulu = avec_marqueur(corps);
-    let chemin = dossier.join(nom);
+    let chemin = nom.split('/').fold(racine.to_path_buf(), |c, p| c.join(p));
+    let dossier = chemin.parent().unwrap_or(racine);
+    let nom = chemin
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(nom)
+        .to_owned();
+    let nom = nom.as_str();
     let actuel = match std::fs::read(&chemin) {
         Ok(octets) => octets,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(dossier)
+                .map_err(io(format!("création de {}", dossier.display())))?;
             ecrire_atomique(dossier, nom, &voulu)?;
             return Ok(EtatConsignes::Ecrites);
         }
@@ -126,7 +147,7 @@ fn traiter(dossier: &Path, nom: &str, corps: &str) -> Result<EtatConsignes, Erre
     Ok(EtatConsignes::MisesAJour)
 }
 
-/// Écrit `AGENTS.md` et `CLAUDE.md` à la racine du dossier de travail, sans écraser ce que la personne a touché.
+/// Écrit les consignes dans le dossier de travail, sans écraser ce que la personne a touché.
 pub fn ecrire_consignes(dossier_travail: &Path) -> Result<BilanConsignes, ErreurConsignes> {
     if !dossier_travail.is_dir() {
         return Err(ErreurConsignes::DossierIntrouvable(
@@ -136,6 +157,16 @@ pub fn ecrire_consignes(dossier_travail: &Path) -> Result<BilanConsignes, Erreur
     Ok(BilanConsignes {
         agents_md: traiter(dossier_travail, FICHIER_AGENTS, MODELE_AGENTS)?,
         claude_md: traiter(dossier_travail, FICHIER_CLAUDE, MODELE_CLAUDE)?,
+        guide_hyperframes: traiter(
+            dossier_travail,
+            FICHIER_GUIDE_HYPERFRAMES,
+            MODELE_GUIDE_HYPERFRAMES,
+        )?,
+        skill_hyperframes: traiter(
+            dossier_travail,
+            FICHIER_SKILL_HYPERFRAMES,
+            MODELE_SKILL_HYPERFRAMES,
+        )?,
     })
 }
 
@@ -153,9 +184,13 @@ mod tests {
         let b = ecrire_consignes(d.path()).unwrap();
         assert_eq!(b.agents_md, EtatConsignes::Ecrites);
         assert_eq!(b.claude_md, EtatConsignes::Ecrites);
+        assert_eq!(b.guide_hyperframes, EtatConsignes::Ecrites);
+        assert_eq!(b.skill_hyperframes, EtatConsignes::Ecrites);
         let b = ecrire_consignes(d.path()).unwrap();
         assert_eq!(b.agents_md, EtatConsignes::AJour);
         assert_eq!(b.claude_md, EtatConsignes::AJour);
+        assert_eq!(b.guide_hyperframes, EtatConsignes::AJour);
+        assert_eq!(b.skill_hyperframes, EtatConsignes::AJour);
         let agents = lire(d.path(), FICHIER_AGENTS);
         assert!(agents.lines().last().unwrap().starts_with(DEBUT_MARQUEUR));
         assert!(!agents.contains('\r'));
@@ -252,7 +287,99 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
-        assert!(MODELE_AGENTS.lines().count() <= 60);
+        assert!(MODELE_AGENTS.lines().count() <= 80);
+    }
+
+    #[test]
+    fn agents_md_explique_la_composition() {
+        for mot in [
+            "scenes/16x9",
+            "scenes/9x16",
+            "scenes/1x1",
+            "scenes/4x5",
+            "sources/",
+            "rendre",
+            "apercu_afficher",
+            ".champ-libre/hyperframes.md",
+        ] {
+            assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
+        }
+    }
+
+    #[test]
+    fn les_quatre_fichiers_sont_crees_aux_bons_endroits() {
+        let d = tempfile::tempdir().unwrap();
+        ecrire_consignes(d.path()).unwrap();
+        for chemin in [
+            "AGENTS.md",
+            "CLAUDE.md",
+            ".champ-libre/hyperframes.md",
+            ".claude/skills/hyperframes/SKILL.md",
+        ] {
+            let texte = lire(d.path(), chemin);
+            assert!(
+                texte.lines().last().unwrap().starts_with(DEBUT_MARQUEUR),
+                "marqueur absent de {chemin}"
+            );
+            assert!(corps_si_intact(texte.as_bytes()).is_some(), "{chemin}");
+        }
+    }
+
+    #[test]
+    fn la_skill_a_un_frontmatter_valide_en_tete() {
+        let d = tempfile::tempdir().unwrap();
+        ecrire_consignes(d.path()).unwrap();
+        let skill = lire(d.path(), FICHIER_SKILL_HYPERFRAMES);
+        let mut lignes = skill.lines();
+        assert_eq!(lignes.next(), Some("---"));
+        let entete: Vec<&str> = lignes.by_ref().take_while(|l| *l != "---").collect();
+        assert!(entete.contains(&"name: hyperframes"));
+        let description = entete
+            .iter()
+            .find_map(|l| l.strip_prefix("description: "))
+            .expect("description manquante");
+        assert!(description.len() > 40 && description.contains("À utiliser"));
+        assert!(skill.contains(".champ-libre/hyperframes.md"));
+        assert!(skill.lines().last().unwrap().starts_with(DEBUT_MARQUEUR));
+    }
+
+    #[test]
+    fn longueurs_dans_les_limites() {
+        let guide = MODELE_GUIDE_HYPERFRAMES.lines().count();
+        assert!((150..=350).contains(&guide), "guide : {guide} lignes");
+        assert!(MODELE_SKILL_HYPERFRAMES.lines().count() <= 60);
+    }
+
+    #[test]
+    fn fichiers_modifies_gardes_pour_guide_et_skill() {
+        let d = tempfile::tempdir().unwrap();
+        ecrire_consignes(d.path()).unwrap();
+        for chemin in [FICHIER_GUIDE_HYPERFRAMES, FICHIER_SKILL_HYPERFRAMES] {
+            let modifie = format!("{}\nMa note.\n", lire(d.path(), chemin).trim_end());
+            std::fs::write(d.path().join(chemin), &modifie).unwrap();
+        }
+        let b = ecrire_consignes(d.path()).unwrap();
+        assert_eq!(b.guide_hyperframes, EtatConsignes::GardeesCarModifiees);
+        assert_eq!(b.skill_hyperframes, EtatConsignes::GardeesCarModifiees);
+        assert_eq!(b.agents_md, EtatConsignes::AJour);
+        assert!(lire(d.path(), FICHIER_GUIDE_HYPERFRAMES).ends_with("Ma note.\n"));
+    }
+
+    #[test]
+    fn guide_et_skill_anciens_et_intacts_sont_mis_a_jour() {
+        let d = tempfile::tempdir().unwrap();
+        for chemin in [FICHIER_GUIDE_HYPERFRAMES, FICHIER_SKILL_HYPERFRAMES] {
+            let p = d.path().join(chemin);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, avec_marqueur("ancien\n")).unwrap();
+        }
+        let b = ecrire_consignes(d.path()).unwrap();
+        assert_eq!(b.guide_hyperframes, EtatConsignes::MisesAJour);
+        assert_eq!(b.skill_hyperframes, EtatConsignes::MisesAJour);
+        assert_eq!(
+            lire(d.path(), FICHIER_GUIDE_HYPERFRAMES),
+            avec_marqueur(MODELE_GUIDE_HYPERFRAMES)
+        );
     }
 
     #[test]

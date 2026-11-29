@@ -8,6 +8,9 @@
 //! - Un seul tour à la fois par projet. Le tour tourne en tâche de fond.
 //! - Les demandes de permission passent par la politique d'autonomie, relue dans `projet.json` à chaque
 //!   demande. Ce qui n'est pas accepté seul devient une carte, comme `proposer_plan` et `demander_choix`.
+//! - Les outils `apercu_afficher` et `rendre` passent par ce module : le premier émet `apercu:afficher`, le
+//!   second lance le rendu du [`MoteurRendu`] (mêmes événements `rendu:*` que la commande `rendu_lancer`) et
+//!   attend sa fin, sans délai. Un rendu complet est d'abord proposé à la personne, sauf en `fais_et_montre`.
 //! - Tout est écrit au fil de l'eau dans `<projet>/.champ/discussion.jsonl` (voir `discussion`).
 
 use std::collections::HashMap;
@@ -24,9 +27,13 @@ use champ_agent::{
 };
 use champ_core::agents::{self, GenreAgent, Recherche};
 use champ_core::autonomie::{decider, Decision, GenreAction};
-use champ_core::projet::{self, Autonomie};
+use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
-use champ_mcp::{AppelOutil, Gestionnaire, Relais};
+use champ_mcp::{
+    AppelOutil, DemandeApercu, DemandeChoix, DemandeRendre, GenreDemande, Gestionnaire,
+    OptionChoix, QualiteDemandee, Relais,
+};
+use champ_render::rendu::{nom_de_format, DemandeRendu, GenreRendu, Qualite, ResultatRendu};
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::{oneshot, watch};
@@ -34,6 +41,8 @@ use tokio::sync::{oneshot, watch};
 use crate::agent::{etat_agent, Detection, EtatAgent};
 use crate::cartes::{Carte, ContenuCarte, ReponseCarte};
 use crate::discussion::{self, ContenuEntree, EntreeDiscussion};
+use crate::moteur::{completer_outils, Fournisseur};
+use crate::rendu::{IssueRendu, MoteurRendu};
 
 /// Nom sous lequel le serveur MCP de Champ est déclaré à l'agent.
 pub const NOM_SERVEUR_MCP: &str = "champ";
@@ -105,6 +114,20 @@ pub struct PayloadAccordeSeul {
     pub titre: String,
 }
 
+/// L'agent demande à l'aperçu de se montrer (`apercu:afficher`, outil `apercu_afficher`).
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct PayloadAfficher {
+    /// Chemin relatif du projet.
+    pub projet: String,
+    /// Recharger la composition depuis le disque.
+    pub recharger: bool,
+    /// Place la tête de lecture à cet instant (secondes), s'il est donné.
+    pub temps_s: Option<f64>,
+    /// Montre le cadre de ce format, s'il est donné.
+    pub format: Option<Format>,
+}
+
 /// Où en est l'installation de l'adaptateur de l'agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -145,6 +168,8 @@ pub enum Sortie {
     AccordeSeul(PayloadAccordeSeul),
     /// `agent:installation`.
     Installation(PayloadInstallation),
+    /// `apercu:afficher`.
+    Afficher(PayloadAfficher),
 }
 
 impl Sortie {
@@ -158,6 +183,7 @@ impl Sortie {
             Self::Erreur(_) => "agent:erreur",
             Self::AccordeSeul(_) => "agent:accorde_seul",
             Self::Installation(_) => "agent:installation",
+            Self::Afficher(_) => "apercu:afficher",
         }
     }
 }
@@ -344,6 +370,10 @@ struct Commun {
     prefere: Mutex<Option<GenreAgent>>,
     /// Commande d'agent imposée (tests : le faux agent). Sinon, celle de l'agent détecté.
     commande_fixee: Mutex<Option<CommandeAgent>>,
+    /// Le pack d'exécution : son Node sert à l'agent quand l'ordinateur n'en a pas.
+    fournisseur: Mutex<Option<Arc<dyn Fournisseur>>>,
+    /// Le moteur de rendu : l'outil `rendre` passe par lui, comme la commande `rendu_lancer`.
+    moteur: Mutex<Option<MoteurRendu>>,
     projets: Mutex<HashMap<String, Arc<ProjetEtat>>>,
     compteur: AtomicU64,
     /// Début de l'app en millisecondes : rend les identifiants de cartes uniques d'un lancement à l'autre.
@@ -511,7 +541,131 @@ impl ProjetEtat {
                     _ => Err(ANNULE.to_string()),
                 }
             }
+            AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
+            AppelOutil::Rendre(demande) => self.rendre(demande).await,
         }
+    }
+
+    /// `apercu_afficher` : vérifie le format demandé, annonce à l'interface et répond tout de suite.
+    fn apercu_afficher(&self, d: &DemandeApercu) -> Result<String, String> {
+        if let Some(format) = d.format {
+            let projet = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+            verifier_composition(
+                &self.dossier,
+                format,
+                projet.formats.first() == Some(&format),
+            )?;
+        }
+        self.emettre(Sortie::Afficher(PayloadAfficher {
+            projet: self.cle.clone(),
+            recharger: d.recharger,
+            temps_s: d.temps_s,
+            format: d.format,
+        }));
+        let mut parties = vec![if d.recharger {
+            "Aperçu rechargé".to_string()
+        } else {
+            "Aperçu affiché".to_string()
+        }];
+        if let Some(t) = d.temps_s {
+            parties.push(format!("tête de lecture à {}", horloge(t)));
+        }
+        if let Some(f) = d.format {
+            parties.push(format!("format {}", libelle_format(f)));
+        }
+        Ok(format!("{}.", parties.join(", ")))
+    }
+
+    /// `rendre` : essai lancé seul ; rendu complet proposé d'abord (sauf `fais_et_montre`). Attend la fin
+    /// du rendu, sans délai, et en rend le résultat.
+    async fn rendre(self: &Arc<Self>, d: DemandeRendre) -> Result<String, String> {
+        let moteur = verrou(&self.commun.moteur)
+            .clone()
+            .ok_or("Le rendu n'est pas disponible pour le moment.")?;
+        let projet = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+        let essai = matches!(d.genre, GenreDemande::Essai { .. });
+        let formats = match d.formats {
+            Some(f) => f,
+            None if essai => projet.formats.first().copied().into_iter().collect(),
+            None => projet.formats.clone(),
+        };
+        if formats.is_empty() {
+            return Err(
+                "Le projet n'a aucun format : ajoute-en un dans projet.json ou passe « formats »."
+                    .into(),
+            );
+        }
+        for &f in &formats {
+            verifier_composition(&self.dossier, f, projet.formats.first() == Some(&f))?;
+        }
+        let demande = match d.genre {
+            GenreDemande::Essai { secondes } => DemandeRendu {
+                genre: GenreRendu::Essai { secondes },
+                formats: formats.clone(),
+                qualite: Qualite::Brouillon,
+                note: None,
+            },
+            GenreDemande::Complet { qualite } => {
+                if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
+                    return Err(
+                        "Le format 4:5 n'existe pas en 4K. Choisis « 1080p », ou retire ce format."
+                            .into(),
+                    );
+                }
+                DemandeRendu {
+                    genre: GenreRendu::Complet,
+                    formats: formats.clone(),
+                    qualite: match qualite {
+                        QualiteDemandee::Hd1080 => Qualite::Hd1080,
+                        QualiteDemandee::Uhd4k => Qualite::Uhd4k,
+                    },
+                    note: d.note,
+                }
+            }
+        };
+        // L'autonomie est relue à chaque demande. Un essai est gratuit, local et court : il part seul.
+        if let GenreDemande::Complet { qualite } = d.genre {
+            if projet.autonomie != Autonomie::FaisEtMontre {
+                let question = format!(
+                    "Lancer le rendu complet ? {}, {}, durée inconnue.",
+                    libelles_formats(&formats),
+                    qualite.libelle()
+                );
+                let choix = DemandeChoix {
+                    question,
+                    options: vec![
+                        OptionChoix {
+                            libelle: "Lancer le rendu".into(),
+                            detail: Some(
+                                "Il tourne sur ton ordinateur et crée une nouvelle version.".into(),
+                            ),
+                        },
+                        OptionChoix {
+                            libelle: "Pas maintenant".into(),
+                            detail: None,
+                        },
+                    ],
+                    autre_chose: false,
+                };
+                match self.demander(ContenuCarte::Choix(choix)).await {
+                    Some(ReponseCarte::Choix(r)) if r.choix == Some(0) => {}
+                    Some(ReponseCarte::Choix(_)) => {
+                        return Ok("La personne préfère attendre.".to_string())
+                    }
+                    _ => return Err("La personne a annulé : ne continue pas cette demande.".into()),
+                }
+            }
+        }
+        let attente = moteur.lancer_suivi(&self.cle, &self.dossier, demande)?;
+        // Si l'appel est abandonné (tour annulé, session fermée), le rendu s'arrête : pas de Chrome orphelin.
+        let mut garde = ArretDuRendu {
+            moteur: &moteur,
+            cle: &self.cle,
+            fini: false,
+        };
+        let issue = attente.await;
+        garde.fini = true;
+        texte_issue(issue.map_err(|_| "Le rendu s'est arrêté sans résultat.".to_string())?)
     }
 
     /// La commande de l'agent : celle qui est imposée, sinon celle de l'agent détecté. Si l'adaptateur
@@ -528,15 +682,18 @@ impl ProjetEtat {
             .clone()
             .expect("détection présente");
         let prefere = *verrou(&self.commun.prefere);
-        let agent = choisir_agent(&detection.agents, prefere).ok_or(
-            "Aucun agent n'a été trouvé sur cet ordinateur. Installe Claude Code, Codex ou Gemini CLI.",
-        )?;
+        let agent = choisir_agent(&detection.agents, prefere)
+            .ok_or(
+                "Aucun agent n'a été trouvé sur cet ordinateur. Installe Claude Code, Codex ou Gemini CLI.",
+            )?
+            .clone();
+        let detection = self.assurer_node(agent.genre, detection).await?;
         let dossier = &self.commun.config.dossier_adaptateurs;
-        let premiere = agents::commande_acp(agent, &detection.outils, dossier);
+        let premiere = agents::commande_acp(&agent, &detection.outils, dossier);
         let commande = match premiere {
             Err(agents::ErreurAgent::AdaptateurAbsent { genre }) => {
                 self.installer(genre, &detection).await?;
-                agents::commande_acp(agent, &detection.outils, dossier)
+                agents::commande_acp(&agent, &detection.outils, dossier)
             }
             autre => autre,
         };
@@ -546,6 +703,54 @@ impl ProjetEtat {
             args: c.args,
             env: c.env,
         })
+    }
+
+    /// L'agent a besoin de Node (tous sauf Gemini CLI) : s'il manque sur l'ordinateur, installe celui du
+    /// pack d'exécution (en le disant à l'interface) et garde la détection mise à jour.
+    async fn assurer_node(
+        &self,
+        genre: GenreAgent,
+        detection: Arc<Detection>,
+    ) -> Result<Arc<Detection>, String> {
+        let fournisseur = verrou(&self.commun.fournisseur).clone();
+        let Some(fournisseur) = fournisseur else {
+            return Ok(detection);
+        };
+        if genre == GenreAgent::Gemini || detection.outils.node.is_some() {
+            return Ok(detection);
+        }
+        let annonce = |etat, message: String| {
+            self.emettre(Sortie::Installation(PayloadInstallation { etat, message }));
+        };
+        annonce(
+            EtatInstallation::EnCours,
+            "Préparation de Node.js (première fois, un instant)…".to_string(),
+        );
+        let installation = fournisseur
+            .installer_pack(
+                champ_render::pack::Composant::Node,
+                Box::new(|_| {}),
+                champ_render::pack::Annulation::new(),
+            )
+            .await;
+        if let Err(e) = installation {
+            annonce(EtatInstallation::Echec, e.clone());
+            return Err(e);
+        }
+        let (outils, node_installable) = completer_outils(&detection.outils, &*fournisseur);
+        if outils.node.is_none() {
+            let e = "Node.js est introuvable après son installation.".to_string();
+            annonce(EtatInstallation::Echec, e.clone());
+            return Err(e);
+        }
+        annonce(EtatInstallation::Fait, "Node.js est prêt.".to_string());
+        let nouvelle = Arc::new(Detection {
+            agents: detection.agents.clone(),
+            outils,
+            node_installable,
+        });
+        self.commun.detection.send_replace(Some(nouvelle.clone()));
+        Ok(nouvelle)
     }
 
     async fn installer(&self, genre: GenreAgent, detection: &Detection) -> Result<(), String> {
@@ -702,6 +907,8 @@ impl EtatAgents {
                 detection,
                 prefere: Mutex::new(None),
                 commande_fixee: Mutex::new(None),
+                fournisseur: Mutex::new(None),
+                moteur: Mutex::new(None),
                 projets: Mutex::new(HashMap::new()),
                 compteur: AtomicU64::new(0),
                 depart,
@@ -712,6 +919,17 @@ impl EtatAgents {
     /// Impose la commande de l'agent (tests : le faux agent), sans détection ni installation.
     pub fn fixer_commande(&self, commande: Option<CommandeAgent>) {
         *verrou(&self.commun.commande_fixee) = commande;
+    }
+
+    /// Branche le pack d'exécution : Node et npm du pack complètent ceux de l'ordinateur (prérequis « Node
+    /// installé » retiré), et Node est téléchargé au premier tour s'il manque.
+    pub fn fixer_fournisseur(&self, fournisseur: Arc<dyn Fournisseur>) {
+        *verrou(&self.commun.fournisseur) = Some(fournisseur);
+    }
+
+    /// Branche le moteur de rendu : sans lui, l'outil `rendre` répond qu'il n'est pas disponible.
+    pub fn fixer_moteur(&self, moteur: MoteurRendu) {
+        *verrou(&self.commun.moteur) = Some(moteur);
     }
 
     /// Retient l'agent choisi par la personne (venu de `reglages.json`).
@@ -735,9 +953,18 @@ impl EtatAgents {
     pub fn lancer_detection(&self, recherche: Recherche) {
         self.commun.detection.send_replace(None);
         let envoi = self.commun.detection.clone();
+        let fournisseur = verrou(&self.commun.fournisseur).clone();
         tauri::async_runtime::spawn_blocking(move || {
             let (agents, outils) = agents::detecter(&recherche);
-            envoi.send_replace(Some(Arc::new(Detection { agents, outils })));
+            let (outils, node_installable) = match &fournisseur {
+                Some(f) => completer_outils(&outils, &**f),
+                None => (outils, false),
+            };
+            envoi.send_replace(Some(Arc::new(Detection {
+                agents,
+                outils,
+                node_installable,
+            })));
         });
     }
 
@@ -900,6 +1127,112 @@ impl EtatAgents {
     }
 }
 
+/// Arrête le rendu d'un projet si l'attente de l'outil `rendre` est abandonnée avant la fin.
+struct ArretDuRendu<'a> {
+    moteur: &'a MoteurRendu,
+    cle: &'a str,
+    fini: bool,
+}
+
+impl Drop for ArretDuRendu<'_> {
+    fn drop(&mut self) {
+        if !self.fini {
+            self.moteur.annuler(self.cle);
+        }
+    }
+}
+
+/// Le texte rendu à l'agent à la fin d'un rendu. L'annulation par la personne n'est pas une erreur.
+fn texte_issue(issue: IssueRendu) -> Result<String, String> {
+    match issue {
+        Ok(ResultatRendu::Essai { fichiers }) => {
+            Ok(format!("Essai prêt : {}", fichiers.join(", ")))
+        }
+        Ok(ResultatRendu::Version(v)) => Ok(format!(
+            "Version v{} prête : {}",
+            v.numero,
+            fichiers_de_version(&v).join(", ")
+        )),
+        Err(e) => {
+            let gardee = e
+                .version
+                .as_ref()
+                .filter(|v| !v.fichiers.is_empty())
+                .map(|v| {
+                    format!(
+                        " Les formats déjà finis sont gardés dans la version v{} : {}.",
+                        v.numero,
+                        fichiers_de_version(v).join(", ")
+                    )
+                })
+                .unwrap_or_default();
+            if e.annule {
+                Ok(format!(
+                    "La personne a annulé le rendu. Ne le relance pas sans qu'elle le demande.{gardee}"
+                ))
+            } else {
+                Err(format!("Le rendu a échoué : {}{gardee}", e.message))
+            }
+        }
+    }
+}
+
+fn fichiers_de_version(v: &champ_core::versions::Version) -> Vec<String> {
+    v.fichiers
+        .iter()
+        .map(|f| format!("rendus/v{}/{}", v.numero, f.fichier))
+        .collect()
+}
+
+/// La composition d'un format existe-t-elle ? `scenes/<fmt>/index.html`, ou `scenes/index.html` pour le
+/// format principal.
+fn verifier_composition(dossier: &Path, format: Format, principal: bool) -> Result<(), String> {
+    let propre = format!("scenes/{}/index.html", nom_de_format(format));
+    if dossier.join(&propre).is_file() || (principal && dossier.join("scenes/index.html").is_file())
+    {
+        return Ok(());
+    }
+    let ou = if principal {
+        format!("{propre} (ou scenes/index.html)")
+    } else {
+        propre
+    };
+    Err(format!(
+        "Le format {} n'a pas de composition : il manque {ou}. Crée-la, ou choisis un autre format.",
+        libelle_format(format)
+    ))
+}
+
+/// Rapport d'image d'un format, comme la personne le lit.
+fn libelle_format(f: Format) -> &'static str {
+    match f {
+        Format::Paysage => "16:9",
+        Format::Vertical => "9:16",
+        Format::Carre => "1:1",
+        Format::Portrait => "4:5",
+    }
+}
+
+fn libelles_formats(formats: &[Format]) -> String {
+    formats
+        .iter()
+        .map(|f| libelle_format(*f))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Un instant en `m:ss` (`0:12`), avec le dixième s'il y en a un (`0:12,5`).
+fn horloge(secondes: f64) -> String {
+    let dixiemes = (secondes * 10.0).round() as u64;
+    let (minutes, reste) = (dixiemes / 600, dixiemes % 600);
+    let (s, d) = (reste / 10, reste % 10);
+    if d == 0 {
+        format!("{minutes}:{s:02}")
+    } else {
+        format!("{minutes}:{s:02},{d}")
+    }
+}
+
 /// Ce que `projet_lire` rend à l'agent : nom, formats, autonomie, marque et fichiers du projet.
 pub fn texte_projet(dossier: &Path) -> Result<String, String> {
     let p = projet::lire(dossier).map_err(|e| e.to_string())?;
@@ -952,4 +1285,29 @@ fn lister_fichiers(dossier: &Path) -> Vec<String> {
         }
     }
     sortie
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_horloge_se_lit_en_minutes_et_secondes() {
+        assert_eq!(horloge(0.0), "0:00");
+        assert_eq!(horloge(12.0), "0:12");
+        assert_eq!(horloge(12.5), "0:12,5");
+        assert_eq!(horloge(59.96), "1:00");
+        assert_eq!(horloge(125.0), "2:05");
+    }
+
+    #[test]
+    fn l_evenement_de_l_apercu_a_le_nom_attendu() {
+        let p = PayloadAfficher {
+            projet: "a".into(),
+            recharger: true,
+            temps_s: None,
+            format: None,
+        };
+        assert_eq!(Sortie::Afficher(p).nom(), "apercu:afficher");
+    }
 }

@@ -19,11 +19,10 @@
 .zones { flex: 1 1 0; min-height: 0; display: flex; gap: var(--espace-3); }
 .discussion { flex: 0 0 var(--largeur-discussion); max-width: 60%; display: flex; flex-direction: column; gap: var(--espace-3); padding: var(--espace-4); box-sizing: border-box; border: 0; border-radius: var(--rayon-xl); background: var(--fond-carte); overflow: hidden; }
 
-.zoneImage { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; container-type: size; padding: 0 0 56px; box-sizing: border-box; border-radius: var(--rayon-xl); background: #100c0a; overflow: hidden; }
+.zoneImage { position: relative; flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; container-type: size; padding: 0 0 112px; box-sizing: border-box; border-radius: var(--rayon-xl); background: #100c0a; overflow: hidden; --gauche: 0px; }
 .pagePlein .zoneImage { border-radius: 0; }
-.cadre { width: min(100cqw, calc((100cqh - 56px) * var(--rapport))); max-width: 100%; background: var(--fond); border: 1px solid var(--bordure); box-sizing: border-box; }
-.barreImage { position: absolute; right: var(--espace-4); bottom: var(--espace-4); display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2); padding: 6px; border: 1px solid var(--bordure); border-radius: var(--rayon-xl); background: rgba(28, 23, 20, 0.66); backdrop-filter: blur(18px); }
-.timecode { padding: 0 var(--espace-2); font: 500 12px/1 var(--police-mono); color: var(--info); }
+.cadre { position: relative; display: grid; place-items: center; width: min(100cqw, calc((100cqh - 112px) * var(--rapport))); max-width: 100%; background: var(--fond); border: 1px solid var(--bordure); box-sizing: border-box; }
+.barreImage { position: absolute; right: var(--espace-4); bottom: var(--espace-4); max-width: calc(100% - 2 * var(--espace-4)); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--espace-2) var(--espace-3); padding: var(--espace-2) var(--espace-3); border: 1px solid var(--bordure); border-radius: var(--rayon-xl); background: rgba(20, 17, 16, 0.88); backdrop-filter: blur(18px); box-sizing: border-box; }
 .formats { display: flex; flex-wrap: wrap; gap: 6px; }
 .sortir { position: absolute; left: var(--espace-4); bottom: var(--espace-4); display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border: 1px solid var(--bordure); border-radius: var(--rayon-pilule); background: rgba(28, 23, 20, 0.66); backdrop-filter: blur(18px); color: var(--texte); font-weight: 500; cursor: pointer; }
 .sortir:hover { border-color: var(--accent); }
@@ -56,16 +55,24 @@
 
 /* Guide d'un autre format : pointillé, centré sur la zone visible à droite de la discussion. */
 .zoneGuide { position: absolute; top: 0; bottom: 0; left: var(--gauche); right: 0; display: grid; place-items: center; container-type: size; pointer-events: none; }
-.guide { position: relative; height: min(84cqh, calc(96cqw / var(--rapport))); box-sizing: border-box; border: 1px dashed rgba(233, 162, 59, 0.8); }
-.pagePlein .zoneGuide { opacity: 0.35; }
+.guide { position: relative; display: grid; place-items: center; pointer-events: auto; height: min(84cqh, calc(96cqw / var(--rapport))); box-sizing: border-box; border: 1px dashed rgba(233, 162, 59, 0.8); }
 .etiquetteGuide { position: absolute; top: 8px; left: 8px; font: 500 11px/1 var(--police-mono); color: var(--accent); }
 
 .pageFond .barre { position: absolute; left: var(--espace-4); right: var(--espace-4); top: var(--espace-4); z-index: 3; background: rgba(28, 23, 20, 0.66); backdrop-filter: blur(18px); }
 .pageFond .discussion { position: absolute; left: var(--espace-4); top: 88px; bottom: var(--espace-4); width: var(--largeur-discussion); max-width: calc(100% - 32px); border: 0; background: rgba(20, 17, 16, 0.92); backdrop-filter: blur(18px); z-index: 2; }
 .pageFond .barreImage, .pageFond .sortir { z-index: 2; }
 /* Tiroir Fichiers : en bas à gauche de la zone image, au-dessus des puces ; fermé, il se réduit à ses onglets. */
-.pageFond .tiroirs { position: absolute; left: var(--gauche); bottom: 72px; width: min(560px, calc(100% - var(--gauche) - 16px)); background: rgba(28, 23, 20, 0.72); backdrop-filter: blur(18px); z-index: 2; }
+.pageFond .tiroirs { position: absolute; left: var(--gauche); bottom: 128px; width: min(560px, calc(100% - var(--gauche) - 16px)); background: rgba(28, 23, 20, 0.72); backdrop-filter: blur(18px); z-index: 2; }
 .pageFond .panneau { height: 176px; }
 .pageFond .alerteBarre { position: absolute; top: 76px; left: var(--gauche); z-index: 3; padding: 6px 10px; border-radius: var(--rayon-m); background: rgba(28, 23, 20, 0.72); }
 
 .erreurPage { display: flex; flex-direction: column; align-items: flex-start; gap: var(--espace-3); padding: var(--espace-5); }
+
+/* Plein fond, format principal : l'image occupe tout l'écran, à son rapport, sous la discussion. */
+.coucheImage { position: absolute; inset: 0; display: grid; place-items: center; container-type: size; z-index: 1; }
+.imagePleine { position: relative; width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; }
+
+/* Bandeau de préparation du rendu, en haut de l'image. */
+.bandeau { position: absolute; top: var(--haut-bandeau, 12px); left: calc(var(--gauche) + var(--espace-3)); right: var(--espace-4); z-index: 3; pointer-events: none; }
+.bandeau > * { pointer-events: auto; }
+.pageFond { --haut-bandeau: 84px; }

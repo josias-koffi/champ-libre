@@ -1,5 +1,14 @@
 # Essai E1 : lire une composition HyperFrames dans la vue web Tauri 2
 
+> **Décision du lot L3 (28/11/2026) : HTTP local sur les trois systèmes.** Le verdict ci-dessous gardait `champ://`
+> pour macOS et Windows, « à confirmer en CI ». On ne le fait pas : l'aperçu passe **partout** par le serveur HTTP
+> local à jeton (`127.0.0.1:<port>/<jeton>/…`), page hôte et lecteur compris, sans `champ://`. Raisons : un seul
+> chemin à tester et à déboguer au lieu de deux ; le lecteur `<hyperframes-player>` a besoin que la page et
+> l'iframe de la composition aient la même origine, ce que la fenêtre de l'app ne donne pas ; et le serveur est
+> déjà là pour les médias (Range, vidéos de plusieurs Go lues en flux). La page hôte est servie par ce serveur et
+> pilotée par `postMessage`. GSAP, que les compositions chargent depuis le CDN, est réécrit à la volée vers la copie
+> locale embarquée par HyperFrames : l'aperçu marche hors ligne. Voir `docs/ARCHITECTURE.md` §2.6.
+
 *27/11/2026 · issue #1 · code : [`spikes/e1-apercu/`](../../spikes/e1-apercu/)*
 
 ## Verdict
