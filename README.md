@@ -258,6 +258,65 @@ Les tests jouent les mêmes scénarios : `node --test "crates/champ-agent/tests/
 agent seul) et `bash ~/.claude/bin/gate.sh cargo test -p champ-libre --test scenarios_campagne_template`
 (avec le vrai serveur MCP ; le `rendre` de la campagne en est retiré).
 
+### Essayer l'onboarding et le projet d'exemple à la main
+
+```
+bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev
+```
+
+**Relancer l'onboarding.** L'app le montre tant que `reglages.json` n'a ni `onboarding_termine: true`, ni
+`dossier_travail` (`Reglages::onboarding_fait()` dans `crates/champ-core/src/reglages.rs` : une installation qui a déjà
+un dossier de travail compte comme faite). Ferme l'app, puis supprime `reglages.json` dans le dossier de configuration
+de l'app (identifiant `fr.champlibre.app`) :
+
+- Linux : `~/.config/fr.champlibre.app/reglages.json` ;
+- macOS : `~/Library/Application Support/fr.champlibre.app/reglages.json` ;
+- Windows : `%APPDATA%\fr.champlibre.app\reglages.json`.
+
+Supprimer le fichier remet aussi à zéro le dossier de travail, l'agent et le plafond mensuel ; pour ne garder que
+ceux-là, retire seulement les lignes `onboarding_termine` et `dossier_travail`. Sous Linux, pour un essai qui ne
+touche pas à tes réglages : `XDG_CONFIG_HOME=/tmp/champ-essai bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev`
+(le dossier de configuration devient `/tmp/champ-essai/fr.champlibre.app/`). Le projet d'exemple est copié dans le
+dossier de travail choisi : prends-en un jetable. Il n'existe pas de variable d'environnement dédiée à l'onboarding.
+
+**Les 4 étapes.**
+
+1. **Bienvenue** : « Commencer », avec le dossier de travail proposé et « changer ».
+2. **Ton agent** : l'app cherche Claude Code, Codex et Gemini CLI ; « Continuer avec … » si l'agent est trouvé,
+   sinon un guide d'installation et « Relancer la recherche ». Trois sorties : « Utiliser une clé API à la place »,
+   « Explorer le projet d'exemple, sans agent » et « Passer cette étape ».
+3. **Ta marque** (facultative) : une charte ou l'adresse d'un site, importés par l'agent comme dans l'écran Marques.
+4. **Ta première vidéo** : une phrase, un des quatre points de départ, ou le projet d'exemple.
+
+**La clé API de l'agent.** À l'étape 2, « Utiliser une clé API à la place » ouvre un champ « Clé API de Claude Code ».
+La clé va dans le coffre du système (jamais dans un fichier) et n'est lue qu'au lancement de Claude Code, qui la reçoit
+dans `ANTHROPIC_API_KEY`. Elle ne sert qu'à Claude Code, pas à Codex ni à Gemini CLI. « Retirer la clé rangée »
+l'efface.
+
+**Le projet d'exemple.** Il vient de `apps/desktop/src-tauri/exemple/` (une vidéo écrite, avec sa marque, son plan
+et un rendu). « Explorer le projet d'exemple, sans agent » (étape 2) ou le point de départ de l'étape 4 le copie dans
+`projets/Exemple/` du dossier de travail, une seule fois : s'il existe déjà, il n'est pas touché ; si le nom est pris
+par autre chose, il s'appelle « Exemple 2 ». On peut y lire le plan, les scènes et le rendu sans agent.
+
+**Les licences.** Réglages, onglet « Licences » : les composants tiers livrés avec l'app. Ces notices sont produites par `node scripts/notices.mjs` (voir plus bas).
+
+**Mises à jour.** Un bandeau « Installer et relancer » apparaît après l'onboarding, jamais pendant un rendu, une
+préparation d'outils ou une génération.
+
+**Paquets et ressources embarquées.** Les paquets (macOS, Windows, Linux), la signature, les mises à jour et le
+miroir FFmpeg sont décrits dans [`docs/publier.md`](docs/publier.md). En développement, on n'a pas besoin des
+ressources embarquées : l'app installe HyperFrames et l'adaptateur de l'agent au premier usage, comme avant. Pour
+les préparer à la main, comme le fait le workflow de release :
+
+```
+node apps/desktop/src-tauri/scripts/preparer-ressources.mjs
+node scripts/notices.mjs
+```
+
+Le premier script écrit dans `apps/desktop/src-tauri/ressources/embarques/` (HyperFrames et son lecteur, adaptateurs
+de Claude Code et de Codex), le second dans `ressources/THIRD-PARTY-NOTICES/`. **Compte environ 224 Mo sur disque**
+(Linux x64) et un téléchargement npm : ne le fais que pour tester un paquet.
+
 ### Journal de la discussion
 
 Chaque projet garde sa discussion dans `<projet>/.champ/discussion.jsonl`, une ligne JSON par entrée. La session

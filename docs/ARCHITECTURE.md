@@ -37,6 +37,16 @@ fournisseurs.
 
 - React, TypeScript et Vite, dans la DA validée (Syne, IBM Plex, graphite et tungstène).
 - Écrans : Projets, Projet (discussion et image, plein champ), Marques, Templates, Réglages, onboarding.
+- **Onboarding (L8)** : en 4 écrans, au premier lancement (`ecrans/Bienvenue.tsx` et `ecrans/onboarding/`). 1. Bienvenue et
+  dossier de travail. 2. Ton agent : détection de Claude Code, Codex et Gemini CLI ; clé API de Claude Code au coffre
+  (elle part dans `ANTHROPIC_API_KEY` au lancement de cet agent seulement) ; « Explorer le projet d'exemple, sans agent » ;
+  « Passer cette étape ». 3. Ta marque, facultative (import par l'agent). 4. Ta première vidéo (une phrase, un point de
+  départ, ou le projet d'exemple). Il est fait quand `reglages.json` a `onboarding_termine` ou un `dossier_travail`
+  (`Reglages::onboarding_fait()`) : une installation existante n'est pas touchée. Le parcours validé est dans `parcours.html`.
+- **Réglages > Licences (L8)** : la licence de Champ Libre, puis les composants tiers par groupe (app, embarqués,
+  interface, téléchargés), avec recherche et lecture du texte. Le contenu vient de `THIRD-PARTY-NOTICES/`, dans les
+  ressources de l'app, produit par `scripts/notices.mjs`.
+- **Mise à jour (L8)** : un bandeau « Installer et relancer » (`composants/MiseAJour.tsx`), jamais pendant l'onboarding.
 - Les cartes de l'agent (permission, plan à cocher, choix, coût, clé manquante et plafond atteint) sont des
   types Rust partagés avec l'interface par ts-rs, et rendues par elle. On n'utilise pas la bibliothèque A2UI,
   mais on garde son principe : un catalogue fermé de cartes, et toute demande invalide est renvoyée à l'agent
@@ -174,9 +184,17 @@ page, jamais étiré. Les règles d'écriture données à l'agent sont dans `.ch
   un fichier dont l'empreinte diffère est supprimé, et un pack n'apparaît qu'une fois complet. À télécharger :
   environ 317 Mo sous Linux, 215 Mo (Apple) ou 234 Mo (Intel) sous macOS, 361 Mo sous Windows ; environ 1 Go
   une fois extrait. Chrome vient de chez Google (jamais redistribué par nous) ; FFmpeg est en GPL v3 (libx264),
-  lancé comme programme séparé. Le **miroir FFmpeg à nous est prévu au lot L8** ;
-- **`hyperframes` et `@hyperframes/player` 0.9.104**, installés avec le npm du pack dans
-  `<données>/hyperframes-0.9.104/` (environ 150 Mo). Au lot L8, ils passeront dans l'installeur ;
+  lancé comme programme séparé. Depuis L8, un **miroir FFmpeg à nous** : chaque archive FFmpeg et ffprobe est republiée
+  à l'identique (mêmes octets, même SHA-256) avec sa source et le texte de la GPL v3, dans la release
+  `pack-ffmpeg-9.0.2` du dépôt (workflow `miroir-ffmpeg.yml`, lancé à la main, en brouillon). Le manifeste a un champ
+  `miroirs` par archive : il est essayé avant `url`, l'empreinte ne change pas, et on retombe sur l'hébergeur d'origine
+  si le miroir échoue. Un 404 ou un 410 n'est pas réessayé : le fichier n'est pas là (miroir pas encore publié), on
+  passe tout de suite à l'adresse suivante. Node et Chrome n'ont pas de miroir ;
+- **`hyperframes` et `@hyperframes/player` 0.9.104**, et les **adaptateurs ACP** de Claude Code et de Codex : depuis L8,
+  ils sont **dans l'installeur** (`bundle.resources`, dossier `embarques/`, préparé par
+  `apps/desktop/src-tauri/scripts/preparer-ressources.mjs`). Environ 224 Mo décompressés sous Linux x64 (voir
+  `essais/E3-embarquement.md`). L'installation au premier usage dans `<données>/hyperframes-0.9.104/` (environ
+  150 Mo) reste le **repli** si la ressource manque ;
 - le **Node du pack sert aussi à l'agent** (adaptateurs ACP) : plus besoin d'installer Node.
 
 Tant qu'un composant manque, l'app utilise celui de l'ordinateur s'il existe (repli système).
@@ -413,6 +431,7 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
 ├── fournisseurs/                 fichiers <nom>.toml ajoutés ou remplacés par la personne (ceux de l'app sont intégrés)
 ├── templates/<template>/         template.json (fiche et emplacements), scenes/, apercu.png, exemples/
 └── projets/                      rangés librement, sur autant de niveaux qu'on veut
+    ├── Exemple/                  projet d'exemple (L8), copié une seule fois depuis les ressources de l'app
     └── <client>/<projet>/
         ├── projet.json           marque (nom du dossier), formats, autonomie, fournisseurs préférés, depart (video, texte, campagne ou
         │                         template : le point de départ choisi), template (nom du dossier du template d'origine)
@@ -459,8 +478,21 @@ Un renommage ou un déplacement dans le Finder ou l'Explorateur est vu par `cham
 - CI GitHub Actions sur macOS, Windows et Linux avec `tauri-action` : `.dmg`, `.msi`/`.exe`,
   `.AppImage`/`.deb`/`.rpm`. Mises à jour avec le module de mise à jour de Tauri, depuis les releases
   GitHub.
-- Signature : un compte Apple Developer (99 $ par an) pour notariser sur Mac, et un certificat de signature
-  pour Windows. À prévoir avant la première diffusion publique.
+- **Release (L8).** `.github/workflows/release.yml` construit les paquets (macOS Apple et Intel, Windows, Linux) et dépose
+  toujours une release en **brouillon** : la publication est faite à la main. Il prépare d'abord les ressources
+  embarquées et les notices de licences (`preparer-ressources.mjs`, `scripts/notices.mjs`).
+- **Signature seulement si les secrets existent.** Chaque groupe de secrets (Apple : signature et notarisation ; Windows :
+  Azure Trusted Signing) est facultatif : sans lui, le workflow passe avec un avertissement et le paquet reste non
+  signé. Sur Mac, les binaires embarqués (`embarques/`) sont signés un à un avant le bundle quand les secrets Apple sont là.
+- **Mises à jour.** Le module de mise à jour de Tauri lit `latest.json` dans les releases GitHub
+  (`releases/latest/download/latest.json`) : une release en brouillon est invisible aux apps installées jusqu'à sa
+  publication. La clé privée de mise à jour reste **hors du dépôt** (secret `TAURI_SIGNING_PRIVATE_KEY`) ; seule la clé
+  publique est dans `tauri.conf.json`. Sans cette clé, pas de `latest.json` et pas de mise à jour. L'app vérifie une fois
+  au lancement et propose un bandeau ; elle **n'installe jamais pendant un rendu, une préparation d'outils ou une
+  génération** (commande `travail_en_cours`).
+- **Licences.** `scripts/notices.mjs` produit `THIRD-PARTY-NOTICES/` (Rust, interface, ressources embarquées, composants
+  téléchargés), livré dans l'installeur et lu par Réglages > Licences.
+- Le pas à pas (étiquette, brouillon, secrets, ouvrir un paquet non signé) est dans `docs/publier.md`.
 
 ## 6. Ce qu'on reprend de HyperFrames Studio
 
@@ -494,6 +526,6 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu. Livré, voir §2.9 |
 | L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment. Livré, voir §2.7 |
 | L7 | Créer depuis un texte, campagne (carrousel et image), templates. Livré, voir §2.4 (outils), §2.6 (images, carrousels, campagne) et §2.10 (templates) |
-| L8 | Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour |
+| L8 | Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour. Livré, voir §2.1 (onboarding, licences, mise à jour), §2.6 (ressources embarquées, miroir FFmpeg), §3 (projet Exemple) et §5 (release) |
 
 Plus tard : montage complet dans la timeline, relecture client en ligne, crédits Champ Libre.
