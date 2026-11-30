@@ -2,5 +2,6 @@
 
 pub mod hyperframes;
 pub mod pack;
+pub mod proxy;
 pub mod rendu;
 pub mod sonde;
