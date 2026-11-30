@@ -248,6 +248,10 @@ si on l'héberge.
 - **Linux arm64 et Windows arm64** : hors périmètre demandé, non mesurés. Chrome for Testing publie `linux-arm64`
   mais pas de build Windows arm64 de `chrome-headless-shell`.
 - Un Node strippé sous macOS et Windows, et un éventuel `bun compile` : non testés.
+- **Taille mesurée des ressources embarquées (2026-11-30, lot L8)** : sous Linux x64, **224 Mo décompressés**
+  (HyperFrames, son lecteur et esbuild : 128 Mo ; adaptateur de Claude Code : 78 Mo ; adaptateur de Codex : 18 Mo).
+  C'est plus que les 173 Mo estimés. Mesure faite avec `apps/desktop/src-tauri/scripts/preparer-ressources.mjs` ; macOS
+  et Windows non mesurés.
 
 ## Reproduire
 
