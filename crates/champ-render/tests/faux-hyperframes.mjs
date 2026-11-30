@@ -4,8 +4,9 @@
 // Scénarios (variable FAUX_HF) : succes (défaut), echec, lent.
 // FAUX_HF_LENT_SUR=<fmt> : seul le format dont la composition contient ce texte est lent.
 // FAUX_HF_JOURNAL=<fichier> : une ligne JSON par lancement (arguments reçus).
+// FAUX_HF_VIDEO=<mp4> : le « rendu » est une copie de ce vrai mp4 (pour tester la gravure avec le vrai FFmpeg).
 // FAUX_HF_PID=<fichier> : écrit le pid d'un petit-enfant (comme Chrome) qui doit mourir avec nous.
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
@@ -85,5 +86,6 @@ await pause(30);
 progres(60, "capture", "Capturing frame 30/50", 30, 50);
 await pause(30);
 progres(95, "encode", "Encoding frame 50/50", 50, 50);
-writeFileSync(sortie, `FAUX MP4 ${JSON.stringify(opts)}`);
+if (process.env.FAUX_HF_VIDEO) copyFileSync(process.env.FAUX_HF_VIDEO, sortie);
+else writeFileSync(sortie, `FAUX MP4 ${JSON.stringify(opts)}`);
 console.log(`Rendered ${join(dir, sortie)}`);

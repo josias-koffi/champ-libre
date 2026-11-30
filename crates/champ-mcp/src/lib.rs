@@ -12,7 +12,7 @@ pub mod transcription;
 pub use outils::{
     AppelOutil, DemandeApercu, DemandeChoix, DemandeLecture, DemandeRendre, DemandeTranscrire,
     EtapePlan, FormatLecture, GenreDemande, OptionChoix, PropositionPlan, QualiteDemandee,
-    ReponseChoix, ReponsePlan,
+    ReponseChoix, ReponsePlan, SousTitresDemandes,
 };
 pub use relais::{Gestionnaire, Relais, Reponse};
 pub use serveur::{servir, servir_stdio_depuis_env};

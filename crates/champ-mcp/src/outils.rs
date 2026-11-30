@@ -31,6 +31,7 @@ pub const ESSAI_DEFAUT_S: u32 = 10;
 pub const ESSAI_MAX_S: u32 = 60;
 /// Nombre de formats possibles.
 const FORMATS_MAX: usize = 4;
+const CLIPS_MAX: usize = 50;
 
 fn vrai() -> bool {
     true
@@ -144,6 +145,18 @@ pub enum GenreDemande {
     Complet { qualite: QualiteDemandee },
 }
 
+/// Comment livrer les sous-titres d'un rendu complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SousTitresDemandes {
+    /// Gravés dans la vidéo.
+    Incrustes,
+    /// Un fichier `.srt` à côté de chaque vidéo.
+    Fichier,
+    /// Les deux.
+    LesDeux,
+}
+
 /// Ce que l'agent demande au rendu (`rendre`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DemandeRendre {
@@ -152,6 +165,12 @@ pub struct DemandeRendre {
     pub formats: Option<Vec<Format>>,
     /// Note gardée avec la version (rendu complet seulement).
     pub note: Option<String>,
+    /// Sous-titres tirés de la transcription (rendu complet seulement).
+    #[serde(default)]
+    pub sous_titres: Option<SousTitresDemandes>,
+    /// Clips à rendre en plus des formats : noms des dossiers de `scenes/clips/` (rendu complet seulement).
+    #[serde(default)]
+    pub clips: Vec<String>,
 }
 
 /// Ce que l'agent demande à `transcrire`.
@@ -306,7 +325,16 @@ pub fn definitions() -> Vec<Value> {
                         "description": "Durée de l'essai. Essai seulement."
                     },
                     "qualite": {"type": "string", "enum": ["1080p", "4k"], "default": "1080p", "description": "Rendu complet seulement."},
-                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Gardée avec la version. Rendu complet seulement."}
+                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Gardée avec la version. Rendu complet seulement."},
+                    "sous_titres": {
+                        "type": "string", "enum": ["incrustes", "fichier", "les_deux"],
+                        "description": "Sous-titres tirés de la transcription corrigée : gravés dans la vidéo, en fichier .srt, ou les deux. Rendu complet seulement ; à proposer, pas à imposer."
+                    },
+                    "clips": {
+                        "type": "array", "maxItems": CLIPS_MAX, "uniqueItems": true,
+                        "items": {"type": "string", "maxLength": 100},
+                        "description": "Noms des clips à rendre en plus des formats : dossiers de scenes/clips/<nom>/ (chacun avec son index.html). Rendu complet seulement."
+                    }
                 },
                 "required": ["genre"],
                 "additionalProperties": false
@@ -670,7 +698,19 @@ fn decoder_apercu(arguments: &Value) -> Result<DemandeApercu, String> {
 fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     const C: &str = "rendre";
     let obj = objet(arguments, C)?;
-    inconnus(obj, &["genre", "formats", "secondes", "qualite", "note"], C)?;
+    inconnus(
+        obj,
+        &[
+            "genre",
+            "formats",
+            "secondes",
+            "qualite",
+            "note",
+            "sous_titres",
+            "clips",
+        ],
+        C,
+    )?;
     let present = |champ: &str| !matches!(obj.get(champ), None | Some(Value::Null));
     let genre = match obj.get("genre") {
         None | Some(Value::Null) => {
@@ -706,7 +746,7 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     };
     let note = texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?;
     let genre = if genre == "essai" {
-        for champ in ["qualite", "note"] {
+        for champ in ["qualite", "note", "sous_titres", "clips"] {
             if present(champ) {
                 return Err(format!(
                     "{C} : « {champ} » ne s'applique qu'au rendu complet. Retire-le de l'essai."
@@ -738,10 +778,50 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
         };
         GenreDemande::Complet { qualite }
     };
+    let sous_titres = match obj.get("sous_titres") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(m)) if m == "incrustes" => Some(SousTitresDemandes::Incrustes),
+        Some(Value::String(m)) if m == "fichier" => Some(SousTitresDemandes::Fichier),
+        Some(Value::String(m)) if m == "les_deux" => Some(SousTitresDemandes::LesDeux),
+        Some(_) => {
+            return Err(format!(
+                "{C} : « sous_titres » doit être « incrustes », « fichier » ou « les_deux »."
+            ))
+        }
+    };
+    let clips = match obj.get("clips") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(liste)) => {
+            if liste.len() > CLIPS_MAX {
+                return Err(format!("{C} : « clips » : {CLIPS_MAX} clips au plus."));
+            }
+            let mut clips: Vec<String> = Vec::new();
+            for v in liste {
+                let nom = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty() && n.len() <= 100)
+                    .ok_or_else(|| {
+                        format!("{C} : « clips » doit être une liste de noms de clips (texte).")
+                    })?;
+                if !clips.iter().any(|c| c == nom) {
+                    clips.push(nom.to_string());
+                }
+            }
+            clips
+        }
+        Some(_) => {
+            return Err(format!(
+                "{C} : « clips » doit être une liste de noms de clips."
+            ))
+        }
+    };
     Ok(DemandeRendre {
         genre,
         formats,
         note,
+        sous_titres,
+        clips,
     })
 }
 
@@ -865,6 +945,15 @@ impl DemandeRendre {
         }
         if let Some(n) = &self.note {
             o.insert("note".into(), json!(n));
+        }
+        if let Some(m) = self.sous_titres {
+            o.insert(
+                "sous_titres".into(),
+                serde_json::to_value(m).unwrap_or(Value::Null),
+            );
+        }
+        if !self.clips.is_empty() {
+            o.insert("clips".into(), json!(self.clips));
         }
         Value::Object(o)
     }
@@ -1277,7 +1366,9 @@ mod tests {
             AppelOutil::Rendre(DemandeRendre {
                 genre: GenreDemande::Essai { secondes: 10 },
                 formats: None,
-                note: None
+                note: None,
+                sous_titres: None,
+                clips: vec![],
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -1300,7 +1391,9 @@ mod tests {
                     qualite: QualiteDemandee::Uhd4k
                 },
                 formats: Some(vec![Format::Paysage, Format::Vertical]),
-                note: Some("V3".into())
+                note: Some("V3".into()),
+                sous_titres: None,
+                clips: vec![],
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -1315,6 +1408,26 @@ mod tests {
                 qualite: QualiteDemandee::Hd1080
             }
         );
+    }
+
+    #[test]
+    fn rendre_sous_titres_et_clips() {
+        let a = AppelOutil::decoder(
+            RENDRE,
+            &json!({"genre": "complet", "sous_titres": "les_deux", "clips": [" teaser ", "teaser", "bande"]}),
+        )
+        .unwrap();
+        let AppelOutil::Rendre(d) = &a else { panic!() };
+        assert_eq!(d.sous_titres, Some(SousTitresDemandes::LesDeux));
+        assert_eq!(d.clips, ["teaser", "bande"]);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let essai = |v: Value| AppelOutil::decoder(RENDRE, &v).unwrap_err();
+        assert!(essai(json!({"genre": "complet", "sous_titres": "oui"})).contains("incrustes"));
+        assert!(essai(json!({"genre": "complet", "clips": "a"})).contains("liste"));
+        assert!(essai(json!({"genre": "complet", "clips": [1]})).contains("noms"));
+        assert!(essai(json!({"genre": "essai", "sous_titres": "fichier"}))
+            .contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "essai", "clips": ["a"]})).contains("qu'au rendu complet"));
     }
 
     #[test]

@@ -51,19 +51,22 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use champ_core::projet::{self, Format};
+use champ_core::sous_titres::{ecrire_srt, SousTitre};
 use champ_core::versions::{self, ErreurVersions, FichierRendu, OrigineVersion, Version};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 
+use crate::gravure::{self, ErreurGravure};
 use crate::hyperframes::CommandeHyperframes;
 pub use crate::pack::Annulation;
+use crate::{sous_titres as calcul, transcriptions};
 
 /// Nombre de lignes de sortie de la CLI gardées dans une erreur.
 const LIGNES_GARDEES: usize = 50;
@@ -99,7 +102,33 @@ pub enum Qualite {
     Uhd4k,
 }
 
+/// Comment livrer les sous-titres d'un rendu complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum ModeSousTitres {
+    /// Gravés dans le mp4 (second passage FFmpeg).
+    Incrustes,
+    /// Un `.srt` à côté de chaque mp4.
+    Fichier,
+    /// Gravés, et un `.srt` à côté.
+    LesDeux,
+}
+
+impl ModeSousTitres {
+    fn incruste(self) -> bool {
+        matches!(self, Self::Incrustes | Self::LesDeux)
+    }
+
+    fn fichier(self) -> bool {
+        matches!(self, Self::Fichier | Self::LesDeux)
+    }
+}
+
 /// La demande de la personne.
+///
+/// `sous_titres`, `clips` et `transcription` ne s'appliquent qu'au rendu complet (l'essai les ignore).
+/// Ils sont facultatifs : une demande plus ancienne reste valable.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct DemandeRendu {
@@ -113,6 +142,19 @@ pub struct DemandeRendu {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub note: Option<String>,
+    /// Sous-titres tirés de la transcription corrigée ; absent : aucun.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub sous_titres: Option<ModeSousTitres>,
+    /// Noms des clips à rendre en plus des formats (`scenes/clips/<nom>/`, voir [`lister_clips`]).
+    /// Vide : aucun clip.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub clips: Vec<String>,
+    /// Joindre les transcriptions des sources utilisées (`transcriptions/…json` et `.txt`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub transcription: bool,
 }
 
 /// Étape d'un rendu.
@@ -138,6 +180,10 @@ pub enum EtapeRendu {
 pub struct ProgressionRendu {
     /// Format en cours.
     pub format: Format,
+    /// Nom du clip en cours (`format` est alors celui de sa composition) ; absent pour un format.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub clip: Option<String>,
     /// Étape.
     pub etape: EtapeRendu,
     /// Avancement de ce format, de 0 à 1, jamais décroissant. Absent si inconnu.
@@ -160,7 +206,8 @@ pub enum ResultatRendu {
         /// Un fichier par format.
         fichiers: Vec<String>,
     },
-    /// Rendu complet : la version créée, avec ses fichiers.
+    /// Rendu complet : la version créée, avec ses vidéos (`fichiers`, clips compris sous `clips/`), ses
+    /// annexes (`.srt`, transcriptions) et ses avertissements (« sous-titres partiels : … »).
     Version(Version),
 }
 
@@ -178,6 +225,14 @@ pub enum ErreurRendu {
     },
     #[error("Le format {} n'existe pas en 4K. Choisis une autre qualité pour ce format.", libelle(*format))]
     QualiteIndisponible { format: Format },
+    #[error("Le clip « {nom} » n'existe pas (cherché : {cherche}).")]
+    ClipAbsent { nom: String, cherche: String },
+    #[error("{message}")]
+    Gravure {
+        message: String,
+        /// Version gardée avec les vidéos déjà finies, s'il y en a.
+        version: Option<Box<Version>>,
+    },
     #[error("Impossible de lancer HyperFrames ({programme}) : {source}")]
     Lancement {
         programme: String,
@@ -243,6 +298,9 @@ pub fn nom_de_format(f: Format) -> &'static str {
 /// Règle : pour chaque format, 15 s de mise en route, plus la durée rendue multipliée par un
 /// coefficient (brouillon 0,5 ; 1080p 1,5 ; 4K 5). La durée rendue est `duree_s`, plafonnée aux
 /// `secondes` d'un essai. Les formats s'additionnent (ils sont rendus l'un après l'autre).
+/// Rendu complet seulement : la gravure des sous-titres ajoute 0,25 s par seconde rendue à chaque
+/// vidéo, et chaque clip compte comme 15 s de mise en route plus 30 % d'un format (sa durée n'est pas
+/// connue ici : on suppose un clip bien plus court que le film).
 /// C'est un ordre de grandeur pour un ordinateur courant, pas une promesse.
 pub fn estimer(demande: &DemandeRendu, duree_s: f64) -> Duration {
     let (rendue, coef) = match demande.genre {
@@ -256,8 +314,109 @@ pub fn estimer(demande: &DemandeRendu, duree_s: f64) -> Duration {
             },
         ),
     };
-    let par_format = 15.0 + rendue.max(0.0) * coef;
-    Duration::from_secs_f64(par_format * demande.formats.len() as f64)
+    let rendue = rendue.max(0.0);
+    let complet = matches!(demande.genre, GenreRendu::Complet);
+    let grave = if complet && demande.sous_titres.is_some_and(ModeSousTitres::incruste) {
+        0.25 * rendue
+    } else {
+        0.0
+    };
+    let par_format = 15.0 + rendue * coef + grave;
+    let par_clip = 15.0 + 0.3 * (rendue * coef + grave);
+    let clips = if complet { demande.clips.len() } else { 0 };
+    Duration::from_secs_f64(par_format * demande.formats.len() as f64 + par_clip * clips as f64)
+}
+
+/// Les clips du projet : les dossiers de `scenes/clips/` qui contiennent un `index.html`, par ordre
+/// alphabétique. Vide s'il n'y en a pas. Les noms sont ceux à mettre dans [`DemandeRendu::clips`].
+pub fn lister_clips(projet: &Path) -> Vec<String> {
+    let Ok(lecture) = fs::read_dir(projet.join("scenes").join("clips")) else {
+        return Vec::new();
+    };
+    let mut noms: Vec<String> = lecture
+        .flatten()
+        .filter(|e| e.path().join("index.html").is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    noms.sort();
+    noms
+}
+
+/// Un clip demandé : sa composition doit exister, et son nom ne doit pas sortir de `scenes/clips/`.
+fn composition_de_clip(projet: &Path, nom: &str) -> Result<String, ErreurRendu> {
+    let composition = format!("scenes/clips/{nom}/index.html");
+    let sain = !nom.is_empty()
+        && !nom.starts_with('.')
+        && !nom.contains(['/', '\\', '\0', ':'])
+        && projet.join(&composition).is_file();
+    if sain {
+        Ok(composition)
+    } else {
+        Err(ErreurRendu::ClipAbsent {
+            nom: nom.to_string(),
+            cherche: composition,
+        })
+    }
+}
+
+/// Le format d'une composition, d'après `data-width` et `data-height` de sa racine (le plus proche
+/// des quatre ; 16:9 si elles manquent).
+fn format_de_composition(projet: &Path, composition: &str) -> Format {
+    let html = fs::read_to_string(projet.join(composition)).unwrap_or_default();
+    let lire = |attr: &str| -> Option<u32> {
+        let i = html.find(&format!("{attr}=\""))? + attr.len() + 2;
+        let fin = html[i..].find('"')?;
+        html[i..i + fin].trim().parse().ok()
+    };
+    match (lire("data-width"), lire("data-height")) {
+        (Some(l), Some(h)) if l > 0 && h > 0 => gravure::format_des_dimensions(l, h),
+        _ => Format::Paysage,
+    }
+}
+
+/// Une vidéo à rendre : un format, ou un clip.
+struct Unite {
+    format: Format,
+    clip: Option<String>,
+    /// Composition à rendre, relative au projet.
+    composition: String,
+    /// Dossier de sortie.
+    dossier: PathBuf,
+    /// Nom du mp4 dans `dossier`.
+    nom: String,
+    /// Chemin du mp4 relatif à `rendus/vN` (`16x9.mp4`, `clips/x.mp4`).
+    rel: String,
+    /// Nom du fichier provisoire (caché, dans `dossier`).
+    partiel: String,
+}
+
+type Rapport = Arc<dyn Fn(ProgressionRendu) + Send + Sync>;
+
+impl Unite {
+    fn emettre(
+        &self,
+        progression: &Rapport,
+        etape: EtapeRendu,
+        fraction: Option<f32>,
+        message: Option<String>,
+    ) {
+        progression(ProgressionRendu {
+            format: self.format,
+            clip: self.clip.clone(),
+            etape,
+            fraction,
+            message,
+        });
+    }
+
+    /// Libellé pour la personne : « 16:9 » ou « clip x ».
+    fn libelle(&self) -> String {
+        match &self.clip {
+            Some(c) => format!("le clip « {c} »"),
+            None => libelle(self.format).to_string(),
+        }
+    }
 }
 
 /// Lance l'essai ou le rendu complet. Les formats sont rendus l'un après l'autre.
@@ -271,7 +430,7 @@ pub async fn rendre(
     progression: impl Fn(ProgressionRendu) + Send + Sync + 'static,
     annulation: Annulation,
 ) -> Result<ResultatRendu, ErreurRendu> {
-    let progression: Arc<dyn Fn(ProgressionRendu) + Send + Sync> = Arc::new(progression);
+    let progression: Rapport = Arc::new(progression);
     let formats = formats_uniques(&demande.formats);
     if formats.is_empty() {
         return Err(ErreurRendu::AucunFormat);
@@ -296,91 +455,285 @@ pub async fn rendre(
             let mut fichiers = Vec::new();
             for (format, composition) in compositions {
                 let nom = nom_unique(&dossier, &format!("{horodatage}-{}", nom_de_format(format)));
+                let unite = Unite {
+                    format,
+                    clip: None,
+                    composition,
+                    dossier: dossier.clone(),
+                    rel: format!("rendus/essais/{nom}"),
+                    partiel: format!(".{}.partiel.mp4", nom_de_format(format)),
+                    nom,
+                };
                 let options = Options {
                     qualite: "draft",
                     plage: Some(secondes.max(1)),
                     resolution: None,
+                    part_hyperframes: 1.0,
                 };
-                rendre_un(
-                    cmd,
-                    projet,
-                    format,
-                    &composition,
-                    &dossier,
-                    &nom,
-                    options,
-                    &progression,
-                    &annulation,
-                )
-                .await?;
-                fichiers.push(format!("rendus/essais/{nom}"));
+                rendre_un(cmd, projet, &unite, options, &progression, &annulation).await?;
+                unite.emettre(&progression, EtapeRendu::Fini, Some(1.0), None);
+                fichiers.push(unite.rel);
             }
             Ok(ResultatRendu::Essai { fichiers })
         }
         GenreRendu::Complet => {
-            let projet_buf = projet.to_path_buf();
-            let note = demande.note.clone();
-            let mut version = tokio::task::spawn_blocking(move || {
-                versions::reserver(&projet_buf, OrigineVersion::Rendu, note)
+            rendre_complet(
+                cmd,
+                projet,
+                &demande,
+                compositions,
+                &progression,
+                &annulation,
+            )
+            .await
+        }
+    }
+}
+
+/// Programme d'un outil FFmpeg : la variable posée par `hyperframes::commande`, sinon le nom seul.
+fn outil(cmd: &CommandeHyperframes, variable: &str, nom: &str) -> PathBuf {
+    cmd.env
+        .iter()
+        .find(|(k, _)| k == variable)
+        .map_or_else(|| PathBuf::from(nom), |(_, v)| PathBuf::from(v))
+}
+
+fn erreur_gravure(e: ErreurGravure) -> ErreurRendu {
+    match e {
+        ErreurGravure::Annule => ErreurRendu::Annule { version: None },
+        autre => ErreurRendu::Gravure {
+            message: autre.to_string(),
+            version: None,
+        },
+    }
+}
+
+/// Part de l'avancement d'un format donnée à HyperFrames quand une gravure suit (le reste va à FFmpeg).
+const PART_HYPERFRAMES_AVEC_GRAVURE: f32 = 0.85;
+
+async fn rendre_complet(
+    cmd: &CommandeHyperframes,
+    projet: &Path,
+    demande: &DemandeRendu,
+    compositions: Vec<(Format, String)>,
+    progression: &Rapport,
+    annulation: &Annulation,
+) -> Result<ResultatRendu, ErreurRendu> {
+    let ffmpeg = outil(cmd, "HYPERFRAMES_FFMPEG_PATH", "ffmpeg");
+    let ffprobe = outil(cmd, "HYPERFRAMES_FFPROBE_PATH", "ffprobe");
+    let mode = demande.sous_titres;
+    let incruste = mode.is_some_and(ModeSousTitres::incruste);
+
+    // Tout est vérifié avant de réserver la version.
+    let mut unites_clips: Vec<(String, String)> = Vec::new();
+    for nom in &demande.clips {
+        if unites_clips.iter().any(|(n, _)| n == nom) {
+            continue;
+        }
+        unites_clips.push((nom.clone(), composition_de_clip(projet, nom)?));
+    }
+    if incruste {
+        gravure::verifier_libass(&ffmpeg)
+            .await
+            .map_err(erreur_gravure)?;
+    }
+
+    let projet_buf = projet.to_path_buf();
+    let note = demande.note.clone();
+    let mut version = tokio::task::spawn_blocking(move || {
+        versions::reserver(&projet_buf, OrigineVersion::Rendu, note)
+    })
+    .await
+    .map_err(|e| ErreurRendu::Io {
+        contexte: "réservation de la version".into(),
+        source: std::io::Error::other(e.to_string()),
+    })??;
+    let dossier = projet.join("rendus").join(format!("v{}", version.numero));
+
+    let mut unites: Vec<Unite> = Vec::new();
+    for (format, composition) in compositions {
+        unites.push(Unite {
+            format,
+            clip: None,
+            composition,
+            dossier: dossier.clone(),
+            nom: format!("{}.mp4", nom_de_format(format)),
+            rel: format!("{}.mp4", nom_de_format(format)),
+            partiel: format!(".{}.partiel.mp4", nom_de_format(format)),
+        });
+    }
+    if !unites_clips.is_empty() {
+        fs::create_dir_all(dossier.join("clips"))
+            .map_err(io_ctx("création du dossier des clips"))?;
+    }
+    for (nom, composition) in unites_clips {
+        unites.push(Unite {
+            format: format_de_composition(projet, &composition),
+            composition,
+            dossier: dossier.join("clips"),
+            rel: format!("clips/{nom}.mp4"),
+            partiel: format!(".clip-{nom}.partiel.mp4"),
+            nom: format!("{nom}.mp4"),
+            clip: Some(nom),
+        });
+    }
+
+    let analyser = mode.is_some() || demande.transcription;
+    let mut sources: Vec<String> = Vec::new();
+    // Une erreur sort de la boucle : `finis` (l'indice) est le nombre de vidéos déjà finies.
+    for (finis, unite) in unites.iter().enumerate() {
+        let garde = |v: &Version, finis: usize| (finis > 0).then(|| Box::new(v.clone()));
+        let echec = |e: ErreurRendu, v: &Version, finis: usize| {
+            if finis == 0 {
+                // Pas de version vide : on retire celle qu'on vient de réserver.
+                let _ = fs::remove_dir_all(&dossier);
+            }
+            avec_version(e, garde(v, finis))
+        };
+
+        // Sous-titres : calculés sur la copie de `scenes/` de la version, avant le rendu.
+        let mut avertissements: Vec<String> = Vec::new();
+        let mut sous_titres: Vec<SousTitre> = Vec::new();
+        if analyser {
+            let (base, p, comp) = (
+                dossier.clone(),
+                projet.to_path_buf(),
+                unite.composition.clone(),
+            );
+            let regles = calcul::regles_pour(unite.format);
+            let sonde = ffprobe.clone();
+            let calcule = tokio::task::spawn_blocking(move || {
+                calcul::calculer(&base, &p, &comp, &regles, Some(&sonde))
             })
             .await
             .map_err(|e| ErreurRendu::Io {
-                contexte: "réservation de la version".into(),
+                contexte: "calcul des sous-titres".into(),
                 source: std::io::Error::other(e.to_string()),
-            })??;
-            let dossier = projet.join("rendus").join(format!("v{}", version.numero));
-            let mut finis = 0usize;
-            for (format, composition) in compositions {
-                let nom = format!("{}.mp4", nom_de_format(format));
-                let (qualite, resolution) = match demande.qualite {
-                    Qualite::Brouillon => ("draft", None),
-                    Qualite::Hd1080 => ("delivery", None),
-                    Qualite::Uhd4k => ("delivery", preset_4k(format)),
-                };
-                let options = Options {
-                    qualite,
-                    plage: None,
-                    resolution,
-                };
-                let garde = |v: &Version, finis: usize| (finis > 0).then(|| Box::new(v.clone()));
-                let fin = rendre_un(
-                    cmd,
-                    projet,
-                    format,
-                    &composition,
-                    &dossier,
-                    &nom,
-                    options,
-                    &progression,
-                    &annulation,
-                )
-                .await;
-                match fin {
-                    Ok(taille) => {
-                        finis += 1;
-                        version = versions::ajouter_fichier(
-                            projet,
-                            version.numero,
-                            FichierRendu {
-                                format,
-                                fichier: nom,
-                                duree_s: None,
-                                taille: Some(taille),
-                            },
-                        )?;
-                    }
-                    Err(e) => {
-                        if finis == 0 {
-                            // Pas de version vide : on retire celle qu'on vient de réserver.
-                            let _ = fs::remove_dir_all(&dossier);
-                        }
-                        return Err(avec_version(e, garde(&version, finis)));
-                    }
+            })?;
+            for s in calcule.sources {
+                if !sources.contains(&s) {
+                    sources.push(s);
                 }
             }
-            Ok(ResultatRendu::Version(version))
+            avertissements = calcule.avertissements;
+            if mode.is_some() {
+                sous_titres = calcule.sous_titres;
+                if sous_titres.is_empty() && avertissements.is_empty() {
+                    avertissements.push(format!(
+                        "Aucun sous-titre pour {} : les sources n'ont pas de parole transcrite.",
+                        unite.libelle()
+                    ));
+                }
+            }
         }
+        let a_graver = incruste && !sous_titres.is_empty();
+
+        let (qualite, resolution) = match demande.qualite {
+            Qualite::Brouillon => ("draft", None),
+            Qualite::Hd1080 => ("delivery", None),
+            Qualite::Uhd4k => ("delivery", preset_4k(unite.format)),
+        };
+        let options = Options {
+            qualite,
+            plage: None,
+            resolution,
+            part_hyperframes: if a_graver {
+                PART_HYPERFRAMES_AVEC_GRAVURE
+            } else {
+                1.0
+            },
+        };
+        let taille = match rendre_un(cmd, projet, unite, options, progression, annulation).await {
+            Ok(t) => t,
+            Err(e) => return Err(echec(e, &version, finis)),
+        };
+
+        let mp4 = unite.dossier.join(&unite.nom);
+        let mut taille = taille;
+        if a_graver {
+            let suite = |f: f32| {
+                let fraction =
+                    PART_HYPERFRAMES_AVEC_GRAVURE + (1.0 - PART_HYPERFRAMES_AVEC_GRAVURE) * f;
+                unite.emettre(
+                    progression,
+                    EtapeRendu::Encodage,
+                    Some(fraction.min(0.99)),
+                    Some("Gravure des sous-titres…".into()),
+                );
+            };
+            suite(0.0);
+            let fin = gravure::graver(
+                &ffmpeg,
+                &ffprobe,
+                &mp4,
+                &sous_titres,
+                demande.qualite,
+                suite,
+                annulation,
+            )
+            .await;
+            if let Err(e) = fin {
+                let _ = fs::remove_file(&mp4);
+                let e = erreur_gravure(e);
+                match &e {
+                    ErreurRendu::Annule { .. } => {
+                        unite.emettre(progression, EtapeRendu::Echec, None, Some("Annulé.".into()));
+                    }
+                    autre => unite.emettre(
+                        progression,
+                        EtapeRendu::Echec,
+                        None,
+                        Some(autre.to_string()),
+                    ),
+                }
+                return Err(echec(e, &version, finis));
+            }
+            taille = fs::metadata(&mp4).map_or(taille, |m| m.len());
+        }
+        unite.emettre(progression, EtapeRendu::Fini, Some(1.0), None);
+
+        let mut annexes = Vec::new();
+        if mode.is_some_and(ModeSousTitres::fichier) && !sous_titres.is_empty() {
+            let rel_srt = format!("{}.srt", unite.rel.trim_end_matches(".mp4"));
+            let srt = dossier.join(&rel_srt);
+            match fs::write(&srt, ecrire_srt(&sous_titres)) {
+                Ok(()) => annexes.push(rel_srt),
+                Err(e) => avertissements.push(format!(
+                    "Impossible d'écrire les sous-titres de {} : {e}.",
+                    unite.libelle()
+                )),
+            }
+        }
+        version = versions::ajouter_fichier(
+            projet,
+            version.numero,
+            FichierRendu {
+                format: unite.format,
+                fichier: unite.rel.clone(),
+                duree_s: None,
+                taille: Some(taille),
+            },
+        )?;
+        version = versions::ajouter_annexes(projet, version.numero, &annexes, &avertissements)?;
     }
+
+    if demande.transcription {
+        let (p, d, s) = (projet.to_path_buf(), dossier.clone(), sources);
+        let (fichiers, avertissements) =
+            tokio::task::spawn_blocking(move || transcriptions::copier(&p, &d, &s))
+                .await
+                .map_err(|e| ErreurRendu::Io {
+                    contexte: "copie des transcriptions".into(),
+                    source: std::io::Error::other(e.to_string()),
+                })?;
+        let mut avertissements = avertissements;
+        if fichiers.is_empty() && avertissements.is_empty() {
+            avertissements
+                .push("Aucune source dans le film : pas de transcription à joindre.".into());
+        }
+        version = versions::ajouter_annexes(projet, version.numero, &fichiers, &avertissements)?;
+    }
+    Ok(ResultatRendu::Version(version))
 }
 
 fn avec_version(e: ErreurRendu, v: Option<Box<Version>>) -> ErreurRendu {
@@ -400,6 +753,10 @@ fn avec_version(e: ErreurRendu, v: Option<Box<Version>>) -> ErreurRendu {
             ErreurRendu::SortieAbsente { format, version: v }
         }
         ErreurRendu::Annule { .. } => ErreurRendu::Annule { version: v },
+        ErreurRendu::Gravure { message, .. } => ErreurRendu::Gravure {
+            message,
+            version: v,
+        },
         autre => autre,
     }
 }
@@ -422,6 +779,11 @@ fn preset_4k(f: Format) -> Option<&'static str> {
         Format::Carre => Some("square-4k"),
         Format::Portrait => None,
     }
+}
+
+/// Composition d'un format : voir [`compositions_de`].
+pub(crate) fn composition_du_format(projet: &Path, format: Format) -> Result<String, ErreurRendu> {
+    compositions_de(projet, &[format]).map(|mut v| v.remove(0).1)
 }
 
 /// Composition de chaque format : `scenes/<fmt>/index.html`, ou `scenes/index.html` pour le format
@@ -461,39 +823,41 @@ struct Options {
     /// Essai : durée en secondes (`--start 0 --end N`).
     plage: Option<u32>,
     resolution: Option<&'static str>,
+    /// Part de la barre donnée à HyperFrames (1 : tout ; moins : une gravure suit).
+    part_hyperframes: f32,
 }
 
-/// Rend un format dans `dossier/nom`. Renvoie la taille du fichier. Le fichier partiel est
-/// supprimé dans tous les cas d'échec.
-#[allow(clippy::too_many_arguments)]
+/// Rend une vidéo dans `unite.dossier/unite.nom`. Renvoie la taille du fichier. Le fichier partiel est
+/// supprimé dans tous les cas d'échec. L'étape `Fini` est émise par l'appelant (une gravure peut suivre) ;
+/// l'échec, lui, est annoncé ici.
 async fn rendre_un(
     cmd: &CommandeHyperframes,
     projet: &Path,
-    format: Format,
-    composition: &str,
-    dossier: &Path,
-    nom: &str,
+    unite: &Unite,
     options: Options,
-    progression: &Arc<dyn Fn(ProgressionRendu) + Send + Sync>,
+    progression: &Rapport,
     annulation: &Annulation,
 ) -> Result<u64, ErreurRendu> {
-    let finale = dossier.join(nom);
-    let partiel = dossier.join(format!(".{}.partiel.mp4", nom_de_format(format)));
+    let format = unite.format;
+    let finale = unite.dossier.join(&unite.nom);
+    let partiel = unite.dossier.join(&unite.partiel);
     let _ = fs::remove_file(&partiel);
 
-    let emettre = |etape, fraction: Option<f32>, message: Option<String>| {
-        progression(ProgressionRendu {
-            format,
-            etape,
-            fraction,
-            message,
-        });
-    };
-    emettre(EtapeRendu::Preparation, Some(0.0), None);
+    unite.emettre(progression, EtapeRendu::Preparation, Some(0.0), None);
+
+    // La progression de la CLI porte le nom du clip et ne remplit que sa part de la barre.
+    let part = options.part_hyperframes;
+    let clip = unite.clip.clone();
+    let suite = progression.clone();
+    let progression_cli: Rapport = Arc::new(move |mut p: ProgressionRendu| {
+        p.clip.clone_from(&clip);
+        p.fraction = p.fraction.map(|f| f * part);
+        suite(p);
+    });
 
     let mut args: Vec<OsString> = cmd.args.iter().map(OsString::from).collect();
     args.extend(["render".into(), projet.as_os_str().to_owned()]);
-    args.extend(["--composition".into(), composition.into()]);
+    args.extend(["--composition".into(), unite.composition.clone().into()]);
     args.extend(["--output".into(), partiel.as_os_str().to_owned()]);
     args.extend([
         "--format".into(),
@@ -513,7 +877,7 @@ async fn rendre_un(
         args.extend(["--resolution".into(), r.into()]);
     }
 
-    let resultat = lancer(cmd, &args, projet, format, progression, annulation).await;
+    let resultat = lancer(cmd, &args, projet, format, &progression_cli, annulation).await;
     let issue = match resultat {
         Ok(()) => match fs::metadata(&partiel) {
             Ok(m) if m.len() > 0 => fs::rename(&partiel, &finale)
@@ -528,9 +892,11 @@ async fn rendre_un(
     };
     let _ = fs::remove_file(&partiel);
     match &issue {
-        Ok(_) => emettre(EtapeRendu::Fini, Some(1.0), None),
-        Err(ErreurRendu::Annule { .. }) => emettre(EtapeRendu::Echec, None, Some("Annulé.".into())),
-        Err(e) => emettre(EtapeRendu::Echec, None, Some(e.to_string())),
+        Ok(_) => {}
+        Err(ErreurRendu::Annule { .. }) => {
+            unite.emettre(progression, EtapeRendu::Echec, None, Some("Annulé.".into()));
+        }
+        Err(e) => unite.emettre(progression, EtapeRendu::Echec, None, Some(e.to_string())),
     }
     issue
 }
@@ -760,6 +1126,7 @@ impl Suivi {
         self.maxi = self.maxi.max(f);
         ProgressionRendu {
             format: self.format,
+            clip: None,
             etape: self.etape,
             fraction: Some(self.maxi),
             message,

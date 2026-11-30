@@ -11,6 +11,10 @@ export type ProgressionRendu = {
  */
 format: Format, 
 /**
+ * Nom du clip en cours (`format` est alors celui de sa composition) ; absent pour un format.
+ */
+clip?: string, 
+/**
  * Étape.
  */
 etape: EtapeRendu, 

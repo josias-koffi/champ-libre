@@ -84,6 +84,15 @@ pub struct Version {
     /// Vidéos produites, ajoutées au fur et à mesure du rendu.
     #[serde(default)]
     pub fichiers: Vec<FichierRendu>,
+    /// Autres fichiers produits par le rendu (sous-titres `.srt`, transcriptions), chemins relatifs
+    /// à `rendus/vN`. Absent des anciennes versions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub annexes: Vec<String>,
+    /// Ce que le rendu a signalé sans s'arrêter (« sous-titres partiels : … »).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<Vec<String>>"))]
+    pub avertissements: Vec<String>,
     /// Champs inconnus, gardés tels quels.
     #[serde(flatten)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -185,6 +194,8 @@ fn version_de_secours(projet: &Path, numero: u32) -> Version {
         origine: OrigineVersion::Rendu,
         note: None,
         fichiers: Vec::new(),
+        annexes: Vec::new(),
+        avertissements: Vec::new(),
         autres: Map::new(),
     }
 }
@@ -258,6 +269,8 @@ pub fn reserver(
         origine,
         note,
         fichiers: Vec::new(),
+        annexes: Vec::new(),
+        avertissements: Vec::new(),
         autres: Map::new(),
     };
     ecrire_version(projet, &version)?;
@@ -276,6 +289,28 @@ pub fn ajouter_fichier(
     match v.fichiers.iter_mut().find(|f| f.fichier == fichier.fichier) {
         Some(existant) => *existant = fichier,
         None => v.fichiers.push(fichier),
+    }
+    ecrire_version(projet, &v)?;
+    Ok(v)
+}
+
+/// Ajoute à une version des annexes (sans doublon) et des avertissements.
+pub fn ajouter_annexes(
+    projet: &Path,
+    numero: u32,
+    annexes: &[String],
+    avertissements: &[String],
+) -> Result<Version, ErreurVersions> {
+    let mut v = lire_version_strict(projet, numero)?;
+    for a in annexes {
+        if !v.annexes.contains(a) {
+            v.annexes.push(a.clone());
+        }
+    }
+    for a in avertissements {
+        if !v.avertissements.contains(a) {
+            v.avertissements.push(a.clone());
+        }
     }
     ecrire_version(projet, &v)?;
     Ok(v)

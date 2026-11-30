@@ -21,7 +21,8 @@ use champ_core::versions;
 use champ_render::hyperframes;
 use champ_render::pack::{self, Annulation, Composant, RechercheSysteme};
 use champ_render::rendu::{
-    rendre, DemandeRendu, EtapeRendu, GenreRendu, ProgressionRendu, Qualite, ResultatRendu,
+    rendre, DemandeRendu, EtapeRendu, GenreRendu, ModeSousTitres, ProgressionRendu, Qualite,
+    ResultatRendu,
 };
 
 /// Durée de la composition d'exemple, en secondes.
@@ -136,6 +137,9 @@ async fn rendu_reel_de_l_exemple() {
             formats: vec![Format::Paysage],
             qualite: Qualite::Brouillon,
             note: None,
+            sous_titres: None,
+            clips: Vec::new(),
+            transcription: false,
         },
         rapport(events.clone()),
         Annulation::new(),
@@ -166,6 +170,9 @@ async fn rendu_reel_de_l_exemple() {
             formats: vec![Format::Paysage, Format::Vertical],
             qualite: Qualite::Brouillon,
             note: Some("test réel".into()),
+            sous_titres: None,
+            clips: Vec::new(),
+            transcription: false,
         },
         rapport(events.clone()),
         Annulation::new(),
@@ -210,5 +217,111 @@ async fn rendu_reel_de_l_exemple() {
 
     // Aucun fichier provisoire ne traîne.
     assert!(!projet.path().join("rendus/v1/.16x9.partiel.mp4").exists());
+
+    // 4. Sous-titres (gravés et .srt), un clip et la transcription. La source est un petit mp4 généré
+    // avec le FFmpeg du pack ; le 16:9 reçoit un plan de cette source, le clip `teaser` aussi.
+    let ffmpeg = chemins.ffmpeg.clone().expect("ffmpeg du pack");
+    fs::create_dir_all(projet.path().join("sources")).unwrap();
+    let source = projet.path().join("sources/entretien.mp4");
+    let ok = Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=640x360:rate=30",
+        ])
+        .args([
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440",
+            "-t",
+            "2",
+            "-shortest",
+        ])
+        .args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"])
+        .arg(&source)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "génération de la source");
+    let paysage = projet.path().join("scenes/16x9/index.html");
+    let html = fs::read_to_string(&paysage).unwrap();
+    let plan = r#"<video id="plan-a" class="clip" src="../../sources/entretien.mp4" playsinline
+          data-start="0" data-media-start="0" data-duration="2" data-track-index="2"
+          style="position:absolute;left:0;top:0;width:640px;height:360px"></video>
+        <h1 "#;
+    fs::write(&paysage, html.replacen("<h1 ", plan, 1)).unwrap();
+    let r = rendre(
+        &cmd,
+        projet.path(),
+        DemandeRendu {
+            genre: GenreRendu::Complet,
+            formats: vec![Format::Paysage],
+            qualite: Qualite::Brouillon,
+            note: Some("sous-titres".into()),
+            sous_titres: Some(ModeSousTitres::LesDeux),
+            clips: vec!["teaser".into()],
+            transcription: true,
+        },
+        rapport(events.clone()),
+        Annulation::new(),
+    )
+    .await
+    .expect("rendu avec sous-titres et clip");
+    let ResultatRendu::Version(v) = r else {
+        panic!("une version attendue");
+    };
+    assert_eq!(v.numero, 2);
+    assert!(v.avertissements.is_empty(), "{:?}", v.avertissements);
+    let noms: Vec<&str> = v.fichiers.iter().map(|f| f.fichier.as_str()).collect();
+    assert_eq!(noms, ["16x9.mp4", "clips/teaser.mp4"]);
+    let v2 = projet.path().join("rendus/v2");
+    for (fichier, attendu) in [
+        ("16x9.mp4", (1920, 1080)),
+        ("clips/teaser.mp4", (1080, 1920)),
+    ] {
+        let (l, h, d) = sonder(&ffprobe, &v2.join(fichier));
+        println!("v2/{fichier} : {l}x{h}, {d:.3} s");
+        assert_eq!((l, h), attendu, "taille de {fichier}");
+        assert!(
+            (DUREE_EXEMPLE - 0.3..=DUREE_EXEMPLE + 0.3).contains(&d),
+            "{fichier} : {d}"
+        );
+    }
+    for srt in ["16x9.srt", "clips/teaser.srt"] {
+        let t = fs::read_to_string(v2.join(srt)).unwrap();
+        assert!(t.contains("Bonjour tout le monde"), "{srt} : {t}");
+    }
+    for a in [
+        "transcriptions/entretien.mp4.json",
+        "transcriptions/entretien.mp4.txt",
+    ] {
+        assert!(v2.join(a).is_file(), "{a} manquant");
+    }
+    // Les mp4 gravés gardent leur audio (copié) et restent en H.264.
+    let flux = Command::new(&ffprobe)
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream=codec_name",
+            "-of",
+            "csv=p=0",
+        ])
+        .arg(v2.join("16x9.mp4"))
+        .output()
+        .unwrap();
+    let flux = String::from_utf8_lossy(&flux.stdout).into_owned();
+    assert!(flux.contains("h264") && flux.contains("aac"), "{flux}");
+    assert!(events
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|p| p.clip.as_deref() == Some("teaser")));
+    assert!(!v2.join("clips/.clip-teaser.partiel.mp4").exists());
     println!("progression : {} événements", events.lock().unwrap().len());
 }

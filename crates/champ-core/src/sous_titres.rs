@@ -33,7 +33,8 @@ impl MotHorodate {
 }
 
 /// Un sous-titre : un intervalle et une ou deux lignes.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct SousTitre {
     pub debut_s: f64,
     pub fin_s: f64,

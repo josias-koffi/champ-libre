@@ -27,4 +27,13 @@ note?: string,
 /**
  * Vidéos produites, ajoutées au fur et à mesure du rendu.
  */
-fichiers: Array<FichierRendu>, };
+fichiers: Array<FichierRendu>, 
+/**
+ * Autres fichiers produits par le rendu (sous-titres `.srt`, transcriptions), chemins relatifs
+ * à `rendus/vN`. Absent des anciennes versions.
+ */
+annexes?: Array<string>, 
+/**
+ * Ce que le rendu a signalé sans s'arrêter (« sous-titres partiels : … »).
+ */
+avertissements?: Array<string>, };

@@ -803,6 +803,8 @@ pub fn run() {
             rendu_estimer,
             versions_lister,
             essais_lister,
+            rendu::clips_lister,
+            rendu::sous_titres_apercu,
             version_revenir,
             sources::sources_importer,
             sources::sources_etat,

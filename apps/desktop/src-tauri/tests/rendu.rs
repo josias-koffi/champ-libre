@@ -116,6 +116,9 @@ fn demande(genre: GenreRendu, formats: &[Format]) -> DemandeRendu {
         formats: formats.to_vec(),
         qualite: Qualite::Hd1080,
         note: None,
+        sous_titres: None,
+        clips: Vec::new(),
+        transcription: false,
     }
 }
 

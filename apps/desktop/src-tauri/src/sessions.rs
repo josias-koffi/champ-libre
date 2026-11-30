@@ -31,9 +31,11 @@ use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
 use champ_mcp::{
     AppelOutil, DemandeApercu, DemandeChoix, DemandeRendre, GenreDemande, Gestionnaire,
-    OptionChoix, QualiteDemandee, Relais,
+    OptionChoix, QualiteDemandee, Relais, SousTitresDemandes,
 };
-use champ_render::rendu::{nom_de_format, DemandeRendu, GenreRendu, Qualite, ResultatRendu};
+use champ_render::rendu::{
+    nom_de_format, DemandeRendu, GenreRendu, ModeSousTitres, Qualite, ResultatRendu,
+};
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::{oneshot, watch};
@@ -660,6 +662,9 @@ impl ProjetEtat {
                 formats: formats.clone(),
                 qualite: Qualite::Brouillon,
                 note: None,
+                sous_titres: None,
+                clips: Vec::new(),
+                transcription: false,
             },
             GenreDemande::Complet { qualite } => {
                 if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
@@ -676,6 +681,13 @@ impl ProjetEtat {
                         QualiteDemandee::Uhd4k => Qualite::Uhd4k,
                     },
                     note: d.note,
+                    sous_titres: d.sous_titres.map(|m| match m {
+                        SousTitresDemandes::Incrustes => ModeSousTitres::Incrustes,
+                        SousTitresDemandes::Fichier => ModeSousTitres::Fichier,
+                        SousTitresDemandes::LesDeux => ModeSousTitres::LesDeux,
+                    }),
+                    clips: d.clips,
+                    transcription: false,
                 }
             }
         };

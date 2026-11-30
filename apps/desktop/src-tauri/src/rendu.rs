@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use champ_core::projet::Format;
+use champ_core::sous_titres::SousTitre;
 use champ_core::versions::{self, Version};
 use champ_render::pack::{
     Annulation, Composant, EtapePack, EtatComposant, EtatPack, Progression as ProgressionPack,
@@ -24,9 +25,11 @@ use champ_render::rendu::{
     self, nom_de_format, DemandeRendu, ErreurRendu, ProgressionRendu, ResultatRendu,
 };
 use serde::Serialize;
+use tauri::State;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+use crate::espace::EtatEspace;
 use crate::moteur::Fournisseur;
 
 /// Ce qui est prêt et ce qui manque pour rendre.
@@ -660,6 +663,51 @@ fn format_du_nom(nom: &str) -> Option<Format> {
     .find(|f| sans.ends_with(&format!("-{}", nom_de_format(*f))))
 }
 
+/// Les clips du projet (`scenes/clips/<nom>/index.html`), à mettre dans `DemandeRendu.clips`.
+pub fn clips_lister_dans(dossier: &Path) -> Vec<String> {
+    rendu::lister_clips(dossier)
+}
+
+/// Les clips du projet, par ordre alphabétique (vide s'il n'y en a pas).
+#[tauri::command]
+pub async fn clips_lister(
+    projet: String,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<String>, String> {
+    let (_, dossier) = espace.dossier_projet(&projet)?;
+    Ok(clips_lister_dans(&dossier))
+}
+
+/// Les sous-titres du format, calculés depuis la composition actuelle (`scenes/`) et les transcriptions
+/// corrigées, dans le temps du film : de quoi les afficher par-dessus l'aperçu. Vide s'il n'y a rien à
+/// sous-titrer (aucun clip de source, ou sources pas transcrites).
+#[tauri::command]
+pub async fn sous_titres_apercu(
+    projet: String,
+    format: Format,
+    moteur: State<'_, MoteurRendu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<Vec<SousTitre>, String> {
+    let (_, dossier) = espace.dossier_projet(&projet)?;
+    let ffprobe = moteur.fournisseur().chemins().ffprobe;
+    sous_titres_apercu_dans(dossier, format, ffprobe).await
+}
+
+/// Cœur de [`sous_titres_apercu`], sans la fenêtre.
+pub async fn sous_titres_apercu_dans(
+    dossier: std::path::PathBuf,
+    format: Format,
+    ffprobe: Option<std::path::PathBuf>,
+) -> Result<Vec<SousTitre>, String> {
+    tokio::task::spawn_blocking(move || {
+        champ_render::sous_titres::sous_titres_apercu_avec(&dossier, format, ffprobe.as_deref())
+            .map(|c| c.sous_titres)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 struct ErreurTache {
     message: String,
     annule: bool,
@@ -680,9 +728,9 @@ impl ErreurTache {
         let message = e.to_string();
         let (annule, version) = match e {
             ErreurRendu::Annule { version } => (true, version),
-            ErreurRendu::Echec { version, .. } | ErreurRendu::SortieAbsente { version, .. } => {
-                (false, version)
-            }
+            ErreurRendu::Echec { version, .. }
+            | ErreurRendu::SortieAbsente { version, .. }
+            | ErreurRendu::Gravure { version, .. } => (false, version),
             _ => (false, None),
         };
         Self {
@@ -713,6 +761,40 @@ mod tests {
         );
         assert_eq!(format_du_nom("n-importe-quoi.mp4"), None);
         assert_eq!(format_du_nom("16x9.txt"), None);
+    }
+
+    #[tokio::test]
+    async fn clips_et_sous_titres_de_l_apercu() {
+        let t = tempfile::tempdir().unwrap();
+        let ecrire = |rel: &str, contenu: &str| {
+            let p = t.path().join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, contenu).unwrap();
+        };
+        ecrire(
+            "projet.json",
+            r#"{"version":1,"nom":"x","formats":["16:9"]}"#,
+        );
+        ecrire("scenes/clips/teaser/index.html", "<html></html>");
+        ecrire(
+            "scenes/index.html",
+            r#"<video src="../sources/a.mp4" data-start="0" data-duration="3"></video>"#,
+        );
+        ecrire(
+            "transcriptions/a.mp4.json",
+            r#"{"langue":"fr","modele":"x","duree_s":3.0,"mots":[{"texte":"Salut","debut_s":0.0,"fin_s":1.0,"proba":1.0},{"texte":"tout","debut_s":1.0,"fin_s":1.5,"proba":1.0},{"texte":"le","debut_s":1.5,"fin_s":1.8,"proba":1.0},{"texte":"monde.","debut_s":1.8,"fin_s":2.5,"proba":1.0}]}"#,
+        );
+        assert_eq!(clips_lister_dans(t.path()), ["teaser"]);
+        let s = sous_titres_apercu_dans(t.path().to_path_buf(), Format::Paysage, None)
+            .await
+            .unwrap();
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].lignes, ["Salut tout le monde."]);
+        // Format sans composition : une phrase claire.
+        let e = sous_titres_apercu_dans(t.path().to_path_buf(), Format::Vertical, None)
+            .await
+            .unwrap_err();
+        assert!(e.contains("9:16"), "{e}");
     }
 
     #[test]
