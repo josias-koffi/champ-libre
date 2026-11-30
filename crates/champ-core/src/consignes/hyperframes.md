@@ -56,6 +56,7 @@ mon-projet/
       </section>
     </div>
     <script>
+      window.__timelines = window.__timelines || {};
       const tl = gsap.timeline({ paused: true });
       tl.from("#titre", { y: 48, opacity: 0, duration: 0.6, ease: "power3.out" }, 0.2);
       window.__timelines["principal"] = tl;
@@ -101,7 +102,8 @@ Règles :
 ## 4. La timeline
 
 - Une seule timeline par composition, créée en pause : `gsap.timeline({ paused: true })`.
-- Enregistre-la sous la clé qui est exactement le `data-composition-id` de la racine :
+- Enregistre-la sous la clé qui est exactement le `data-composition-id` de la racine, après
+  `window.__timelines = window.__timelines || {};` (sans cette ligne, l'aperçu reste figé) :
   `window.__timelines["principal"] = tl;`. Si tu la construis après `document.fonts.ready`, enregistre-la à
   la fin, une fois les animations ajoutées. Une timeline vide enregistrée trop tôt donne une vidéo vide.
 - Ne lance jamais `tl.play()`. Ne crée pas de tween vide juste pour allonger la durée : utilise `data-duration`.
