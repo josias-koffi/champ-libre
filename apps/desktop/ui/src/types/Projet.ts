@@ -23,6 +23,10 @@ nom: string,
  */
 marque?: string | null, 
 /**
+ * Template d'origine (nom de son dossier dans `templates/`), si le projet est parti d'un template.
+ */
+template?: string, 
+/**
  * Formats d'export souhaités (par défaut : 16:9).
  */
 formats: Array<Format>, 

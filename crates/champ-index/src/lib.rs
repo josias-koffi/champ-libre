@@ -1,4 +1,4 @@
-//! Index SQLite (FTS5) des projets, marques et transcriptions : un simple cache, reconstruit depuis le disque.
+//! Index SQLite (FTS5) des projets, marques, templates et transcriptions : un simple cache, reconstruit depuis le disque.
 //!
 //! Le disque fait foi. La base peut être supprimée sans perte : [`Index::reconstruire`] la remplit de
 //! nouveau. La crate reçoit seulement un chemin de fichier ; le choix du dossier de cache de l'app se fait
@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 
 use champ_core::marques::{Marque, DOSSIER_MARQUES, FICHIER_MARQUE};
 use champ_core::projet::{self, FICHIER_PROJET};
+use champ_core::templates::{Template, DOSSIER_TEMPLATES, FICHIER_TEMPLATE};
 use rusqlite::{params, Connection, Transaction};
 use serde::{Deserialize, Serialize};
 
 /// Version du schéma. Si la version enregistrée diffère, tout est supprimé puis recréé (c'est un cache).
-const VERSION_SCHEMA: i64 = 3;
+const VERSION_SCHEMA: i64 = 4;
 
 /// Durée visée d'un passage, en secondes : on coupe à la fin d'une phrase passé le minimum, et de force
 /// passé le maximum.
@@ -63,6 +64,18 @@ pub struct ResultatMarque {
     /// Dossier de la marque relatif à la racine, séparateur `/` (ex. `marques/atelier-lumen`).
     pub dossier: String,
     /// Nom affiché de la marque.
+    pub nom: String,
+    /// Extrait de la zone qui correspond, mots trouvés entre `[` et `]`.
+    pub extrait: String,
+}
+
+/// Un template trouvé par [`Index::chercher_templates`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ResultatTemplate {
+    /// Dossier du template relatif à la racine, séparateur `/` (ex. `templates/serie-formation`).
+    pub dossier: String,
+    /// Nom affiché du template.
     pub nom: String,
     /// Extrait de la zone qui correspond, mots trouvés entre `[` et `]`.
     pub extrait: String,
@@ -134,6 +147,8 @@ impl Index {
                  DROP TABLE IF EXISTS projets;
                  DROP TABLE IF EXISTS marques_fts;
                  DROP TABLE IF EXISTS marques;
+                 DROP TABLE IF EXISTS templates_fts;
+                 DROP TABLE IF EXISTS templates;
                  CREATE TABLE meta (version INTEGER NOT NULL);
                  CREATE TABLE projets (
                      chemin_relatif TEXT PRIMARY KEY,
@@ -158,6 +173,18 @@ impl Index {
                  );
                  CREATE VIRTUAL TABLE marques_fts USING fts5(
                      nom, dossier_nom, ton, regles, couleurs, polices,
+                     tokenize = 'unicode61 remove_diacritics 2'
+                 );
+                 CREATE TABLE templates (
+                     dossier TEXT PRIMARY KEY,
+                     nom TEXT NOT NULL,
+                     description TEXT NOT NULL,
+                     notes TEXT NOT NULL,
+                     emplacements TEXT NOT NULL,
+                     mis_a_jour INTEGER NOT NULL
+                 );
+                 CREATE VIRTUAL TABLE templates_fts USING fts5(
+                     nom, dossier_nom, description, notes, emplacements,
                      tokenize = 'unicode61 remove_diacritics 2'
                  );
                  CREATE VIRTUAL TABLE passages_fts USING fts5(
@@ -188,6 +215,7 @@ impl Index {
             indexer_passages_projet(&tx, racine, chemin)?;
         }
         remplir_marques(&tx, &racine.join(DOSSIER_MARQUES))?;
+        remplir_templates(&tx, &racine.join(DOSSIER_TEMPLATES))?;
         tx.commit()?;
         Ok(())
     }
@@ -232,6 +260,76 @@ impl Index {
         retirer_marque_tx(&tx, &dossier)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Vide la table des templates et la remplit depuis `dossier_templates` (normalement
+    /// `<dossier de travail>/templates`). Les projets et les marques ne sont pas touchés. Un dossier absent
+    /// donne un index de templates vide. Les templates sont toujours stockés sous `templates/<dossier>`.
+    pub fn reconstruire_templates(&mut self, dossier_templates: &Path) -> ResultatIndex<()> {
+        let tx = self.conn.transaction()?;
+        remplir_templates(&tx, dossier_templates)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Indexe (ou met à jour) un template en relisant son `template.json` dans
+    /// `racine/templates/<dossier>`. `dossier` s'écrit `serie-formation` ou `templates/serie-formation`.
+    /// Si le fichier a disparu ou est illisible, le template est retiré de l'index, sans erreur.
+    pub fn indexer_template(&mut self, racine: &Path, dossier: &str) -> ResultatIndex<()> {
+        let Some(dossier) = dossier_template(dossier) else {
+            return Ok(());
+        };
+        let fichier = racine
+            .join(DOSSIER_TEMPLATES)
+            .join(nom_du_dossier(&dossier))
+            .join(FICHIER_TEMPLATE);
+        let tx = self.conn.transaction()?;
+        match lire_template(&fichier) {
+            Some(template) => inserer_template(&tx, &dossier, &template)?,
+            None => retirer_template_tx(&tx, &dossier)?,
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Retire un template de l'index (`serie-formation` ou `templates/serie-formation`).
+    pub fn retirer_template(&mut self, dossier: &str) -> ResultatIndex<()> {
+        let Some(dossier) = dossier_template(dossier) else {
+            return Ok(());
+        };
+        let tx = self.conn.transaction()?;
+        retirer_template_tx(&tx, &dossier)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Cherche des templates par nom, nom de dossier, description, notes ou emplacements (identifiant,
+    /// description, exemple). Mêmes règles de saisie que [`Index::chercher`] : préfixes, accents et casse
+    /// ignorés, jamais d'erreur sur une saisie.
+    pub fn chercher_templates(
+        &self,
+        texte: &str,
+        limite: usize,
+    ) -> ResultatIndex<Vec<ResultatTemplate>> {
+        let Some(requete) = requete_fts(texte) else {
+            return Ok(Vec::new());
+        };
+        let mut req = self.conn.prepare(
+            "SELECT t.dossier, t.nom, snippet(templates_fts, -1, '[', ']', '…', 12)
+             FROM templates_fts
+             JOIN templates t ON t.rowid = templates_fts.rowid
+             WHERE templates_fts MATCH ?1
+             ORDER BY bm25(templates_fts), t.dossier
+             LIMIT ?2",
+        )?;
+        let lignes = req.query_map(params![requete, limite as i64], |l| {
+            Ok(ResultatTemplate {
+                dossier: l.get(0)?,
+                nom: l.get(1)?,
+                extrait: l.get(2)?,
+            })
+        })?;
+        Ok(lignes.collect::<Result<_, _>>()?)
     }
 
     /// Cherche des marques par nom, nom de dossier, ton, texte d'une règle (actives ou non), nom d'une
@@ -589,6 +687,113 @@ fn retirer_marque_tx(tx: &Transaction, dossier: &str) -> rusqlite::Result<()> {
         [dossier],
     )?;
     tx.execute("DELETE FROM marques WHERE dossier = ?1", [dossier])?;
+    Ok(())
+}
+
+/// `serie-formation` ou `templates/serie-formation` donne `templates/serie-formation` ; `None` si vide,
+/// caché ou plus profond.
+fn dossier_template(dossier: &str) -> Option<String> {
+    let d = normaliser(dossier);
+    let d = d
+        .strip_prefix(&format!("{DOSSIER_TEMPLATES}/"))
+        .unwrap_or(&d);
+    (!d.is_empty() && !d.contains('/') && !d.starts_with('.'))
+        .then(|| format!("{DOSSIER_TEMPLATES}/{d}"))
+}
+
+/// Lit un `template.json` ; `None` s'il manque ou est illisible.
+fn lire_template(fichier: &Path) -> Option<Template> {
+    let texte = fs::read_to_string(fichier).ok()?;
+    serde_json::from_str::<Template>(&texte).ok()
+}
+
+/// Vide les templates et les relit depuis `dossier_templates`. Un dossier absent ou illisible : aucun template.
+fn remplir_templates(tx: &Transaction, dossier_templates: &Path) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM templates_fts", [])?;
+    tx.execute("DELETE FROM templates", [])?;
+    let Ok(entrees) = fs::read_dir(dossier_templates) else {
+        return Ok(());
+    };
+    let mut noms: Vec<String> = entrees
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    noms.sort();
+    for nom in noms {
+        if let Some(template) = lire_template(&dossier_templates.join(&nom).join(FICHIER_TEMPLATE))
+        {
+            inserer_template(tx, &format!("{DOSSIER_TEMPLATES}/{nom}"), &template)?;
+        }
+    }
+    Ok(())
+}
+
+/// Insère ou met à jour un template et sa ligne FTS (même `rowid`).
+fn inserer_template(tx: &Transaction, dossier: &str, template: &Template) -> rusqlite::Result<()> {
+    let nom = if template.nom.trim().is_empty() {
+        nom_du_dossier(dossier)
+    } else {
+        template.nom.trim()
+    };
+    let description = template.description.trim();
+    let notes = template.notes.as_deref().map_or("", str::trim);
+    let emplacements = template
+        .emplacements
+        .iter()
+        .map(|e| {
+            let mut l = format!("{} {}", e.id.trim(), e.description.trim());
+            if let Some(x) = e
+                .exemple
+                .as_deref()
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+            {
+                l.push(' ');
+                l.push_str(x);
+            }
+            l
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let maintenant = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    tx.execute(
+        "INSERT INTO templates (dossier, nom, description, notes, emplacements, mis_a_jour)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(dossier) DO UPDATE SET
+             nom = ?2, description = ?3, notes = ?4, emplacements = ?5, mis_a_jour = ?6",
+        params![dossier, nom, description, notes, emplacements, maintenant],
+    )?;
+    let rowid: i64 = tx.query_row(
+        "SELECT rowid FROM templates WHERE dossier = ?1",
+        [dossier],
+        |l| l.get(0),
+    )?;
+    tx.execute("DELETE FROM templates_fts WHERE rowid = ?1", [rowid])?;
+    tx.execute(
+        "INSERT INTO templates_fts (rowid, nom, dossier_nom, description, notes, emplacements)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            rowid,
+            nom,
+            nom_du_dossier(dossier),
+            description,
+            notes,
+            emplacements
+        ],
+    )?;
+    Ok(())
+}
+
+fn retirer_template_tx(tx: &Transaction, dossier: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM templates_fts WHERE rowid IN (SELECT rowid FROM templates WHERE dossier = ?1)",
+        [dossier],
+    )?;
+    tx.execute("DELETE FROM templates WHERE dossier = ?1", [dossier])?;
     Ok(())
 }
 
@@ -1377,7 +1582,7 @@ mod tests {
             .conn
             .query_row("SELECT version FROM meta", [], |l| l.get(0))
             .unwrap();
-        assert_eq!(v, 3);
+        assert_eq!(v, 4);
         assert!(chemins(&i, "vieux").is_empty()); // recréé vide
         assert!(i.chercher_marques("lumen", 5).unwrap().is_empty());
         i.reconstruire(t.path()).unwrap();
@@ -1405,5 +1610,87 @@ mod tests {
             .query_row("SELECT version FROM meta", [], |l| l.get(0))
             .unwrap();
         assert_eq!(v, 2);
+    }
+
+    fn template(racine: &Path, dossier: &str, json: &str) {
+        let d = racine.join(DOSSIER_TEMPLATES).join(dossier);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join(FICHIER_TEMPLATE), json).unwrap();
+    }
+
+    fn templates(i: &Index, q: &str) -> Vec<String> {
+        i.chercher_templates(q, 20)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.dossier)
+            .collect()
+    }
+
+    const SERIE: &str = r#"{"nom":"Série formation","description":"Un épisode de formation",
+        "notes":"Titre court, jamais plus de deux lignes",
+        "emplacements":[
+          {"id":"titre","genre":"texte","description":"Titre de l'épisode","ou":"scenes/index.html, #titre","exemple":"Épisode 1"},
+          {"id":"photo","genre":"media","description":"Portrait de l'intervenant","ou":"scenes/index.html, #photo"}
+        ]}"#;
+
+    #[test]
+    fn templates_reconstruction_recherche_et_reindexation() {
+        let t = TempDir::new().unwrap();
+        let r = t.path();
+        template(r, "serie-formation", SERIE);
+        template(r, "autre", r#"{"nom":"Teaser","description":"Bref"}"#);
+        template(r, "casse", "{pas du json");
+        template(r, ".cache", SERIE);
+        let mut i = index(&t);
+        // nom, description, notes, emplacements (id, description, exemple), nom de dossier
+        for q in [
+            "serie",
+            "série",
+            "formation",
+            "deux lignes",
+            "portrait",
+            "intervenant",
+            "episode",
+            "phot",
+        ] {
+            assert_eq!(templates(&i, q), ["templates/serie-formation"], "{q}");
+        }
+        assert_eq!(templates(&i, "teaser"), ["templates/autre"]);
+        assert!(templates(&i, "casse").is_empty());
+        assert!(templates(&i, "").is_empty());
+        assert!(templates(&i, "\"(*").is_empty());
+        // les templates ne se mélangent ni aux marques ni aux projets
+        assert!(marques(&i, "teaser").is_empty());
+        assert!(chemins(&i, "teaser").is_empty());
+
+        // modification
+        template(r, "autre", r#"{"nom":"Teaser","description":"Vertical"}"#);
+        assert_eq!(templates(&i, "bref"), ["templates/autre"]);
+        i.indexer_template(r, "templates/autre").unwrap();
+        assert!(templates(&i, "bref").is_empty());
+        assert_eq!(templates(&i, "vertical"), ["templates/autre"]);
+        // fiche illisible : retirée sans erreur
+        fs::write(r.join("templates/autre").join(FICHIER_TEMPLATE), "{x").unwrap();
+        i.indexer_template(r, "autre").unwrap();
+        assert!(templates(&i, "teaser").is_empty());
+        // dossier supprimé
+        fs::remove_dir_all(r.join("templates/serie-formation")).unwrap();
+        i.indexer_template(r, "serie-formation").unwrap();
+        assert!(templates(&i, "serie").is_empty());
+        // un chemin profond ou vide est ignoré
+        i.indexer_template(r, "").unwrap();
+        i.indexer_template(r, "a/b").unwrap();
+        i.retirer_template("a/b").unwrap();
+        // retrait explicite et reconstruction partielle
+        template(r, "neuf", r#"{"nom":"Neuf"}"#);
+        i.reconstruire_templates(&r.join("templates")).unwrap();
+        assert_eq!(templates(&i, "neuf"), ["templates/neuf"]);
+        i.retirer_template("neuf").unwrap();
+        assert!(templates(&i, "neuf").is_empty());
+        let n: i64 = i
+            .conn
+            .query_row("SELECT count(*) FROM templates_fts", [], |l| l.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
     }
 }

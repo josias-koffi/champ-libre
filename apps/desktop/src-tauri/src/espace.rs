@@ -168,6 +168,52 @@ fn indexer_marques(
     }
 }
 
+/// Dossier du template (`serie-formation`) touché par un chemin relatif `templates/<d>/…`.
+/// `Some(None)` : le dossier `templates/` lui-même (tout relire) ; `None` : sans rapport avec les templates.
+fn template_de_chemin(chemin: &str) -> Option<Option<&str>> {
+    let mut segments = chemin.split('/').filter(|s| !s.is_empty());
+    if segments.next()? != champ_core::templates::DOSSIER_TEMPLATES {
+        return None;
+    }
+    Some(segments.next())
+}
+
+/// Les templates à réindexer pour un événement : `Ok(dossiers)`, ou `Err(())` pour tout relire.
+fn templates_touches(evenement: &Evenement) -> Result<Vec<&str>, ()> {
+    let chemins: Vec<&str> = match evenement {
+        Evenement::Cree { chemin } | Evenement::Supprime { chemin } => vec![chemin],
+        Evenement::Renomme { de, vers } => vec![de, vers],
+        _ => Vec::new(),
+    };
+    let mut dossiers = Vec::new();
+    for c in chemins {
+        match template_de_chemin(c) {
+            None => {}
+            Some(None) => return Err(()),
+            Some(Some(d)) if !d.starts_with('.') && !dossiers.contains(&d) => dossiers.push(d),
+            Some(Some(_)) => {}
+        }
+    }
+    Ok(dossiers)
+}
+
+/// Relit les templates touchés par un événement : un template disparu est retiré de l'index.
+fn indexer_templates(
+    index: &mut Index,
+    racine: &Path,
+    evenement: &Evenement,
+) -> Result<(), ErreurIndex> {
+    match templates_touches(evenement) {
+        Ok(dossiers) => dossiers.into_iter().try_for_each(|d| {
+            // `indexer_template` retire déjà le template quand son `template.json` a disparu.
+            index.indexer_template(racine, d)
+        }),
+        Err(()) => {
+            index.reconstruire_templates(&racine.join(champ_core::templates::DOSSIER_TEMPLATES))
+        }
+    }
+}
+
 /// Met l'index à jour pour un événement du disque. En cas d'échec, on relit tout : l'index n'est qu'un cache.
 fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
     let Ok(mut index) = index.lock() else {
@@ -190,7 +236,8 @@ fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
         // La composition n'est pas dans l'index.
         Evenement::CompositionModifiee { .. } => Ok(()),
     }
-    .and_then(|()| indexer_marques(&mut index, racine, evenement));
+    .and_then(|()| indexer_marques(&mut index, racine, evenement))
+    .and_then(|()| indexer_templates(&mut index, racine, evenement));
     if let Err(e) = resultat {
         eprintln!("Index : mise à jour impossible ({e}), reconstruction complète.");
         let _ = index.reconstruire(racine);
@@ -361,6 +408,20 @@ impl EtatEspace {
         racine.relatif(&cree).map_err(|e| e.to_string())
     }
 
+    /// Dossier absolu d'un dossier de l'espace (`parent` relatif, vide pour la racine) : doit exister.
+    pub fn dossier_existant(&self, parent: &str) -> Result<PathBuf, String> {
+        let dossier = self.racine()?.resoudre(parent).map_err(|e| e.to_string())?;
+        if !dossier.is_dir() {
+            return Err(format!("« {parent} » n'est pas un dossier."));
+        }
+        Ok(dossier)
+    }
+
+    /// Chemin relatif (séparateur `/`) d'un chemin absolu situé dans le dossier de travail.
+    pub fn chemin_relatif(&self, absolu: &Path) -> Result<String, String> {
+        self.racine()?.relatif(absolu).map_err(|e| e.to_string())
+    }
+
     /// Un projet de l'espace : son chemin relatif normalisé et son dossier. Refuse un chemin hors du
     /// dossier de travail ou un dossier sans `projet.json`.
     pub fn dossier_projet(&self, chemin: &str) -> Result<(String, PathBuf), String> {
@@ -528,6 +589,29 @@ mod tests {
         std::fs::remove_dir_all(&dossier).unwrap();
         while trouve(&etat) != 0 {
             assert!(Instant::now() < fin, "marque jamais retirée");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn la_surveillance_indexe_et_retire_les_templates() {
+        let (travail, _cache, etat, _rx) = cadre();
+        let dossier = travail.path().join("templates/serie");
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::fs::write(dossier.join("template.json"), r#"{"nom":"Série lumen"}"#).unwrap();
+        let fin = Instant::now() + ATTENTE;
+        let trouve = |etat: &EtatEspace| {
+            etat.avec_index(|i| i.chercher_templates("lumen", 5))
+                .unwrap()
+                .len()
+        };
+        while trouve(&etat) == 0 {
+            assert!(Instant::now() < fin, "template jamais indexé");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::fs::remove_dir_all(&dossier).unwrap();
+        while trouve(&etat) != 0 {
+            assert!(Instant::now() < fin, "template jamais retiré");
             std::thread::sleep(Duration::from_millis(100));
         }
     }
