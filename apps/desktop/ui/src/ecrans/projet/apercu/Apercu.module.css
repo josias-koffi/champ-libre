@@ -9,3 +9,12 @@
 .timecode { padding: 0 var(--espace-1); font: 500 12px/1 var(--police-mono); color: var(--info); }
 .position { width: clamp(90px, 14vw, 200px); accent-color: var(--accent); cursor: pointer; }
 .position:disabled { cursor: not-allowed; opacity: 0.5; }
+
+.surimpression { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 7%; container-type: size; pointer-events: none; }
+.sousTitre { margin: 0; max-width: 88%; display: flex; flex-direction: column; align-items: center; text-align: center; font: 600 4.6cqmin/1.25 'IBM Plex Sans', var(--police-texte); color: #fff; -webkit-text-stroke: 0; text-shadow: 0 0 0.12em rgba(20, 17, 16, 0.9), 0 0.04em 0.12em rgba(20, 17, 16, 0.9), 0.04em 0 0.08em rgba(20, 17, 16, 0.8), -0.04em 0 0.08em rgba(20, 17, 16, 0.8); }
+.ligneSousTitre { display: block; }
+.optionSousTitres { padding: 4px 10px; border: 0; border-radius: var(--rayon-pilule); background: transparent; color: var(--texte-doux); font: 500 12px/1.2 var(--police-mono); cursor: pointer; }
+.optionSousTitres:hover:not(:disabled) { color: var(--texte); }
+.optionSousTitres[aria-pressed='true'] { background: var(--puce-fond); color: var(--texte); }
+.optionSousTitres:disabled { opacity: 0.4; cursor: not-allowed; }
+.optionSousTitres:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }

@@ -15,6 +15,7 @@ import type {
   ReponseCarte,
   StatutSession,
 } from '../../../types'
+import { EVENEMENT_MESSAGE_PERSONNE, type DetailMessagePersonne } from '../export/demandeResume'
 import {
   ajouterAccordeSeul,
   ajouterCarte,
@@ -137,6 +138,16 @@ export function useDiscussion(projet: string) {
       offs.forEach((off) => off())
     }
   }, [agir, lireAgent])
+
+  // Un message de la personne parti d'ailleurs (la demande du résumé à l'export) : il se montre dans le fil.
+  useEffect(() => {
+    const surMessage = (e: Event) => {
+      const { projet: p, texte } = (e as CustomEvent<DetailMessagePersonne>).detail
+      if (p === projetRef.current) agir((s) => ({ fil: ajouterMessagePersonne(s.fil, texte), tour: true }))
+    }
+    window.addEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
+    return () => window.removeEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
+  }, [agir])
 
   const envoyer = useCallback(
     async (brut: string): Promise<boolean> => {

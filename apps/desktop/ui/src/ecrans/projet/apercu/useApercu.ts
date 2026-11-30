@@ -46,6 +46,8 @@ export type ApercuProjet = {
   etat: EtatLecteur
   /** Durée de la composition (pas celle de la vidéo lue), pour l'estimation de l'export. */
   dureeComposition: number | null
+  /** Augmente à chaque rechargement de la composition : de quoi recalculer ce qui en dépend. */
+  rechargements: number
   iframeRef: RefObject<HTMLIFrameElement | null>
   videoProps: {
     ref: RefObject<HTMLVideoElement | null>
@@ -92,6 +94,7 @@ export function useApercu({ projet, format, onFormat }: Options): ApercuProjet {
   const [etat, setEtat] = useState<EtatLecteur>(INITIAL)
   const [dureeComposition, setDureeComposition] = useState<number | null>(null)
   const [src, setSrc] = useState<string | null>(null)
+  const [rechargements, setRechargements] = useState(0)
 
   const iframeRef = useRef<HTMLIFrameElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -221,6 +224,7 @@ export function useApercu({ projet, format, onFormat }: Options): ApercuProjet {
     if (!i?.pret) return
     // Une composition a pu apparaître : on relit les URL avant de recharger la page.
     await ouvrirAupres()
+    setRechargements((n) => n + 1)
     if (!m) commande({ type: 'recharger', t: tempsRef.current })
   }, [commande, ouvrirAupres])
 
@@ -315,6 +319,7 @@ export function useApercu({ projet, format, onFormat }: Options): ApercuProjet {
     media,
     etat,
     dureeComposition,
+    rechargements,
     iframeRef,
     videoProps,
     basculer,

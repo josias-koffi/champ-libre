@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { DemandeRendu, EtapeRendu, Format, ProgressionRendu, Qualite, ResultatRendu } from '../../../types'
+import type { DemandeRendu, EtapeRendu, Format, ModeSousTitres, ProgressionRendu, Qualite, ResultatRendu } from '../../../types'
+import { phraseResume, type EtatResume } from './demandeResume'
 import { Bouton } from '../../../composants/Bouton'
 import styles from './Export.module.css'
 
@@ -17,6 +18,12 @@ export type PropsExport = {
   formatsProjet: Format[]
   /** Durée estimée en secondes, fournie par l'appelant. */
   estimer: (d: DemandeRendu) => number | null
+  /** Au moins une source est transcrite : les sous-titres sont possibles. */
+  transcrit?: boolean
+  /** Clips de `scenes/clips/`. */
+  clips?: string[]
+  /** Où en est la demande du résumé écrit, une fois la version finie. */
+  resume?: EtatResume | null
   etat: EtatExport
   onExporter: (d: DemandeRendu) => void
   onAnnuler: () => void
@@ -29,6 +36,15 @@ const FORMATS: { id: Format; usage: string; l: number; h: number }[] = [
   { id: '9:16', usage: 'Reels, TikTok, Stories', l: 9, h: 16 },
   { id: '1:1', usage: 'LinkedIn, Instagram', l: 1, h: 1 },
   { id: '4:5', usage: 'Instagram, Facebook', l: 4, h: 5 },
+]
+
+type ChoixSousTitres = 'sans' | ModeSousTitres
+
+const SOUS_TITRES: { id: ChoixSousTitres; libelle: string }[] = [
+  { id: 'sans', libelle: 'Sans' },
+  { id: 'incrustes', libelle: 'Incrustés' },
+  { id: 'fichier', libelle: 'Fichier .srt' },
+  { id: 'les_deux', libelle: 'Les deux' },
 ]
 
 const ETAPES: Record<EtapeRendu, string> = {
@@ -106,7 +122,7 @@ export function Export(props: PropsExport) {
         {etat.type === 'choix' && <Choix {...props} />}
         {etat.type === 'en_cours' && <EnCours progressions={etat.progressions} onAnnuler={props.onAnnuler} />}
         {etat.type === 'fini' && (
-          <Fini resultat={etat.resultat} onOuvrirDossier={props.onOuvrirDossier} onFermer={onFermer} />
+          <Fini resultat={etat.resultat} resume={props.resume ?? null} onOuvrirDossier={props.onOuvrirDossier} onFermer={onFermer} />
         )}
         {etat.type === 'erreur' && (
           <div className={styles.corps}>
@@ -130,9 +146,14 @@ function versionFinie(r: ResultatRendu, repli: number): number {
   return r.type === 'version' ? r.numero : repli
 }
 
-function Choix({ prochaineVersion, formatsProjet, estimer, onExporter, onFermer }: PropsExport) {
+function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, clips = [], onExporter, onFermer }: PropsExport) {
   const [choisis, setChoisis] = useState<Format[]>(() => FORMATS.map((f) => f.id).filter((f) => formatsProjet.includes(f)))
   const [qualite, setQualite] = useState<Qualite>('hd1080')
+  const [sousTitres, setSousTitres] = useState<ChoixSousTitres>('sans')
+  const [resume, setResume] = useState(false)
+  // Clips décochés ; tout est coché par défaut, y compris un clip qui arrive plus tard.
+  const [ecartes, setEcartes] = useState<string[]>([])
+  const clipsChoisis = clips.filter((c) => !ecartes.includes(c))
 
   const quatreK = qualite === 'uhd4k'
   const quatreCinq = choisis.includes('4:5')
@@ -142,11 +163,15 @@ function Choix({ prochaineVersion, formatsProjet, estimer, onExporter, onFermer 
     setChoisis((c) => (c.includes(f) ? c.filter((x) => x !== f) : FORMATS.map((x) => x.id).filter((x) => x === f || c.includes(x))))
   }
 
-  const n = choisis.length
+  const nFormats = choisis.length
+  const n = nFormats + clipsChoisis.length
   const demande: DemandeRendu = { genre: { type: 'complet' }, formats: choisis, qualite }
-  const secondes = n > 0 ? estimer(demande) : null
+  if (transcrit && sousTitres !== 'sans') demande.sous_titres = sousTitres
+  if (clipsChoisis.length > 0) demande.clips = clipsChoisis
+  if (resume) demande.transcription = true
+  const secondes = nFormats > 0 ? estimer(demande) : null
   const estimation =
-    n === 0 ? 'choisis au moins un format' : `${secondes === null ? '≈ durée inconnue' : texteEstimation(secondes)} sur ton ordinateur · gratuit`
+    nFormats === 0 ? 'choisis au moins un format' : `${secondes === null ? '≈ durée inconnue' : texteEstimation(secondes)} sur ton ordinateur · gratuit`
 
   return (
     <div className={styles.corps}>
@@ -223,24 +248,54 @@ function Choix({ prochaineVersion, formatsProjet, estimer, onExporter, onFermer 
           <h3 id="export-sous-titres" className={styles.etiquette}>
             Sous-titres
           </h3>
-          <label className={`${styles.ligneBientot}`}>
-            <input type="checkbox" className={styles.caseReelle} disabled />
-            <span className={styles.boite_coche} aria-hidden="true" />
-            <span>Sous-titres</span>
-            <span className={styles.bientot}>bientôt</span>
-          </label>
+          <div className={styles.choixQualite} role="radiogroup" aria-labelledby="export-sous-titres" aria-describedby="export-sous-titres-aide">
+            {SOUS_TITRES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="radio"
+                aria-checked={(transcrit ? sousTitres : 'sans') === c.id}
+                disabled={!transcrit}
+                className={styles.pastille}
+                onClick={() => setSousTitres(c.id)}
+              >
+                {c.libelle}
+              </button>
+            ))}
+          </div>
+          <p id="export-sous-titres-aide" className={styles.aideDiscrete}>
+            {transcrit ? 'Tirés de la transcription corrigée' : 'Aucune vidéo transcrite dans ce projet'}
+          </p>
         </section>
 
         <section className={styles.bloc} aria-labelledby="export-plus">
           <h3 id="export-plus" className={styles.etiquette}>
             En plus
           </h3>
-          <label className={styles.ligneBientot}>
-            <input type="checkbox" className={styles.caseReelle} disabled />
+          <label className={styles.ligneCase}>
+            <input type="checkbox" className={styles.caseReelle} checked={resume} onChange={() => setResume((r) => !r)} />
             <span className={styles.boite_coche} aria-hidden="true" />
             <span>Résumé écrit et transcription</span>
-            <span className={styles.bientot}>bientôt</span>
           </label>
+          {clips.length > 0 && (
+            <div className={styles.clips} role="group" aria-labelledby="export-clips">
+              <h4 id="export-clips" className={styles.etiquette}>
+                Clips · {clips.length}
+              </h4>
+              {clips.map((c) => (
+                <label key={c} className={styles.ligneCase}>
+                  <input
+                    type="checkbox"
+                    className={styles.caseReelle}
+                    checked={!ecartes.includes(c)}
+                    onChange={() => setEcartes((e) => (e.includes(c) ? e.filter((x) => x !== c) : [...e, c]))}
+                  />
+                  <span className={styles.boite_coche} aria-hidden="true" />
+                  <span>{c}</span>
+                </label>
+              ))}
+            </div>
+          )}
         </section>
       </div>
 
@@ -251,8 +306,8 @@ function Choix({ prochaineVersion, formatsProjet, estimer, onExporter, onFermer 
         </div>
         <div className={styles.actions}>
           <Bouton onClick={onFermer}>Annuler</Bouton>
-          <Bouton variante="principal" disabled={n === 0} onClick={() => onExporter(demande)}>
-            {n === 0 ? 'Exporter' : `Exporter ${n} ${n > 1 ? 'fichiers' : 'fichier'}`}
+          <Bouton variante="principal" disabled={nFormats === 0} onClick={() => onExporter(demande)}>
+            {nFormats === 0 ? 'Exporter' : `Exporter ${n} ${n > 1 ? 'fichiers' : 'fichier'}`}
           </Bouton>
         </div>
       </footer>
@@ -266,16 +321,17 @@ function EnCours({ progressions, onAnnuler }: { progressions: ProgressionRendu[]
       <ul className={styles.liste} aria-label="Avancement du rendu">
         {progressions.map((p) => {
           const pct = Math.round(Math.min(1, Math.max(0, p.etape === 'fini' ? 1 : (p.fraction ?? 0))) * 100)
+          const nom = p.clip ? `Clip ${p.clip} · ${p.format}` : p.format
           const indetermine = p.fraction === undefined && p.etape !== 'fini'
           return (
-            <li key={p.format} className={styles.ligneProgression}>
+            <li key={`${p.clip ?? ''}|${p.format}`} className={styles.ligneProgression}>
               <div className={styles.enteteLigne}>
-                <span className={styles.nomFormat}>{p.format}</span>
+                <span className={styles.nomFormat}>{nom}</span>
                 <span className={p.etape === 'echec' ? styles.echec : styles.etape}>{ETAPES[p.etape]}</span>
               </div>
               <div
                 role="progressbar"
-                aria-label={`Format ${p.format}`}
+                aria-label={p.clip ? `Clip ${p.clip}, format ${p.format}` : `Format ${p.format}`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={indetermine ? undefined : pct}
@@ -298,8 +354,20 @@ function EnCours({ progressions, onAnnuler }: { progressions: ProgressionRendu[]
   )
 }
 
-function Fini({ resultat, onOuvrirDossier, onFermer }: { resultat: ResultatRendu; onOuvrirDossier: () => void; onFermer: () => void }) {
+function Fini({
+  resultat,
+  resume,
+  onOuvrirDossier,
+  onFermer,
+}: {
+  resultat: ResultatRendu
+  resume: EtatResume | null
+  onOuvrirDossier: () => void
+  onFermer: () => void
+}) {
   const fichiers = resultat.type === 'version' ? resultat.fichiers.map((f) => f.fichier) : resultat.fichiers
+  const annexes = resultat.type === 'version' ? (resultat.annexes ?? []) : []
+  const avertissements = resultat.type === 'version' ? (resultat.avertissements ?? []) : []
   return (
     <div className={styles.corps}>
       <ul className={styles.liste} aria-label="Fichiers produits">
@@ -308,7 +376,24 @@ function Fini({ resultat, onOuvrirDossier, onFermer }: { resultat: ResultatRendu
             {f}
           </li>
         ))}
+        {annexes.map((f) => (
+          <li key={f} className={`${styles.fichier} ${styles.annexe}`}>
+            {f}
+          </li>
+        ))}
       </ul>
+      {avertissements.length > 0 && (
+        <ul className={styles.avertissements} aria-label="À savoir">
+          {avertissements.map((a) => (
+            <li key={a}>{a}</li>
+          ))}
+        </ul>
+      )}
+      {resume && (
+        <p role="status" className={styles.aideDiscrete}>
+          {phraseResume(resume)}
+        </p>
+      )}
       <div className={styles.actions}>
         <Bouton onClick={onFermer}>Fermer</Bouton>
         <Bouton variante="principal" data-autofocus onClick={onOuvrirDossier}>
