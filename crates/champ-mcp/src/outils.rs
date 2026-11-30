@@ -22,6 +22,8 @@ pub const PROPOSER_PLAN: &str = "proposer_plan";
 pub const DEMANDER_CHOIX: &str = "demander_choix";
 pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
+pub const TRANSCRIRE: &str = "transcrire";
+pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
 
 /// Durée d'un essai par défaut, en secondes.
 pub const ESSAI_DEFAUT_S: u32 = 10;
@@ -29,6 +31,7 @@ pub const ESSAI_DEFAUT_S: u32 = 10;
 pub const ESSAI_MAX_S: u32 = 60;
 /// Nombre de formats possibles.
 const FORMATS_MAX: usize = 4;
+const CLIPS_MAX: usize = 50;
 
 fn vrai() -> bool {
     true
@@ -41,6 +44,10 @@ pub struct PropositionPlan {
     pub titre: String,
     pub etapes: Vec<EtapePlan>,
     pub note: Option<String>,
+    /// Durée visée du résultat, en secondes (ex. 180 pour un résumé de 3 minutes).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub cible_s: Option<u32>,
 }
 
 /// Une étape du plan, cochée par défaut.
@@ -51,6 +58,14 @@ pub struct EtapePlan {
     pub duree_s: Option<u32>,
     #[serde(default = "vrai")]
     pub cochee: bool,
+    /// Timecode de début dans la source, en secondes.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub debut_s: Option<f64>,
+    /// Chemin relatif de la source dans le dossier du projet (ex. `sources/formation.mp4`).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub source: Option<String>,
 }
 
 /// Une vraie question à la personne (données de la carte de choix).
@@ -130,6 +145,18 @@ pub enum GenreDemande {
     Complet { qualite: QualiteDemandee },
 }
 
+/// Comment livrer les sous-titres d'un rendu complet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SousTitresDemandes {
+    /// Gravés dans la vidéo.
+    Incrustes,
+    /// Un fichier `.srt` à côté de chaque vidéo.
+    Fichier,
+    /// Les deux.
+    LesDeux,
+}
+
 /// Ce que l'agent demande au rendu (`rendre`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DemandeRendre {
@@ -138,6 +165,42 @@ pub struct DemandeRendre {
     pub formats: Option<Vec<Format>>,
     /// Note gardée avec la version (rendu complet seulement).
     pub note: Option<String>,
+    /// Sous-titres tirés de la transcription (rendu complet seulement).
+    #[serde(default)]
+    pub sous_titres: Option<SousTitresDemandes>,
+    /// Clips à rendre en plus des formats : noms des dossiers de `scenes/clips/` (rendu complet seulement).
+    #[serde(default)]
+    pub clips: Vec<String>,
+}
+
+/// Ce que l'agent demande à `transcrire`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeTranscrire {
+    /// Chemin relatif de la source, sous `sources/`.
+    pub source: String,
+}
+
+/// Forme de la réponse de `transcription_lire`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FormatLecture {
+    /// Des lignes « [mm:ss] texte » d'environ 10 à 15 s.
+    #[default]
+    Lignes,
+    /// Les mots horodatés, en JSON.
+    Mots,
+}
+
+/// Ce que l'agent demande à `transcription_lire`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeLecture {
+    /// Chemin relatif de la source, sous `sources/`.
+    pub source: String,
+    /// Début de la plage, en secondes (0 par défaut).
+    pub debut_s: Option<f64>,
+    /// Fin de la plage, en secondes (la fin de la source par défaut).
+    pub fin_s: Option<f64>,
+    pub format: FormatLecture,
 }
 
 /// Un appel d'outil décodé et validé.
@@ -148,6 +211,8 @@ pub enum AppelOutil {
     DemanderChoix(DemandeChoix),
     ApercuAfficher(DemandeApercu),
     Rendre(DemandeRendre),
+    Transcrire(DemandeTranscrire),
+    TranscriptionLire(DemandeLecture),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -165,7 +230,9 @@ pub fn definitions() -> Vec<Value> {
             "description": "À appeler avant tout travail long : montre à la personne un plan, \
                 elle coche ce qu'elle garde, puis rend sa réponse (plan validé ou refusé, étapes gardées, remarque). \
                 Attend la personne sans limite de temps. Règle du produit : tu proposes, tu n'imposes jamais ; \
-                si elle refuse, propose autre chose au lieu d'insister.",
+                si elle refuse, propose autre chose au lieu d'insister. \
+                Pour un résumé de vidéo, remplis « cible_s » (durée visée) et, pour chaque étape, \
+                « duree_s » (durée), « debut_s » (timecode dans la source) et « source » (chemin relatif de la source).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -178,13 +245,16 @@ pub fn definitions() -> Vec<Value> {
                             "properties": {
                                 "libelle": {"type": "string", "maxLength": LONGUEUR_MAX},
                                 "duree_s": {"type": "integer", "minimum": 0, "description": "Durée estimée, en secondes."},
-                                "cochee": {"type": "boolean", "default": true}
+                                "cochee": {"type": "boolean", "default": true},
+                                "debut_s": {"type": "number", "minimum": 0, "description": "Timecode de début du passage dans la source, en secondes (ex. 724 pour 12:04). À remplir pour un résumé de vidéo."},
+                                "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source du passage, ex. « sources/formation.mp4 ». À remplir pour un résumé de vidéo."}
                             },
                             "required": ["libelle"],
                             "additionalProperties": false
                         }
                     },
-                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Précision facultative sous le plan."}
+                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Précision facultative sous le plan."},
+                    "cible_s": {"type": "integer", "minimum": 1, "description": "Durée visée du résultat, en secondes (ex. 180 pour 3 minutes). À remplir pour un résumé de vidéo : la carte affiche le total des étapes gardées face à cette cible."}
                 },
                 "required": ["titre", "etapes"],
                 "additionalProperties": false
@@ -255,9 +325,54 @@ pub fn definitions() -> Vec<Value> {
                         "description": "Durée de l'essai. Essai seulement."
                     },
                     "qualite": {"type": "string", "enum": ["1080p", "4k"], "default": "1080p", "description": "Rendu complet seulement."},
-                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Gardée avec la version. Rendu complet seulement."}
+                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Gardée avec la version. Rendu complet seulement."},
+                    "sous_titres": {
+                        "type": "string", "enum": ["incrustes", "fichier", "les_deux"],
+                        "description": "Sous-titres tirés de la transcription corrigée : gravés dans la vidéo, en fichier .srt, ou les deux. Rendu complet seulement ; à proposer, pas à imposer."
+                    },
+                    "clips": {
+                        "type": "array", "maxItems": CLIPS_MAX, "uniqueItems": true,
+                        "items": {"type": "string", "maxLength": 100},
+                        "description": "Noms des clips à rendre en plus des formats : dossiers de scenes/clips/<nom>/ (chacun avec son index.html). Rendu complet seulement."
+                    }
                 },
                 "required": ["genre"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": TRANSCRIRE,
+            "description": "Demande la transcription d'une vidéo ou d'un son déposé dans sources/, \
+                puis attend qu'elle soit finie. D'habitude elle est déjà lancée toute seule au dépôt : \
+                appelle d'abord transcription_lire, et ne te sers de cet outil que si elle manque ou \
+                si elle n'est pas finie. Rend un court résumé (durée, langue, nombre de mots). \
+                Tout se passe sur l'ordinateur de la personne, sans fournisseur ni coût.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source, sous sources/ (ex. « sources/formation.mp4 »)."}
+                },
+                "required": ["source"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": TRANSCRIPTION_LIRE,
+            "description": "Lit la transcription d'une source, par plage de temps. Par défaut (format « lignes »), \
+                rend des lignes « [mm:ss] texte » d'environ 10 à 15 secondes. Le format « mots » rend les mots \
+                horodatés en JSON (pour caler une coupe au mot près). Chaque appel est limité à 20 minutes \
+                ou 6000 mots : pour une longue source, pagine avec debut_s et fin_s ; la réponse finit par \
+                « Suite : rappelle avec debut_s = … » quand il reste du texte. Lis par morceaux plutôt que \
+                tout d'un coup.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source, sous sources/ (ex. « sources/formation.mp4 »)."},
+                    "debut_s": {"type": "number", "minimum": 0, "description": "Début de la plage, en secondes. 0 par défaut."},
+                    "fin_s": {"type": "number", "minimum": 0, "description": "Fin de la plage, en secondes. Par défaut : la fin de la source, dans la limite de 20 minutes."},
+                    "format": {"type": "string", "enum": ["lignes", "mots"], "default": "lignes"}
+                },
+                "required": ["source"],
                 "additionalProperties": false
             }
         }),
@@ -273,6 +388,8 @@ fn noms() -> String {
         DEMANDER_CHOIX,
         APERCU_AFFICHER,
         RENDRE,
+        TRANSCRIRE,
+        TRANSCRIPTION_LIRE,
     ]
     .join(", ")
 }
@@ -286,6 +403,8 @@ impl AppelOutil {
             Self::DemanderChoix(_) => DEMANDER_CHOIX,
             Self::ApercuAfficher(_) => APERCU_AFFICHER,
             Self::Rendre(_) => RENDRE,
+            Self::Transcrire(_) => TRANSCRIRE,
+            Self::TranscriptionLire(_) => TRANSCRIPTION_LIRE,
         }
     }
 
@@ -302,6 +421,8 @@ impl AppelOutil {
             DEMANDER_CHOIX => decoder_choix(arguments).map(Self::DemanderChoix),
             APERCU_AFFICHER => decoder_apercu(arguments).map(Self::ApercuAfficher),
             RENDRE => decoder_rendre(arguments).map(Self::Rendre),
+            TRANSCRIRE => decoder_transcrire(arguments).map(Self::Transcrire),
+            TRANSCRIPTION_LIRE => decoder_lecture(arguments).map(Self::TranscriptionLire),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -317,6 +438,8 @@ impl AppelOutil {
             Self::DemanderChoix(d) => serde_json::to_value(d).unwrap_or(Value::Null),
             Self::ApercuAfficher(a) => serde_json::to_value(a).unwrap_or(Value::Null),
             Self::Rendre(r) => r.arguments(),
+            Self::Transcrire(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::TranscriptionLire(d) => d.arguments(),
         }
     }
 }
@@ -413,7 +536,7 @@ fn element(v: &Value, contexte: &str) -> Result<Map<String, Value>, String> {
 fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
     const C: &str = "proposer_plan";
     let obj = objet(arguments, C)?;
-    inconnus(obj, &["titre", "etapes", "note"], C)?;
+    inconnus(obj, &["titre", "etapes", "note", "cible_s"], C)?;
     let titre = texte_requis(obj, "titre", C, LONGUEUR_MAX)?;
     let liste = match obj.get("etapes") {
         None | Some(Value::Null) => {
@@ -437,7 +560,11 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
     for (i, v) in liste.iter().enumerate() {
         let ctx = format!("{C}, étape {}", i + 1);
         let o = element(v, &ctx)?;
-        inconnus(&o, &["libelle", "duree_s", "cochee"], &ctx)?;
+        inconnus(
+            &o,
+            &["libelle", "duree_s", "cochee", "debut_s", "source"],
+            &ctx,
+        )?;
         let duree_s =
             match o.get("duree_s") {
                 None | Some(Value::Null) => None,
@@ -449,16 +576,42 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
                     },
                 )?),
             };
+        let debut_s = match o.get("debut_s") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .ok_or_else(|| {
+                        format!(
+                            "{ctx} : « debut_s » doit être un nombre de secondes, positif ou nul."
+                        )
+                    })?,
+            ),
+        };
         etapes.push(EtapePlan {
             libelle: texte_requis(&o, "libelle", &ctx, LONGUEUR_MAX)?,
             duree_s,
             cochee: booleen(&o, "cochee", &ctx)?,
+            debut_s,
+            source: texte_optionnel(&o, "source", &ctx, LONGUEUR_MAX)?,
         });
     }
+    let cible_s = match obj.get("cible_s") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| {
+                    format!("{C} : « cible_s » doit être un nombre entier de secondes, positif.")
+                })?,
+        ),
+    };
     Ok(PropositionPlan {
         titre,
         etapes,
         note: texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?,
+        cible_s,
     })
 }
 
@@ -545,7 +698,19 @@ fn decoder_apercu(arguments: &Value) -> Result<DemandeApercu, String> {
 fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     const C: &str = "rendre";
     let obj = objet(arguments, C)?;
-    inconnus(obj, &["genre", "formats", "secondes", "qualite", "note"], C)?;
+    inconnus(
+        obj,
+        &[
+            "genre",
+            "formats",
+            "secondes",
+            "qualite",
+            "note",
+            "sous_titres",
+            "clips",
+        ],
+        C,
+    )?;
     let present = |champ: &str| !matches!(obj.get(champ), None | Some(Value::Null));
     let genre = match obj.get("genre") {
         None | Some(Value::Null) => {
@@ -581,7 +746,7 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     };
     let note = texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?;
     let genre = if genre == "essai" {
-        for champ in ["qualite", "note"] {
+        for champ in ["qualite", "note", "sous_titres", "clips"] {
             if present(champ) {
                 return Err(format!(
                     "{C} : « {champ} » ne s'applique qu'au rendu complet. Retire-le de l'essai."
@@ -613,11 +778,146 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
         };
         GenreDemande::Complet { qualite }
     };
+    let sous_titres = match obj.get("sous_titres") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(m)) if m == "incrustes" => Some(SousTitresDemandes::Incrustes),
+        Some(Value::String(m)) if m == "fichier" => Some(SousTitresDemandes::Fichier),
+        Some(Value::String(m)) if m == "les_deux" => Some(SousTitresDemandes::LesDeux),
+        Some(_) => {
+            return Err(format!(
+                "{C} : « sous_titres » doit être « incrustes », « fichier » ou « les_deux »."
+            ))
+        }
+    };
+    let clips = match obj.get("clips") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(liste)) => {
+            if liste.len() > CLIPS_MAX {
+                return Err(format!("{C} : « clips » : {CLIPS_MAX} clips au plus."));
+            }
+            let mut clips: Vec<String> = Vec::new();
+            for v in liste {
+                let nom = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty() && n.len() <= 100)
+                    .ok_or_else(|| {
+                        format!("{C} : « clips » doit être une liste de noms de clips (texte).")
+                    })?;
+                if !clips.iter().any(|c| c == nom) {
+                    clips.push(nom.to_string());
+                }
+            }
+            clips
+        }
+        Some(_) => {
+            return Err(format!(
+                "{C} : « clips » doit être une liste de noms de clips."
+            ))
+        }
+    };
     Ok(DemandeRendre {
         genre,
         formats,
         note,
+        sous_titres,
+        clips,
     })
+}
+
+/// Un chemin sous `sources/`, relatif, sans `..` : on ne sort jamais du dossier du projet.
+fn chemin_source(obj: &Map<String, Value>, contexte: &str) -> Result<String, String> {
+    let chemin = texte_requis(obj, "source", contexte, LONGUEUR_MAX)?;
+    let ok = chemin.starts_with("sources/")
+        && chemin.len() > "sources/".len()
+        && !chemin.contains(['\\', '\0'])
+        && !chemin.ends_with('/')
+        && chemin
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..");
+    if ok {
+        Ok(chemin)
+    } else {
+        Err(format!(
+            "{contexte} : « source » doit être un chemin relatif sous sources/, sans « .. » \
+             (ex. « sources/formation.mp4 »). Reçu : « {chemin} »."
+        ))
+    }
+}
+
+fn decoder_transcrire(arguments: &Value) -> Result<DemandeTranscrire, String> {
+    const C: &str = "transcrire";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["source"], C)?;
+    Ok(DemandeTranscrire {
+        source: chemin_source(obj, C)?,
+    })
+}
+
+fn secondes_optionnelles(
+    obj: &Map<String, Value>,
+    champ: &str,
+    contexte: &str,
+) -> Result<Option<f64>, String> {
+    match obj.get(champ) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(Some)
+            .ok_or_else(|| {
+                format!("{contexte} : « {champ} » doit être un nombre de secondes, 0 ou plus.")
+            }),
+    }
+}
+
+fn decoder_lecture(arguments: &Value) -> Result<DemandeLecture, String> {
+    const C: &str = "transcription_lire";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["source", "debut_s", "fin_s", "format"], C)?;
+    let source = chemin_source(obj, C)?;
+    let debut_s = secondes_optionnelles(obj, "debut_s", C)?;
+    let fin_s = secondes_optionnelles(obj, "fin_s", C)?;
+    if let Some(fin) = fin_s {
+        if fin <= debut_s.unwrap_or(0.0) {
+            return Err(format!("{C} : « fin_s » doit être après « debut_s »."));
+        }
+    }
+    let format = match obj.get("format") {
+        None | Some(Value::Null) => FormatLecture::Lignes,
+        Some(Value::String(f)) if f == "lignes" => FormatLecture::Lignes,
+        Some(Value::String(f)) if f == "mots" => FormatLecture::Mots,
+        Some(_) => {
+            return Err(format!(
+                "{C} : « format » doit être « lignes » ou « mots »."
+            ))
+        }
+    };
+    Ok(DemandeLecture {
+        source,
+        debut_s,
+        fin_s,
+        format,
+    })
+}
+
+impl DemandeLecture {
+    /// Les arguments tels que l'agent les écrit (inverse de [`AppelOutil::decoder`]).
+    fn arguments(&self) -> Value {
+        let mut o = Map::new();
+        o.insert("source".into(), json!(self.source));
+        if let Some(d) = self.debut_s {
+            o.insert("debut_s".into(), json!(d));
+        }
+        if let Some(f) = self.fin_s {
+            o.insert("fin_s".into(), json!(f));
+        }
+        o.insert(
+            "format".into(),
+            serde_json::to_value(self.format).unwrap_or(Value::Null),
+        );
+        Value::Object(o)
+    }
 }
 
 impl DemandeRendre {
@@ -645,6 +945,15 @@ impl DemandeRendre {
         }
         if let Some(n) = &self.note {
             o.insert("note".into(), json!(n));
+        }
+        if let Some(m) = self.sous_titres {
+            o.insert(
+                "sous_titres".into(),
+                serde_json::to_value(m).unwrap_or(Value::Null),
+            );
+        }
+        if !self.clips.is_empty() {
+            o.insert("clips".into(), json!(self.clips));
         }
         Value::Object(o)
     }
@@ -719,7 +1028,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_cinq_outils() {
+    fn definitions_contiennent_les_sept_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -729,10 +1038,103 @@ mod tests {
                 PROPOSER_PLAN,
                 DEMANDER_CHOIX,
                 APERCU_AFFICHER,
-                RENDRE
+                RENDRE,
+                TRANSCRIRE,
+                TRANSCRIPTION_LIRE
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
+    }
+
+    #[test]
+    fn transcrire_valide() {
+        let a = AppelOutil::decoder(TRANSCRIRE, &json!({"source": "sources/a/b.mp4"})).unwrap();
+        assert_eq!(
+            a,
+            AppelOutil::Transcrire(DemandeTranscrire {
+                source: "sources/a/b.mp4".into()
+            })
+        );
+        assert_eq!(AppelOutil::decoder(TRANSCRIRE, &a.arguments()).unwrap(), a);
+        assert_eq!(a.nom(), TRANSCRIRE);
+    }
+
+    #[test]
+    fn transcrire_refuse_champs_inconnus_et_chemins_hors_sources() {
+        let e = AppelOutil::decoder(TRANSCRIRE, &json!({"source": "sources/a.mp4", "x": 1}))
+            .unwrap_err();
+        assert!(e.contains("champ inconnu « x »"), "{e}");
+        assert!(AppelOutil::decoder(TRANSCRIRE, &json!({}))
+            .unwrap_err()
+            .contains("obligatoire"));
+        for mauvais in [
+            "a.mp4",
+            "/sources/a.mp4",
+            "sources/../projet.json",
+            "sources/a/../../x",
+            "../sources/a.mp4",
+            "sources/",
+            "sources",
+            "sources//a.mp4",
+            "sources/./a.mp4",
+            "sources\\a.mp4",
+            "proxys/a.mp4",
+            "scenes/index.html",
+            "C:/sources/a.mp4",
+        ] {
+            let e = AppelOutil::decoder(TRANSCRIRE, &json!({ "source": mauvais })).unwrap_err();
+            assert!(e.contains("sous sources/"), "{mauvais} : {e}");
+        }
+    }
+
+    #[test]
+    fn lecture_valide_avec_defauts() {
+        let a =
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &json!({"source": "sources/a.mp4"})).unwrap();
+        let AppelOutil::TranscriptionLire(d) = &a else {
+            panic!()
+        };
+        assert_eq!(d.format, FormatLecture::Lignes);
+        assert_eq!((d.debut_s, d.fin_s), (None, None));
+        let b = AppelOutil::decoder(
+            TRANSCRIPTION_LIRE,
+            &json!({"source": "sources/a.mp4", "debut_s": 60, "fin_s": 120.5, "format": "mots"}),
+        )
+        .unwrap();
+        assert_eq!(
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &b.arguments()).unwrap(),
+            b
+        );
+        assert_eq!(
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &a.arguments()).unwrap(),
+            a
+        );
+    }
+
+    #[test]
+    fn lecture_refuse_le_mauvais() {
+        let ok = json!({"source": "sources/a.mp4"});
+        let essais = [
+            (json!({"source": "sources/a.mp4", "x": 1}), "champ inconnu"),
+            (json!({"source": "sources/../a.mp4"}), "sous sources/"),
+            (json!({"source": "a.mp4"}), "sous sources/"),
+            (json!({"source": "sources/a.mp4", "debut_s": -1}), "debut_s"),
+            (json!({"source": "sources/a.mp4", "fin_s": "x"}), "fin_s"),
+            (
+                json!({"source": "sources/a.mp4", "debut_s": 10, "fin_s": 10}),
+                "après",
+            ),
+            (json!({"source": "sources/a.mp4", "fin_s": 0}), "après"),
+            (
+                json!({"source": "sources/a.mp4", "format": "srt"}),
+                "format",
+            ),
+        ];
+        assert!(AppelOutil::decoder(TRANSCRIPTION_LIRE, &ok).is_ok());
+        for (args, attendu) in essais {
+            let e = AppelOutil::decoder(TRANSCRIPTION_LIRE, &args).unwrap_err();
+            assert!(e.contains(attendu), "{args} : {e}");
+        }
     }
 
     #[test]
@@ -748,6 +1150,47 @@ mod tests {
         assert!(p.etapes[0].cochee);
         assert!(!p.etapes[1].cochee);
         assert_eq!(p.etapes[1].duree_s, Some(30));
+    }
+
+    #[test]
+    fn plan_avec_cible_et_timecodes() {
+        let a = AppelOutil::decoder(
+            PROPOSER_PLAN,
+            &json!({"titre": "Résumé", "cible_s": 180, "etapes": [
+                {"libelle": "Intro", "duree_s": 32, "debut_s": 724.5, "source": "sources/formation.mp4"},
+                "Sans timecode"]}),
+        )
+        .unwrap();
+        let AppelOutil::ProposerPlan(p) = a else {
+            panic!()
+        };
+        assert_eq!(p.cible_s, Some(180));
+        assert_eq!(p.etapes[0].debut_s, Some(724.5));
+        assert_eq!(p.etapes[0].source.as_deref(), Some("sources/formation.mp4"));
+        assert_eq!(p.etapes[1].debut_s, None);
+        assert_eq!(p.etapes[1].source, None);
+        // Ancien appel : tout reste facultatif.
+        let a =
+            AppelOutil::decoder(PROPOSER_PLAN, &json!({"titre": "T", "etapes": ["a"]})).unwrap();
+        let AppelOutil::ProposerPlan(p) = a else {
+            panic!()
+        };
+        assert_eq!(p.cible_s, None);
+    }
+
+    #[test]
+    fn plan_cible_et_timecode_invalides() {
+        let essai = |v: Value| AppelOutil::decoder(PROPOSER_PLAN, &v).unwrap_err();
+        assert!(essai(json!({"titre": "t", "etapes": ["a"], "cible_s": -3})).contains("cible_s"));
+        assert!(essai(json!({"titre": "t", "etapes": ["a"], "cible_s": 0})).contains("cible_s"));
+        assert!(
+            essai(json!({"titre": "t", "etapes": [{"libelle": "a", "debut_s": -1}]}))
+                .contains("debut_s")
+        );
+        assert!(
+            essai(json!({"titre": "t", "etapes": [{"libelle": "a", "source": 3}]}))
+                .contains("source")
+        );
     }
 
     #[test]
@@ -923,7 +1366,9 @@ mod tests {
             AppelOutil::Rendre(DemandeRendre {
                 genre: GenreDemande::Essai { secondes: 10 },
                 formats: None,
-                note: None
+                note: None,
+                sous_titres: None,
+                clips: vec![],
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -946,7 +1391,9 @@ mod tests {
                     qualite: QualiteDemandee::Uhd4k
                 },
                 formats: Some(vec![Format::Paysage, Format::Vertical]),
-                note: Some("V3".into())
+                note: Some("V3".into()),
+                sous_titres: None,
+                clips: vec![],
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -961,6 +1408,26 @@ mod tests {
                 qualite: QualiteDemandee::Hd1080
             }
         );
+    }
+
+    #[test]
+    fn rendre_sous_titres_et_clips() {
+        let a = AppelOutil::decoder(
+            RENDRE,
+            &json!({"genre": "complet", "sous_titres": "les_deux", "clips": [" teaser ", "teaser", "bande"]}),
+        )
+        .unwrap();
+        let AppelOutil::Rendre(d) = &a else { panic!() };
+        assert_eq!(d.sous_titres, Some(SousTitresDemandes::LesDeux));
+        assert_eq!(d.clips, ["teaser", "bande"]);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let essai = |v: Value| AppelOutil::decoder(RENDRE, &v).unwrap_err();
+        assert!(essai(json!({"genre": "complet", "sous_titres": "oui"})).contains("incrustes"));
+        assert!(essai(json!({"genre": "complet", "clips": "a"})).contains("liste"));
+        assert!(essai(json!({"genre": "complet", "clips": [1]})).contains("noms"));
+        assert!(essai(json!({"genre": "essai", "sous_titres": "fichier"}))
+            .contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "essai", "clips": ["a"]})).contains("qu'au rendu complet"));
     }
 
     #[test]

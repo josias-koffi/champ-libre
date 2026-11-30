@@ -1,0 +1,31 @@
+[package]
+name = "champ-transcribe"
+description = "Transcription locale des vidéos sources (whisper.cpp), par morceaux, avec reprise et garde-fous."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
+ts = ["dep:ts-rs"]
+# Moteur réel : whisper.cpp via `whisper-rs` (compilation C++ avec CMake, plusieurs minutes). Désactivée
+# par défaut ; l'app l'active. Options de build portables : voir `.cargo/config.toml` à la racine.
+whisper = ["dep:whisper-rs"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.11.2"
+thiserror = { workspace = true }
+ts-rs = { version = "12", optional = true }
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+# Même version que l'essai E4.
+whisper-rs = { version = "0.16.0", optional = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

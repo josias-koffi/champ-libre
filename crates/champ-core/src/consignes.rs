@@ -279,6 +279,7 @@ mod tests {
             "projet_lire",
             "proposer_plan",
             "demander_choix",
+            "transcription_lire",
             "demande_tout",
             "propose_et_attends",
             "fais_et_montre",
@@ -287,7 +288,7 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
-        assert!(MODELE_AGENTS.lines().count() <= 80);
+        assert!(MODELE_AGENTS.lines().count() <= 90);
     }
 
     #[test]
@@ -304,6 +305,24 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
+    }
+
+    #[test]
+    fn agents_md_explique_partir_d_une_video() {
+        for mot in [
+            "## Partir d'une vidéo",
+            "transcriptions/",
+            "cible_s",
+            "debut_s",
+            "data-media-start",
+            "scenes/clips/<nom>/index.html",
+            "rendus/vN/clips/",
+            "resume.md",
+            "../../sources/x.mp4",
+        ] {
+            assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
+        }
+        assert!(!MODELE_AGENTS.contains("proxys/"));
     }
 
     #[test]

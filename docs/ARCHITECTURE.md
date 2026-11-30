@@ -49,16 +49,16 @@ Un espace de travail Cargo, une bibliothèque par sujet :
 
 | Crate | Rôle |
 |---|---|
-| `champ-core` | État de l'app, projets, `projet.json`, versions, politique d'autonomie (`autonomie`), détection des agents (`agents`), budget |
-| `champ-fs` | Surveillance du dossier de travail (`notify`), synchronisation de l'arborescence, conflits |
-| `champ-index` | Index SQLite (FTS5) des projets, marques et transcriptions pour la recherche. Simple cache : reconstruit depuis le disque |
+| `champ-core` | État de l'app, projets, `projet.json`, versions, politique d'autonomie (`autonomie`), détection des agents (`agents`), budget. `sous_titres` (livré en L4) : regroupement des mots en lignes (règles de l'essai E4), `.srt`, recalage sur les clips de la composition |
+| `champ-fs` | Surveillance du dossier de travail (`notify`), synchronisation de l'arborescence, conflits. `import` (livré en L4) : copie des fichiers déposés dans `sources/`, par blocs, via un fichier partiel renommé à la fin, avec des noms sans doublon |
+| `champ-index` | Index SQLite (FTS5) des projets, marques et transcriptions pour la recherche. Simple cache : reconstruit depuis le disque. Depuis L4 (schéma version 2) : les transcriptions sont indexées par passages de 10 à 15 s, et `chercher_passages` retrouve un mot prononcé |
 | `champ-agent` | Client ACP v1 (livré en L2) : lance l'agent, sessions, flux de messages, demandes de permission |
 | `champ-mcp` | Serveur MCP local (livré en L2) qui expose les outils Champ à l'agent |
 | `champ-providers` | Fournisseurs décrits par fichiers, devis, appels, suivi des tâches longues |
 | `champ-secrets` | Clés dans le coffre du système via `keyring` : Trousseau macOS, Gestionnaire d'identification Windows, Secret Service sous Linux |
 | `champ-apercu` | Serveur HTTP local de l'aperçu (livré en L3) : `127.0.0.1:<port>/<jeton>/<montage>/<chemin>`, requêtes Range, fichiers lus en flux, montages ajoutés et retirés à chaud, réécriture à la volée des pages `.html` (GSAP) |
-| `champ-render` | Pilotage de HyperFrames et FFmpeg (livré en L3) : `pack` (Node, FFmpeg, Chrome : manifeste, téléchargement vérifié, état), `hyperframes` (installation de la CLI et du lecteur, commande à lancer), `rendu` (essai, rendu complet, annulation, progression, estimation). Les proxys viendront en L4 |
-| `champ-transcribe` | Transcription locale avec whisper.cpp (`whisper-rs`). Modèle `small-q5_1` par défaut (182 Mo, environ 28 min pour 1 h sans carte graphique), `medium-q5_0` en option, téléchargés au premier usage |
+| `champ-render` | Pilotage de HyperFrames et FFmpeg (livré en L3) : `pack` (Node, FFmpeg, Chrome : manifeste, téléchargement vérifié, état), `hyperframes` (installation de la CLI et du lecteur, commande à lancer), `rendu` (essai, rendu complet, annulation, progression, estimation). Ajoutés en L4 : `sonde` (ffprobe), `proxy` (copies légères 720p), `sous_titres` et `gravure` (sous-titres incrustés), `transcriptions` (copies livrées avec une version) |
+| `champ-transcribe` | Transcription locale (livrée en L4), voir §2.8. Modèle `small-q5_1` par défaut (182 Mo, environ 28 min pour 1 h sans carte graphique), `medium-q5_0` en option, `tiny` pour la CI, téléchargés au premier usage |
 
 ### 2.3 Agent, par ACP
 
@@ -105,20 +105,21 @@ pas besoin.
 
 Le serveur MCP est déclaré en **stdio** : l'agent lance `champ mcp`, qui relaie chaque appel au cœur par une
 socket sur `127.0.0.1`, protégée par un jeton propre à la session. Le stdio est accepté par tous les agents
-ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; les autres arrivent
-avec leurs lots (`marque_lire` en L5, `generer` en L6, `transcrire` en L4). `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
+ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; les autres arrivent
+avec leurs lots (`marque_lire` en L5, `generer` en L6). `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
 Outils prévus :
 
 | Outil | Effet |
 |---|---|
-| `projet_lire` | Formats, marque, autonomie, fichiers, versions |
+| `projet_lire` | Formats, marque, autonomie, fichiers, versions, et (depuis L4) les sources (chemin, durée, dimensions, audio, état de la transcription) |
 | `marque_lire` | Charte, règles actives, voix |
-| `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne |
+| `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne. Pour un résumé de vidéo : `cible_s` (durée visée) et, par étape, `debut_s` et `source` ; la carte montre le total face à la cible |
 | `demander_choix` | Affiche des options (template ou mise en page libre, par exemple) et attend |
 | `apercu_afficher` | Recharge l'aperçu, place la tête de lecture, affiche le cadre d'un format |
 | `generer` | Image, vidéo ou voix chez un fournisseur. Devis, confirmation selon l'autonomie, appel, fichier rangé dans `sources/genere/` |
-| `transcrire` | Transcription locale d'une source |
-| `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/` |
+| `transcrire` | Lance la transcription locale d'une source et attend la fin |
+| `transcription_lire` | Lit une transcription par plage de temps (`debut_s`, `fin_s`), limitée à 20 min ou 6000 mots par appel, avec la suite à demander |
+| `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/`. Depuis L4 : `sous_titres` (incrustés, fichier `.srt`, ou les deux ; sans ce paramètre, rien) et `clips` |
 | `regle_proposer` | « Je retiens ça pour la marque ? » |
 
 L'agent garde ses outils habituels (lire, écrire, lancer des commandes) dans le dossier du projet.
@@ -187,8 +188,41 @@ Tant qu'un composant manque, l'app utilise celui de l'ordinateur s'il existe (re
 - Le rendu réel est testé par `crates/champ-render/tests/rendu_reel.rs` (ignoré par défaut, lancé par la CI
   Linux) sur la composition d'exemple `crates/champ-render/tests/exemple/`.
 
-**Ce qui reste pour L4** : les proxys légers (FFmpeg) des vidéos sources pour l'aperçu (le rendu final repart des
-originaux), les sous-titres (.srt) et le résumé écrit en option à l'export, avec la transcription.
+**Partir d'une vidéo (lot L4).**
+
+- **Import.** Un fichier déposé est copié dans `sources/` (`champ_fs::import`), par blocs, sous un nom provisoire
+  `.<nom>.partiel` renommé à la fin. Un nom déjà pris reçoit un suffixe : rien n'est écrasé. `champ_render::sonde`
+  lit ensuite la durée, les pistes et la taille avec ffprobe.
+- **Proxys.** `champ_render::proxy` écrit `proxys/<chemin sous sources>.mp4` : 720p, H.264, une image clé par
+  seconde. À côté, `proxys/<chemin>.json` garde l'empreinte de la source ; si elle change, le proxy est refait.
+- **Le serveur d'aperçu sert le proxy à jour à la place de l'original.** Un substitut par montage
+  (`champ-apercu`) répond à `sources/<chemin>` avec `proxys/<chemin>.mp4` quand il est prêt. L'agent écrit toujours
+  `../../sources/…` dans la composition : il ne connaît pas les proxys. **Le rendu repart des originaux.**
+- **Transcription.** Voir §2.8. Elle se lance seule au dépôt d'une vidéo ou d'un son.
+- **Sous-titres.** `champ_core::sous_titres` regroupe les mots en lignes (règles de l'essai E4) et les **recale
+  sur le film monté** : chaque clip de la composition (`data-start`, `data-duration`, `data-media-start`,
+  sous-compositions comprises) dit quel passage de quelle source on entend et à quel moment. Les clips muets sont
+  ignorés. À l'export, au choix : rien, un `.srt` à côté de chaque mp4, les sous-titres **incrustés**, ou les deux.
+  L'incrustation (`champ_render::gravure`) est un **second passage FFmpeg** sur le mp4 fini : un fichier `.ass`
+  lu par libass, en IBM Plex Sans semi-gras (licence OFL, embarquée dans l'exécutable), l'audio recopié.
+- **Clips.** Un clip est une composition à part : `scenes/clips/<nom>/index.html`, rendue dans
+  `rendus/vN/clips/<nom>.mp4`. Elle se lance depuis l'export, comme un format.
+- **Version.** `version.json` gagne `annexes` (fichiers livrés en plus des mp4 : `.srt`, clips, résumé,
+  transcriptions) et `avertissements` (ce qui n'a pas pu être fait, sans bloquer la version).
+- **Résumé écrit.** En option à l'export. À la fin du rendu, l'app demande le résumé à l'agent, qui l'écrit dans
+  `rendus/vN/resume.md`. Les transcriptions des sources entendues sont copiées dans `rendus/vN/transcriptions/`
+  (`.json` corrigé, et un `.txt` en paragraphes de 15 s environ avec timecodes).
+
+**Dans l'app** (`apps/desktop/src-tauri/src/sources.rs`) : trois fils de travail pour la machine, chacun avec sa
+file : copie et sonde, proxys, transcriptions. Un seul événement `sources` pousse l'état à l'interface ; les
+commandes déposent, relancent ou annulent. À l'ouverture d'un projet, l'app reprend ce qui manque (proxy absent,
+transcription incomplète). `CHAMP_FAUX_TRANSCRIPTION=1` remplace whisper par le faux moteur, pour essayer l'app et
+pour la CI.
+
+**Dans l'interface** : le bouton « + » de dépôt et la barre d'avancement ; les sources dans le tiroir Fichiers ;
+l'éditeur de transcription, où la personne corrige le texte comme un document et où les horodatages sont recalés
+par un alignement mot à mot (diff) ; l'export avec sous-titres, clips, résumé et transcription ; la
+surimpression des sous-titres dans l'aperçu.
 
 Linux : le paquet déclare `gstreamer1.0-libav` (H.264 et AAC). À confirmer en CI : macOS et Windows.
 
@@ -209,6 +243,37 @@ interroger). Ajouter un fournisseur courant revient à ajouter un fichier.
 - Les fournisseurs plus atypiques passent par leur serveur MCP, ajouté en mode expert.
 - Plus tard : un fournisseur « Champ Libre » (nos crédits, avec commission).
 
+### 2.8 Transcription
+
+Le crate `champ-transcribe` transcrit en local. Rien ne part sur le réseau, sauf le téléchargement du modèle.
+
+- **Audio.** FFmpeg extrait l'audio en 16 kHz mono.
+- **Morceaux.** L'audio est coupé en morceaux de 30 à 60 s, aux silences. Chaque morceau est transcrit avec un
+  contexte vierge (pas de texte précédent) : c'est ce qui évite les boucles d'hallucination vues à l'essai E4.
+- **Reprise.** Chaque morceau fini est écrit dans `transcriptions/.travail/<chemin>/morceau-NNNN.json`, avec
+  une empreinte (source, modèle, langue). Une transcription interrompue repart au dernier morceau.
+- **Garde-fous.** Les boucles (même texte répété), les mots de durée nulle et les mots hors ordre sont écartés ou
+  remis en ordre avant d'écrire le résultat.
+- **Moteur.** Derrière la feature `whisper`, `whisper-rs` 0.16. whisper.cpp est compilé avec `GGML_NATIVE=OFF` et
+  AVX2, FMA et F16C, réglés dans `.cargo/config.toml` : un binaire compilé pour le processeur de la machine de
+  build planterait sur un processeur plus ancien. Sans la feature, il reste le faux moteur des tests.
+- **Modèles.** `small-q5_1` par défaut, `medium-q5_0` en option, `tiny` pour la CI. Téléchargés au premier usage dans
+  `<données>/modeles/`, avec reprise du téléchargement et vérification SHA-256.
+- **Résultat.** `transcriptions/<chemin sous sources>.json` : segments et mots horodatés. Quand la personne corrige
+  le texte, l'original est gardé dans `transcriptions/.brut/`, et l'index est refait.
+
+**Reste ouvert après L4.**
+
+- Le glisser-déposer depuis le système n'est pas fait : `dragDropEnabled` est à `false`, à cause du
+  glisser-déposer interne de l'écran Projets sous Windows. On dépose avec le bouton « + ».
+- Les sous-titres « derrière la personne » sont reportés.
+- Metal sur Mac n'est ni activé ni mesuré.
+- La vitesse du build portable (AVX2 sans AVX-512) n'est pas mesurée.
+- libass est confirmé sous Linux seulement ; macOS et Windows sont à confirmer en CI.
+- La priorité basse de FFmpeg pour les proxys n'est pas réglée.
+- Aucune parole réelle n'a été vérifiée en local ; la CI utilise une voix de synthèse.
+- Mac et Windows n'ont pas été essayés à la main.
+
 ## 3. Sur le disque
 
 ```
@@ -222,14 +287,15 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
     └── <client>/<projet>/
         ├── projet.json           marque, formats, autonomie, fournisseurs préférés
         ├── sources/              fichiers déposés, et genere/ pour les générations
-        ├── proxys/               copies légères pour l'aperçu (régénérables)
-        ├── transcriptions/
+        ├── proxys/               copies légères 720p pour l'aperçu (régénérables) : <chemin>.mp4 et <chemin>.json (empreinte)
+        ├── transcriptions/       <chemin sous sources>.json ; .brut/ (original avant correction), .travail/ (reprise)
         ├── plan.md               plan proposé et validé
         ├── scenes/               compositions HyperFrames, modifiables à la main : index.html (format
-        │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun)
+        │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun), clips/<nom>/index.html
         ├── rendus/
         │   ├── essais/           essais courts (<date>-<format>.mp4), pas des versions
-        │   └── v1, v2…/          une version : <format>.mp4, scenes/ (copie), version.json
+        │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), scenes/ (copie), version.json, et selon
+        │                         l'export clips/, resume.md, transcriptions/
         └── .champ/               discussion.jsonl (le journal de la discussion), journal des coûts, état local
 ```
 
@@ -278,7 +344,7 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | E1 | Aperçu | ✅ Oui, en HTTP local : sous Linux, `champ://` est refusé pour la vidéo ; le lot L3 a retenu HTTP local sur les trois systèmes. Voir [`essais/E1-apercu.md`](essais/E1-apercu.md) |
 | E2 | Agent | ✅ Oui, avec MCP en stdio et le mode `default` forcé. Voir [`essais/E2-agent.md`](essais/E2-agent.md) |
 | E3 | Embarquement | ✅ Installeur d'environ 40 Mo ; Node, FFmpeg et Chrome téléchargés au premier usage (versions figées en L3). Voir [`essais/E3-embarquement.md`](essais/E3-embarquement.md) |
-| E4 | Transcription | ✅ `small-q5_1` par défaut, `medium-q5_0` en option. Voir [`essais/E4-transcription.md`](essais/E4-transcription.md) |
+| E4 | Transcription | ✅ `small-q5_1` par défaut, `medium-q5_0` en option ; livrée au lot L4 (§2.8). Voir [`essais/E4-transcription.md`](essais/E4-transcription.md) |
 
 ## 8. Lots
 
@@ -288,7 +354,7 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | L1 | Squelette : app Tauri, DA, dossier de travail, arborescence synchronisée, `projet.json`, recherche |
 | L2 | Agent : client ACP, discussion en flux, permissions, autonomie, outils MCP de base, cartes |
 | L3 | Aperçu et rendu : aperçu en direct, formats et cadre, plein champ, essai, versions, export |
-| L4 | Partir d'une vidéo : import, proxys, transcription, sous-titres, résumé, clips |
+| L4 | Partir d'une vidéo : import, proxys, transcription, sous-titres, résumé, clips. Livré ; ce qui reste ouvert est en §2.8 |
 | L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu |
 | L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment |
 | L7 | Créer depuis un texte, campagne (carrousel et image), templates |

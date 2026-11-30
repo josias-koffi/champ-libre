@@ -218,6 +218,15 @@
   color: var(--info);
 }
 
+.total.totalDepasse span:last-child {
+  color: var(--accent);
+}
+
+.timecode {
+  font: 400 12px/1 var(--police-mono);
+  color: var(--info);
+}
+
 /* Choix */
 .options {
   display: flex;

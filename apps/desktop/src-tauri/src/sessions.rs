@@ -31,18 +31,26 @@ use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
 use champ_mcp::{
     AppelOutil, DemandeApercu, DemandeChoix, DemandeRendre, GenreDemande, Gestionnaire,
-    OptionChoix, QualiteDemandee, Relais,
+    OptionChoix, QualiteDemandee, Relais, SousTitresDemandes,
 };
-use champ_render::rendu::{nom_de_format, DemandeRendu, GenreRendu, Qualite, ResultatRendu};
+use champ_render::rendu::{
+    nom_de_format, DemandeRendu, GenreRendu, ModeSousTitres, Qualite, ResultatRendu,
+};
 use serde::Serialize;
 use serde_json::json;
 use tokio::sync::{oneshot, watch};
 
 use crate::agent::{etat_agent, Detection, EtatAgent};
 use crate::cartes::{Carte, ContenuCarte, ReponseCarte};
-use crate::discussion::{self, ContenuEntree, EntreeDiscussion};
+use crate::discussion::{
+    self, texte_pour_agent, texte_sans_mot, valider_fichiers, ContenuEntree, EntreeDiscussion,
+    FichierJoint,
+};
 use crate::moteur::{completer_outils, Fournisseur};
 use crate::rendu::{IssueRendu, MoteurRendu};
+use crate::sources::{
+    etat_sources_depuis_disque, ligne_source, texte_transcription, Etape, MoteurSources,
+};
 
 /// Nom sous lequel le serveur MCP de Champ est déclaré à l'agent.
 pub const NOM_SERVEUR_MCP: &str = "champ";
@@ -374,6 +382,8 @@ struct Commun {
     fournisseur: Mutex<Option<Arc<dyn Fournisseur>>>,
     /// Le moteur de rendu : l'outil `rendre` passe par lui, comme la commande `rendu_lancer`.
     moteur: Mutex<Option<MoteurRendu>>,
+    /// Les sources : les outils `transcrire` et `transcription_lire` passent par lui.
+    sources: Mutex<Option<MoteurSources>>,
     projets: Mutex<HashMap<String, Arc<ProjetEtat>>>,
     compteur: AtomicU64,
     /// Début de l'app en millisecondes : rend les identifiants de cartes uniques d'un lancement à l'autre.
@@ -530,7 +540,13 @@ impl ProjetEtat {
     async fn appel_outil(self: &Arc<Self>, appel: AppelOutil) -> Result<String, String> {
         const ANNULE: &str = "La personne a annulé : ne continue pas cette demande.";
         match appel {
-            AppelOutil::ProjetLire => texte_projet(&self.dossier),
+            AppelOutil::ProjetLire => {
+                let sources = verrou(&self.commun.sources).clone();
+                texte_projet_avec(
+                    &self.dossier,
+                    sources.as_ref().map(|m| (m, self.cle.as_str())),
+                )
+            }
             AppelOutil::ProposerPlan(plan) => match self.demander(ContenuCarte::Plan(plan)).await {
                 Some(ReponseCarte::Plan(r)) => Ok(r.texte()),
                 _ => Err(ANNULE.to_string()),
@@ -543,6 +559,51 @@ impl ProjetEtat {
             }
             AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
             AppelOutil::Rendre(demande) => self.rendre(demande).await,
+            AppelOutil::Transcrire(d) => self.transcrire(&d.source).await,
+            AppelOutil::TranscriptionLire(d) => {
+                match lire_transcription(&self.dossier, &d.source) {
+                    Ok(t) => Ok(champ_mcp::formater_lecture(&d.source, &t, &d)),
+                    Err(e) => Err(self.pas_prete(&d.source, e)),
+                }
+            }
+        }
+    }
+
+    /// `transcrire` : lance la transcription si elle n'est ni faite ni en cours, attend la fin (sans
+    /// délai) et rend le résumé.
+    async fn transcrire(self: &Arc<Self>, source: &str) -> Result<String, String> {
+        let sources = verrou(&self.commun.sources).clone();
+        if let Some(m) = sources {
+            m.transcrire_et_attendre(&self.cle, &self.dossier, source)
+                .await?;
+        }
+        lire_transcription(&self.dossier, source).map(|t| t.resume(source))
+    }
+
+    /// Le message quand la transcription manque : dit où elle en est si on le sait.
+    fn pas_prete(&self, source: &str, defaut: String) -> String {
+        let Some(m) = verrou(&self.commun.sources).clone() else {
+            return defaut;
+        };
+        match m.etat_source(&self.cle, &self.dossier, source) {
+            Some(e) => match e.transcription {
+                Etape::EnCours { .. } => format!(
+                    "« {source} » : {} ; réessaie dans un moment ou appelle transcrire pour \
+                     attendre.",
+                    texte_transcription(&e)
+                ),
+                Etape::Attente => format!(
+                    "La transcription de « {source} » est en attente : réessaie dans un moment \
+                     ou appelle transcrire pour attendre."
+                ),
+                Etape::Erreur { message } => format!(
+                    "La transcription de « {source} » a échoué : {message} Appelle transcrire \
+                     pour la relancer."
+                ),
+                Etape::Inutile => format!("« {source} » n'a rien à transcrire (pas d'audio)."),
+                Etape::Fait => defaut,
+            },
+            None => format!("« {source} » n'existe pas dans les sources du projet."),
         }
     }
 
@@ -604,6 +665,9 @@ impl ProjetEtat {
                 formats: formats.clone(),
                 qualite: Qualite::Brouillon,
                 note: None,
+                sous_titres: None,
+                clips: Vec::new(),
+                transcription: false,
             },
             GenreDemande::Complet { qualite } => {
                 if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
@@ -620,6 +684,13 @@ impl ProjetEtat {
                         QualiteDemandee::Uhd4k => Qualite::Uhd4k,
                     },
                     note: d.note,
+                    sous_titres: d.sous_titres.map(|m| match m {
+                        SousTitresDemandes::Incrustes => ModeSousTitres::Incrustes,
+                        SousTitresDemandes::Fichier => ModeSousTitres::Fichier,
+                        SousTitresDemandes::LesDeux => ModeSousTitres::LesDeux,
+                    }),
+                    clips: d.clips,
+                    transcription: false,
                 }
             }
         };
@@ -909,6 +980,7 @@ impl EtatAgents {
                 commande_fixee: Mutex::new(None),
                 fournisseur: Mutex::new(None),
                 moteur: Mutex::new(None),
+                sources: Mutex::new(None),
                 projets: Mutex::new(HashMap::new()),
                 compteur: AtomicU64::new(0),
                 depart,
@@ -930,6 +1002,11 @@ impl EtatAgents {
     /// Branche le moteur de rendu : sans lui, l'outil `rendre` répond qu'il n'est pas disponible.
     pub fn fixer_moteur(&self, moteur: MoteurRendu) {
         *verrou(&self.commun.moteur) = Some(moteur);
+    }
+
+    /// Branche le moteur des sources : sans lui, `transcrire` ne lit que les transcriptions déjà faites.
+    pub fn fixer_sources(&self, sources: MoteurSources) {
+        *verrou(&self.commun.sources) = Some(sources);
     }
 
     /// Retient l'agent choisi par la personne (venu de `reglages.json`).
@@ -992,8 +1069,22 @@ impl EtatAgents {
     /// par `agent:fin` ou `agent:erreur`.
     ///
     /// # Erreurs
-    /// Message vide, ou un tour déjà en cours sur ce projet.
-    pub fn envoyer(&self, cle: &str, dossier: &Path, texte: &str) -> Result<(), String> {
+    /// Message vide (sans fichier joint), chemin de fichier refusé, ou un tour déjà en cours sur ce projet.
+    pub fn envoyer(
+        &self,
+        cle: &str,
+        dossier: &Path,
+        texte: &str,
+        fichiers: &[FichierJoint],
+    ) -> Result<(), String> {
+        let chemins: Vec<String> = fichiers.iter().map(|f| f.chemin.clone()).collect();
+        valider_fichiers(&chemins)?;
+        // Des fichiers sans un mot : le message le dit à leur place.
+        let texte = if texte.trim().is_empty() && !fichiers.is_empty() {
+            texte_sans_mot(fichiers)
+        } else {
+            texte.to_string()
+        };
         if texte.trim().is_empty() {
             return Err("Le message est vide.".to_string());
         }
@@ -1030,9 +1121,12 @@ impl EtatAgents {
         }
         etat.annulation.store(false, Ordering::SeqCst);
         verrou(&etat.journal).entree(ContenuEntree::Personne {
-            texte: texte.to_string(),
+            texte: texte.clone(),
+            fichiers: chemins,
         });
-        let tache = tauri::async_runtime::spawn(etat.clone().tour(texte.to_string()));
+        // L'agent reçoit en plus la ligne des fichiers joints ; le journal garde le texte seul.
+        let tache =
+            tauri::async_runtime::spawn(etat.clone().tour(texte_pour_agent(&texte, fichiers)));
         *verrou(&etat.tour) = Some(tache);
         Ok(())
     }
@@ -1234,16 +1328,52 @@ fn horloge(secondes: f64) -> String {
 }
 
 /// Ce que `projet_lire` rend à l'agent : nom, formats, autonomie, marque et fichiers du projet.
+/// Lit `transcriptions/<chemin sous sources/>.json` pour la source `sources/…` (chemin déjà validé par
+/// champ-mcp). Message clair pour l'agent si elle n'existe pas encore.
+fn lire_transcription(dossier: &Path, source: &str) -> Result<champ_mcp::Transcription, String> {
+    let sous_sources = source.strip_prefix("sources/").unwrap_or(source);
+    let chemin = dossier
+        .join("transcriptions")
+        .join(format!("{sous_sources}.json"));
+    match std::fs::read_to_string(&chemin) {
+        Ok(json) => champ_mcp::Transcription::depuis_json(&json),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
+            "La transcription de « {source} » n'est pas encore prête : elle se fait en local, \
+             lancée au dépôt de la vidéo. Réessaie dans un moment."
+        )),
+        Err(e) => Err(format!(
+            "Lecture de la transcription de « {source} » impossible : {e}"
+        )),
+    }
+}
+
 pub fn texte_projet(dossier: &Path) -> Result<String, String> {
+    texte_projet_avec(dossier, None)
+}
+
+/// Comme [`texte_projet`], avec l'état des sources du moteur (et sa clé de projet) s'il y en a un ;
+/// sinon l'état est relu sur le disque.
+fn texte_projet_avec(
+    dossier: &Path,
+    sources: Option<(&MoteurSources, &str)>,
+) -> Result<String, String> {
     let p = projet::lire(dossier).map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&json!({
+    let etat = match sources {
+        Some((m, cle)) => m.etat(cle, dossier),
+        None => etat_sources_depuis_disque("", dossier),
+    };
+    let lignes: Vec<String> = etat.sources.iter().map(ligne_source).collect();
+    let mut v = json!({
         "nom": p.nom,
         "formats": p.formats,
         "autonomie": p.autonomie,
         "marque": p.marque,
         "fichiers": lister_fichiers(dossier),
-    }))
-    .map_err(|e| e.to_string())
+    });
+    if !lignes.is_empty() {
+        v["sources"] = json!(lignes);
+    }
+    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
 /// Fichiers et dossiers du projet sur deux niveaux, sans fichier caché (donc sans `.champ/`).

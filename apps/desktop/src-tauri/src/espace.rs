@@ -762,15 +762,17 @@ mod tests {
                 .unwrap();
             assert_eq!(index.chercher("lumen", 10).unwrap().len(), 1);
         }
-        assert!(etat.chercher("lumen", 10).unwrap().is_empty());
+        // Le fantôme n'est pas montré. (La surveillance peut, sur une machine lente, réindexer le vrai
+        // projet entre-temps : seul compte qu'aucun résultat ne pointe vers le chemin disparu.)
+        let fantome = |r: &[champ_index::Resultat]| {
+            r.iter().any(|r| r.chemin_relatif.starts_with("Disparu/"))
+        };
+        assert!(!fantome(&etat.chercher("lumen", 10).unwrap()));
         // Et il a été retiré de l'index lui-même.
         let index = etat.index_partage().unwrap();
-        assert!(index
-            .lock()
-            .unwrap()
-            .chercher("lumen", 10)
-            .unwrap()
-            .is_empty());
+        assert!(!fantome(
+            &index.lock().unwrap().chercher("lumen", 10).unwrap()
+        ));
     }
 
     #[test]

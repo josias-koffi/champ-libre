@@ -23,6 +23,8 @@ champ-agent = { path = "../../../crates/champ-agent", features = ["ts"] }
 champ-mcp = { path = "../../../crates/champ-mcp", features = ["ts"] }
 champ-apercu = { path = "../../../crates/champ-apercu" }
 champ-render = { path = "../../../crates/champ-render", features = ["ts"] }
+# Moteur whisper.cpp compris (premier build : environ 1 min).
+champ-transcribe = { path = "../../../crates/champ-transcribe", features = ["ts", "whisper"] }
 percent-encoding = "2"
 # Types TypeScript de l'interface (générés par `cargo test`).
 ts-rs = "12"

@@ -28,6 +28,9 @@ pub enum ContenuEntree {
     Personne {
         /// Le texte.
         texte: String,
+        /// Les fichiers joints au message (`sources/…`). Absent des anciennes lignes du journal.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fichiers: Vec<String>,
     },
     /// Un bloc de texte continu de l'agent.
     Agent {
@@ -89,6 +92,67 @@ impl EntreeDiscussion {
     }
 }
 
+/// Un fichier joint à un message : son chemin `sources/…` et sa durée si on la connaît.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FichierJoint {
+    /// `sources/<relatif>`.
+    pub chemin: String,
+    /// Durée en secondes, quand la source a été sondée.
+    pub duree_s: Option<f64>,
+}
+
+/// Vérifie les chemins des fichiers joints : sous `sources/`, sans `..`, ni chemin absolu.
+///
+/// # Erreurs
+/// Un message lisible pour le premier chemin refusé.
+pub fn valider_fichiers(fichiers: &[String]) -> Result<(), String> {
+    for f in fichiers {
+        let reste = f.strip_prefix("sources/").unwrap_or("");
+        let mauvais = reste.trim().is_empty()
+            || f.contains('\\')
+            || f.contains('\0')
+            || f.split('/').any(|p| p == ".." || p == ".");
+        if mauvais {
+            return Err(format!(
+                "« {f} » n'est pas un fichier du dossier sources/ : il ne peut pas être joint."
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `1:00`, ou `1:12:04` à partir d'une heure.
+pub fn formater_duree(secondes: f64) -> String {
+    let s = secondes.max(0.0).round() as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Le texte du message quand la personne n'a rien écrit et n'envoie que des fichiers.
+pub fn texte_sans_mot(fichiers: &[FichierJoint]) -> String {
+    let liste: Vec<&str> = fichiers.iter().map(|f| f.chemin.as_str()).collect();
+    format!("J'ai ajouté {}.", liste.join(", "))
+}
+
+/// Le texte reçu par l'agent : le message, suivi d'une ligne « Fichiers joints : … » s'il y en a.
+/// Cette ligne n'est pas gardée dans le journal.
+pub fn texte_pour_agent(texte: &str, fichiers: &[FichierJoint]) -> String {
+    if fichiers.is_empty() {
+        return texte.to_string();
+    }
+    let liste: Vec<String> = fichiers
+        .iter()
+        .map(|f| match f.duree_s {
+            Some(d) => format!("{} ({})", f.chemin, formater_duree(d)),
+            None => f.chemin.clone(),
+        })
+        .collect();
+    format!("{texte}\n\nFichiers joints : {}", liste.join(", "))
+}
+
 /// Chemin du journal d'un projet.
 pub fn chemin_journal(dossier_projet: &Path) -> PathBuf {
     dossier_projet.join(".champ").join(FICHIER_DISCUSSION)
@@ -128,7 +192,10 @@ mod tests {
     fn ecrire_puis_lire_ignore_les_lignes_illisibles() {
         let t = tempfile::tempdir().unwrap();
         assert!(lire(t.path()).unwrap().is_empty());
-        let a = EntreeDiscussion::maintenant(ContenuEntree::Personne { texte: "a".into() });
+        let a = EntreeDiscussion::maintenant(ContenuEntree::Personne {
+            texte: "a".into(),
+            fichiers: vec![],
+        });
         let b = EntreeDiscussion::maintenant(ContenuEntree::Fin {
             fin: FinDeTour::Termine,
         });
@@ -148,5 +215,96 @@ mod tests {
             message: "x".into(),
         });
         assert!(OffsetDateTime::parse(&e.quand, &Rfc3339).is_ok());
+    }
+
+    fn joint(chemin: &str, duree_s: Option<f64>) -> FichierJoint {
+        FichierJoint {
+            chemin: chemin.into(),
+            duree_s,
+        }
+    }
+
+    #[test]
+    fn une_ancienne_ligne_sans_fichiers_se_relit() {
+        let t = tempfile::tempdir().unwrap();
+        fs::create_dir_all(t.path().join(".champ")).unwrap();
+        fs::write(
+            chemin_journal(t.path()),
+            "{\"quand\":\"x\",\"contenu\":{\"type\":\"personne\",\"texte\":\"Salut\"}}\n",
+        )
+        .unwrap();
+        let e = lire(t.path()).unwrap();
+        assert_eq!(
+            e[0].contenu,
+            ContenuEntree::Personne {
+                texte: "Salut".into(),
+                fichiers: vec![]
+            }
+        );
+    }
+
+    #[test]
+    fn les_fichiers_joints_s_ecrivent_et_se_relisent_sans_encombrer_les_messages_simples() {
+        let t = tempfile::tempdir().unwrap();
+        let avec = EntreeDiscussion::maintenant(ContenuEntree::Personne {
+            texte: "Résume".into(),
+            fichiers: vec!["sources/essai.mp4".into()],
+        });
+        let sans = EntreeDiscussion::maintenant(ContenuEntree::Personne {
+            texte: "Merci".into(),
+            fichiers: vec![],
+        });
+        ajouter(t.path(), &avec).unwrap();
+        ajouter(t.path(), &sans).unwrap();
+        let brut = fs::read_to_string(chemin_journal(t.path())).unwrap();
+        let lignes: Vec<&str> = brut.lines().collect();
+        assert!(lignes[0].contains("\"fichiers\":[\"sources/essai.mp4\"]"));
+        assert!(!lignes[1].contains("fichiers"));
+        assert_eq!(lire(t.path()).unwrap(), vec![avec, sans]);
+    }
+
+    #[test]
+    fn les_chemins_hors_de_sources_sont_refuses() {
+        assert!(
+            valider_fichiers(&["sources/a.mp4".into(), "sources/sous/b (2).mp4".into()]).is_ok()
+        );
+        assert!(valider_fichiers(&[]).is_ok());
+        for mauvais in [
+            "essai.mp4",
+            "/etc/passwd",
+            "sources/../secret.txt",
+            "sources/..",
+            "sources/",
+            "sources",
+            "rendus/v1/film.mp4",
+            "sources\\a.mp4",
+            "autre/sources/a.mp4",
+        ] {
+            assert!(
+                valider_fichiers(&["sources/ok.mp4".into(), mauvais.into()]).is_err(),
+                "{mauvais}"
+            );
+        }
+    }
+
+    #[test]
+    fn le_texte_pour_l_agent_ajoute_une_ligne_jointe_seulement_s_il_y_a_des_fichiers() {
+        assert_eq!(texte_pour_agent("Salut", &[]), "Salut");
+        let t = texte_pour_agent(
+            "Résume",
+            &[
+                joint("sources/essai.mp4", Some(60.0)),
+                joint("sources/voix.mp3", None),
+            ],
+        );
+        assert_eq!(
+            t,
+            "Résume\n\nFichiers joints : sources/essai.mp4 (1:00), sources/voix.mp3"
+        );
+        assert_eq!(formater_duree(4324.0), "1:12:04");
+        assert_eq!(
+            texte_sans_mot(&[joint("sources/essai.mp4", None)]),
+            "J'ai ajouté sources/essai.mp4."
+        );
     }
 }

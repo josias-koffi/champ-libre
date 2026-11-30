@@ -9,7 +9,7 @@ use champ_agent::{ChoixPermission, CommandeAgent, EvenementAgent, FinDeTour, Sta
 use champ_core::autonomie::GenreAction;
 use champ_core::projet::{self, Autonomie};
 use champ_libre_lib::cartes::{ContenuCarte, ReponseCarte};
-use champ_libre_lib::discussion::{self, ContenuEntree, EntreeDiscussion};
+use champ_libre_lib::discussion::{self, ContenuEntree, EntreeDiscussion, FichierJoint};
 use champ_libre_lib::sessions::{texte_projet, ConfigAgents, EtatAgents, Sortie};
 use champ_mcp::{ReponseChoix, ReponsePlan};
 use tempfile::TempDir;
@@ -80,7 +80,7 @@ fn cadre(scenario: &str, autonomie: Autonomie) -> Cadre {
 
 impl Cadre {
     fn envoyer(&self, texte: &str) -> Result<(), String> {
-        self.agents.envoyer(CLE, &self.projet, texte)
+        self.agents.envoyer(CLE, &self.projet, texte, &[])
     }
 
     /// Attend (60 s au plus) la première sortie qui satisfait `ok`, en gardant tout ce qui passe.
@@ -206,7 +206,8 @@ async fn tour_simple_evenements_et_journal() {
         c.journal(),
         vec![
             ContenuEntree::Personne {
-                texte: "Salut".into()
+                texte: "Salut".into(),
+                fichiers: vec![]
             },
             ContenuEntree::Agent {
                 texte: "Bonjour, je suis le faux agent de Champ Libre.".into()
@@ -570,6 +571,124 @@ async fn fermer_pendant_un_tour_long_arrete_l_agent() {
         "le faux agent tourne encore"
     );
     assert!(!c.agents.statut(CLE).session_ouverte);
+}
+
+/// Ce que le faux agent a reçu comme texte de prompt, dans l'ordre (son journal brut).
+fn prompts_recus(journal: &Path) -> Vec<String> {
+    std::fs::read_to_string(journal)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["method"] == "session/prompt")
+        .map(|m| {
+            m["params"]["prompt"]
+                .as_array()
+                .map(|blocs| {
+                    blocs
+                        .iter()
+                        .filter_map(|b| b["text"].as_str())
+                        .collect::<Vec<_>>()
+                        .join("")
+                })
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_fichiers_joints_vont_au_journal_et_a_l_agent_avec_leur_ligne() {
+    let mut c = cadre("bonjour", Autonomie::ProposeEtAttends);
+    let journal_agent = c._tmp.path().join("faux-agent-journal.jsonl");
+    let commande = CommandeAgent {
+        programme: PathBuf::from("node"),
+        args: vec![
+            faux_agent_dossier()
+                .join("faux-agent.mjs")
+                .display()
+                .to_string(),
+            "--scenario".into(),
+            c.scenario.display().to_string(),
+        ],
+        env: vec![(
+            "FAUX_AGENT_JOURNAL".into(),
+            journal_agent.display().to_string(),
+        )],
+    };
+    c.agents.fixer_commande(Some(commande));
+
+    let joint = FichierJoint {
+        chemin: "sources/essai.mp4".into(),
+        duree_s: Some(60.0),
+    };
+    c.agents
+        .envoyer(
+            CLE,
+            &c.projet,
+            "Fais un résumé",
+            std::slice::from_ref(&joint),
+        )
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+
+    // L'agent reçoit le texte suivi de la ligne des fichiers joints.
+    assert_eq!(
+        prompts_recus(&journal_agent),
+        vec!["Fais un résumé\n\nFichiers joints : sources/essai.mp4 (1:00)".to_string()]
+    );
+    // Le journal garde le texte seul, et les chemins à part.
+    assert_eq!(
+        c.journal()[0],
+        ContenuEntree::Personne {
+            texte: "Fais un résumé".into(),
+            fichiers: vec!["sources/essai.mp4".into()]
+        }
+    );
+
+    // Des fichiers sans un mot : le message le dit.
+    c.agents
+        .envoyer(CLE, &c.projet, "  ", std::slice::from_ref(&joint))
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+    assert_eq!(
+        c.journal()
+            .into_iter()
+            .filter_map(|e| match e {
+                ContenuEntree::Personne { texte, fichiers } => Some((texte, fichiers)),
+                _ => None,
+            })
+            .next_back(),
+        Some((
+            "J'ai ajouté sources/essai.mp4.".to_string(),
+            vec!["sources/essai.mp4".to_string()]
+        ))
+    );
+    c.fermer_et_verifier().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_chemin_joint_hors_de_sources_est_refuse_sans_rien_ecrire() {
+    let c = cadre("bonjour", Autonomie::ProposeEtAttends);
+    for mauvais in [
+        "/etc/passwd",
+        "sources/../projet.json",
+        "rendus/v1/film.mp4",
+    ] {
+        let e = c
+            .agents
+            .envoyer(
+                CLE,
+                &c.projet,
+                "Regarde",
+                &[FichierJoint {
+                    chemin: mauvais.into(),
+                    duree_s: None,
+                }],
+            )
+            .unwrap_err();
+        assert!(e.contains("sources/"), "{e}");
+    }
+    assert!(c.journal().is_empty());
+    assert!(!c.agents.statut(CLE).tour_en_cours);
 }
 
 #[tokio::test(flavor = "multi_thread")]

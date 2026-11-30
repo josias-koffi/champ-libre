@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Icone } from '../../composants/Icone'
 import type { Entree } from '../../types'
+import type { EtatSource } from '../../types/EtatSource'
+import { dureeLisible } from './sources/avancement'
 import { dateRelative, tailleLisible } from './format'
 import { joindre } from './evenements'
 import { IconeImage, IconeRetour, IconeSon } from './icones'
@@ -29,9 +31,20 @@ type Props = {
   /** Change à chaque fois qu'il faut relire. */
   version: number
   nomProjet: string
+  /** État des sources du projet : durée et marque d'état sur les fichiers de `sources/`. */
+  sources?: EtatSource[]
+  /** Ouvre la correction de la transcription de cette source (`sources/clip.mp4`). */
+  onCorriger?: (source: string) => void
 }
 
-export function TiroirFichiers({ racine, sous, onSousChange, version, nomProjet }: Props) {
+const MARQUES = {
+  fait: { glyphe: '✓', libelle: 'Transcrite' },
+  en_cours: { glyphe: '…', libelle: 'Transcription en cours' },
+  attente: { glyphe: '…', libelle: 'Transcription en attente' },
+  erreur: { glyphe: '!', libelle: 'Transcription impossible' },
+} as const
+
+export function TiroirFichiers({ racine, sous, onSousChange, version, nomProjet, sources = [], onCorriger }: Props) {
   const [entrees, setEntrees] = useState<Entree[] | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const dossier = joindre(racine, sous)
@@ -59,6 +72,10 @@ export function TiroirFichiers({ racine, sous, onSousChange, version, nomProjet 
     // onSousChange vient du parent et change à chaque rendu : seul le contenu compte.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dossier, version])
+
+  const parChemin = new Map(sources.map((s) => [s.chemin, s]))
+  const sourceDe = (e: Entree) =>
+    e.genre === 'fichier' ? parChemin.get(racine && e.chemin_relatif.startsWith(`${racine}/`) ? e.chemin_relatif.slice(racine.length + 1) : e.chemin_relatif) : undefined
 
   const segments = sous ? sous.split('/') : []
 
@@ -111,25 +128,47 @@ export function TiroirFichiers({ racine, sous, onSousChange, version, nomProjet 
       {entrees && entrees.length === 0 && <p className={styles.vide}>Ce dossier est vide.</p>}
       {entrees && entrees.length > 0 && (
         <ul className={styles.liste} aria-label="Contenu">
-          {entrees.map((e) => (
-            <li key={e.chemin_relatif}>
-              <button
-                type="button"
-                className={styles.ligne}
-                title={e.genre === 'fichier' ? 'Double-clic pour ouvrir' : undefined}
-                onClick={() => activer(e)}
-                onDoubleClick={() => e.genre === 'fichier' && ouvrir(e)}
-                onKeyDown={(ev) => {
-                  if (ev.key === 'Enter' && e.genre === 'fichier') ouvrir(e)
-                }}
-              >
-                <span className={styles.icone}>{iconeDe(e)}</span>
-                <span className={styles.nom}>{e.nom}</span>
-                <span className={styles.meta}>{tailleLisible(e.taille)}</span>
-                <span className={styles.meta}>{dateRelative(e.modifie_ms)}</span>
-              </button>
-            </li>
-          ))}
+          {entrees.map((e) => {
+            const src = sourceDe(e)
+            const marque = src && src.transcription.etat in MARQUES ? MARQUES[src.transcription.etat as keyof typeof MARQUES] : null
+            return (
+              <li key={e.chemin_relatif} className={styles.rangee}>
+                <button
+                  type="button"
+                  className={styles.ligne}
+                  title={e.genre === 'fichier' ? 'Double-clic pour ouvrir' : undefined}
+                  onClick={() => activer(e)}
+                  onDoubleClick={() => e.genre === 'fichier' && ouvrir(e)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' && e.genre === 'fichier') ouvrir(e)
+                  }}
+                >
+                  <span className={styles.icone}>{iconeDe(e)}</span>
+                  <span className={styles.nom}>{e.nom}</span>
+                  <span className={styles.source}>
+                    {src?.infos && <span>{dureeLisible(src.infos.duree)}</span>}
+                    {marque && (
+                      <span role="img" aria-label={marque.libelle} title={marque.libelle} className={styles.marque}>
+                        {marque.glyphe}
+                      </span>
+                    )}
+                  </span>
+                  <span className={styles.meta}>{tailleLisible(e.taille)}</span>
+                  <span className={styles.meta}>{dateRelative(e.modifie_ms)}</span>
+                </button>
+                {src && onCorriger && src.transcription.etat === 'fait' && (
+                  <button
+                    type="button"
+                    className={styles.corriger}
+                    aria-label={`Corriger le texte de ${e.nom}`}
+                    onClick={() => onCorriger(src.chemin)}
+                  >
+                    Corriger le texte
+                  </button>
+                )}
+              </li>
+            )
+          })}
         </ul>
       )}
     </div>

@@ -46,6 +46,9 @@ fn demande(genre: GenreRendu, formats: Vec<Format>) -> DemandeRendu {
         formats,
         qualite: Qualite::Hd1080,
         note: None,
+        sous_titres: None,
+        clips: Vec::new(),
+        transcription: false,
     }
 }
 
@@ -412,6 +415,9 @@ fn estimation() {
         formats: vec![Format::Paysage; n],
         qualite,
         note: None,
+        sous_titres: None,
+        clips: Vec::new(),
+        transcription: false,
     };
     // Essai : 15 s de mise en route + 10 s × 0,5.
     assert_eq!(

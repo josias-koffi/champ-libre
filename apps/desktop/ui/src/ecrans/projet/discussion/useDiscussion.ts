@@ -15,6 +15,7 @@ import type {
   ReponseCarte,
   StatutSession,
 } from '../../../types'
+import { EVENEMENT_MESSAGE_PERSONNE, type DetailMessagePersonne } from '../export/demandeResume'
 import {
   ajouterAccordeSeul,
   ajouterCarte,
@@ -138,14 +139,25 @@ export function useDiscussion(projet: string) {
     }
   }, [agir, lireAgent])
 
+  // Un message de la personne parti d'ailleurs (la demande du résumé à l'export) : il se montre dans le fil.
+  useEffect(() => {
+    const surMessage = (e: Event) => {
+      const { projet: p, texte } = (e as CustomEvent<DetailMessagePersonne>).detail
+      if (p === projetRef.current) agir((s) => ({ fil: ajouterMessagePersonne(s.fil, texte), tour: true }))
+    }
+    window.addEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
+    return () => window.removeEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
+  }, [agir])
+
   const envoyer = useCallback(
-    async (brut: string): Promise<boolean> => {
-      const texte = brut.trim()
+    async (brut: string, fichiers: string[] = []): Promise<boolean> => {
+      // Des fichiers sans un mot : le message le dit à leur place.
+      const texte = brut.trim() || (fichiers.length > 0 ? `J'ai ajouté ${fichiers.join(', ')}.` : '')
       if (!texte || etat.tour) return false
       setAlerte(null)
-      setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte), tour: true }))
+      setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte, fichiers), tour: true }))
       try {
-        await invoke('agent_envoyer', { projet, texte })
+        await invoke('agent_envoyer', fichiers.length > 0 ? { projet, texte, fichiers } : { projet, texte })
         return true
       } catch (e) {
         setEtat((s) => {

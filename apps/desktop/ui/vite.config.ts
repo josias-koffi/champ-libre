@@ -10,5 +10,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test-setup.ts'],
     globals: false,
+    // Les machines de CI (Windows surtout) sont lentes : 5 s par test ne suffit pas toujours pour
+    // l'écran Projet, qui attend lui-même jusqu'à 5 s (`asyncUtilTimeout`).
+    testTimeout: 15000,
   },
 })

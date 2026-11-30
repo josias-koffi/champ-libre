@@ -36,4 +36,26 @@ Variables dans les `dire` / `penser` : `{{t2}}` vaut `accepte`, `refuse` ou `ann
 Méthodes : `initialize`, `session/new` (avec `modes`), `session/set_mode`, `session/prompt`, `session/cancel`.
 Les autres répondent -32601. Une ligne JSON invalide est ignorée (journalisée sur stderr).
 
+## Gabarits et étapes du scénario `video`
+
+Pour écrire dans le projet à partir de ce que renvoie un outil MCP (nom et durée d'une source, étapes gardées).
+Toutes ces étapes lisent `{{mcp}}`, la dernière réponse MCP.
+
+| Étape | Effet |
+|---|---|
+| `{"extraire": {"regex","defauts"}}` | applique `regex` (insensible à la casse) à `{{mcp}}` ; chaque groupe nommé devient une variable `{{nom}}`. Les groupes `mm` et `ss` donnent `{{duree}}` en secondes. `defauts` : valeurs si la regex n'a rien trouvé |
+| `{"calculer": {"m2_debut": "duree / 2 - 5"}}` | variables numériques, dans l'ordre ; `+ - * /`, parenthèses, `min(a,b)`, `max(a,b)`, arrondi à 2 décimales |
+| `{"si": {...}, "alors": [...], "sinon": [...]}` | conditions : `{"present": "source"}` (variable posée) ou `{"mcp_contient": "texte"}` ; `fin` dans une branche termine le tour |
+| `{"moments_gardes": {"prefixe","nombre","regex"}}` | garde les moments `<prefixe>N` (variables `<prefixe>N_debut` et `<prefixe>N_duree`) dont le numéro est dans le groupe 1 de `regex` (ex. `Étapes gardées : ([\d, ]+)`). Pose `{{total}}` (durée cumulée, absent si rien n'est gardé), `{{premier_debut}}`, `{{premier_duree}}` |
+| `{"ecrire": {"chemin","contenu"}}` | écrit un fichier du projet (`contenu` : texte ou tableau de lignes ; refusé hors du projet) ; `tool_call` kind `edit` |
+
+Gabarits : `{{nom}}` partout dans `dire`, `penser` et `contenu` ; une variable inconnue reste telle quelle. Dans les
+`arguments` d'un appel MCP, une chaîne qui est exactement `{{nom}}` garde le type de la variable (un nombre reste
+un nombre). Dans `contenu`, `{{#moments}}…{{/moments}}` est répété pour chaque moment gardé, avec `{{n}}`,
+`{{debut}}`, `{{duree}}` et `{{start}}` (début cumulé dans la composition).
+
+Le scénario `video` s'en sert pour repérer la première vidéo de `sources/`, proposer un résumé de 30 s et écrire
+`scenes/16x9/index.html` et `scenes/clips/moment-1/index.html`. `mcp-video-de-test.mjs` est le serveur MCP factice
+des tests (`video.test.mjs`).
+
 Tests : `node --test crates/champ-agent/tests/faux-agent/`.

@@ -116,6 +116,9 @@ fn demande(genre: GenreRendu, formats: &[Format]) -> DemandeRendu {
         formats: formats.to_vec(),
         qualite: Qualite::Hd1080,
         note: None,
+        sous_titres: None,
+        clips: Vec::new(),
+        transcription: false,
     }
 }
 
@@ -390,7 +393,15 @@ async fn la_preparation_enchaine_node_ffmpeg_chrome_puis_hyperframes() {
         SortieMoteur::Preparation(p) if p.etape == EtapePreparation::Telechargement && p.recus == 50 && p.total == 100)));
     assert!(m.etat().pret && m.etat().hyperframes);
 
-    // Déjà prêt : rien de plus n'est installé.
+    // Déjà prêt : rien de plus n'est installé. La première préparation annonce `Pret` juste avant de
+    // se terminer : on attend qu'elle ait fini, sinon le second appel serait ignoré (machine lente).
+    tokio::time::timeout(DELAI, async {
+        while m.preparation_en_cours(Portee::Rendu) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("la première préparation ne se termine pas");
     vus.clear();
     m.preparer_en_fond(Portee::Rendu);
     attendre(

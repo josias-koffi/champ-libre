@@ -151,4 +151,18 @@ describe('TiroirVersions', () => {
     expect(screen.getByText('Aucune version pour l’instant. Le premier rendu complet créera la v1.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Essais/ })).toBeNull()
   })
+
+  it('montre discrètement les annexes et les avertissements d’une version', () => {
+    monter({
+      versions: [
+        { ...V3, annexes: ['1x1.srt', 'transcriptions/a.txt'], avertissements: ['sous-titres partiels : sources/x.mp4 n’est pas transcrite'] },
+        V1,
+      ],
+    })
+    const v3 = screen.getByRole('listitem', { name: 'Version 3' })
+    expect(within(v3).getByRole('list', { name: 'Autres fichiers de la v3' })).toHaveTextContent('1x1.srt')
+    expect(within(v3).getByRole('list', { name: 'À savoir sur la v3' })).toHaveTextContent('sous-titres partiels')
+    const v1 = screen.getByRole('listitem', { name: 'Version 1' })
+    expect(within(v1).queryByRole('list', { name: /À savoir/ })).toBeNull()
+  })
 })

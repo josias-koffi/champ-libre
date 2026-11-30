@@ -17,7 +17,13 @@ import { EssaiCourt } from './projet/apercu/EssaiCourt'
 import { Preparation } from './projet/apercu/Preparation'
 import { useApercu } from './projet/apercu/useApercu'
 import { useRendu } from './projet/apercu/useRendu'
+import { useSousTitres } from './projet/apercu/useSousTitres'
+import { useClips } from './projet/export/useClips'
+import { aUneTranscription } from './projet/export/transcrit'
 import { Export } from './projet/export/Export'
+import { BarreSources } from './projet/sources/BarreSources'
+import { useSources } from './projet/sources/useSources'
+import { EditeurTranscription } from './projet/transcription/EditeurTranscription'
 import { TiroirVersions } from './projet/versions/TiroirVersions'
 import styles from './Projet.module.css'
 
@@ -110,6 +116,19 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     annoncerPreparation: apercu.annoncerPreparation,
   })
   const exportOuvert = rendu.exportEtat !== null
+  const sources = useSources(chemin)
+  // Source dont la transcription est en correction (`sources/clip.mp4`).
+  const [correction, setCorrection] = useState<string | null>(null)
+  const transcrit = aUneTranscription(sources.sources)
+  const clips = useClips(chemin, rendu.exportEtat?.type === 'choix')
+  // Les sous-titres de l'aperçu se recalculent quand la composition change ou qu'une transcription bouge.
+  const signatureTranscriptions = sources.sources.map((s) => `${s.chemin}:${s.transcription.etat}`).join('|')
+  const sousTitres = useSousTitres({
+    projet: chemin,
+    format: formatActif,
+    disponible: transcrit,
+    version: `${apercu.rechargements}|${signatureTranscriptions}|${correction === null ? 'ferme' : 'ouvert'}`,
+  })
 
   // Formats à montrer : ceux du projet, puis les compositions trouvées dans scenes/ qu'il ne déclare pas.
   const formatsProjet = projet?.formats
@@ -314,7 +333,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
 
   const puces = (
     <div className={styles.barreImage}>
-      <BarreLecture apercu={apercu} />
+      <BarreLecture apercu={apercu} sousTitres={sousTitres} />
       <div role="group" aria-label="Format de l'image" className={styles.formats}>
         {(projet?.formats ?? []).map((f) => (
           <Puce key={f} active={f === formatActif} onClick={() => setFormat(f)}>
@@ -427,7 +446,25 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     </p>
   )
 
-  const discussion = <Discussion projet={chemin} className={styles.discussion} />
+  const discussion = (
+    <Discussion
+      projet={chemin}
+      className={styles.discussion}
+      onAjouter={() => void sources.ajouter()}
+      jointes={sources.jointes}
+      sources={sources.sources}
+      onRetirerJointe={(id) => void sources.retirerJointe(id)}
+      onJointesEnvoyees={sources.jointesEnvoyees}
+      barre={
+        <BarreSources
+          sources={sources.sources}
+          erreur={sources.erreur}
+          onAnnuler={(c) => void sources.annuler(c)}
+          onRelancer={() => void sources.relancer()}
+        />
+      }
+    />
+  )
 
   const ongletTiroir = (id: 'fichiers' | 'versions', libelle: string) => (
     <button
@@ -461,7 +498,10 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       </div>
       {tiroir === 'fichiers' && (
         <div role="tabpanel" id="panneau-fichiers" aria-labelledby="onglet-fichiers" className={styles.panneau}>
-          <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom} />
+          <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom}
+            sources={sources.sources}
+            onCorriger={setCorrection}
+          />
         </div>
       )}
       {tiroir === 'versions' && (
@@ -486,6 +526,9 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       dureeS={apercu.dureeComposition}
       formatsProjet={projet?.formats ?? []}
       estimer={rendu.estimer}
+      transcrit={transcrit}
+      clips={clips}
+      resume={rendu.resume}
       etat={rendu.exportEtat}
       onExporter={(d) => void rendu.exporter(d)}
       onAnnuler={rendu.annulerExport}
@@ -495,6 +538,10 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       }}
       onFermer={rendu.fermerExport}
     />
+  )
+
+  const boiteCorrection = correction && (
+    <EditeurTranscription projet={chemin} source={correction} onFermer={() => setCorrection(null)} />
   )
 
   if (fond) {
@@ -512,7 +559,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         {!guide && (
           <div className={styles.coucheImage}>
             <div className={styles.imagePleine}>
-              <CadreApercu apercu={apercu} format={formatActif} />
+              <CadreApercu apercu={apercu} format={formatActif} sousTitres={sousTitres} />
             </div>
           </div>
         )}
@@ -524,7 +571,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
               data-format={formatActif}
               style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
             >
-              <CadreApercu apercu={apercu} format={formatActif} />
+              <CadreApercu apercu={apercu} format={formatActif} sousTitres={sousTitres} />
               <span className={styles.etiquetteGuide} aria-hidden="true">
                 {formatActif}
               </span>
@@ -540,6 +587,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         {puces}
         {plein && sortir}
         {boiteExport}
+        {boiteCorrection}
       </div>
     )
   }
@@ -553,7 +601,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         data-format={formatActif}
         style={{ ['--rapport' as string]: String(rapport), aspectRatio: `${rapport}` }}
       >
-        <CadreApercu apercu={apercu} format={formatActif} />
+        <CadreApercu apercu={apercu} format={formatActif} sousTitres={sousTitres} />
         <EtatVideApercu apercu={apercu} format={formatActif} />
       </div>
       {bandeau}
@@ -572,6 +620,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       </div>
       {!plein && tiroirs}
       {boiteExport}
+      {boiteCorrection}
     </div>
   )
 }

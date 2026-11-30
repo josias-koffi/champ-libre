@@ -138,6 +138,20 @@ export function TiroirVersions({
                     })}
                   </div>
                 )}
+                {(v.annexes?.length ?? 0) > 0 && (
+                  <ul className={styles.annexes} aria-label={`Autres fichiers de la v${v.numero}`}>
+                    {v.annexes?.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                )}
+                {(v.avertissements?.length ?? 0) > 0 && (
+                  <ul className={styles.avertissements} aria-label={`À savoir sur la v${v.numero}`}>
+                    {v.avertissements?.map((a) => (
+                      <li key={a}>{a}</li>
+                    ))}
+                  </ul>
+                )}
                 {enConfirmation ? (
                   <div className={styles.confirmation} role="group" aria-label={`Confirmer le retour à la v${v.numero}`}>
                     <p>La composition actuelle sera gardée comme une nouvelle version, rien n’est perdu.</p>

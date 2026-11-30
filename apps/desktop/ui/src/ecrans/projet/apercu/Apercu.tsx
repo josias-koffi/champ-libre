@@ -1,12 +1,21 @@
 import type { ChangeEvent } from 'react'
 import type { Format } from '../../../types'
+import { ligneAu, type SousTitresApercu } from './useSousTitres'
 import { Icone } from '../../../composants/Icone'
 import type { ApercuProjet } from './useApercu'
 import { timecode } from './timecode'
 import styles from './Apercu.module.css'
 
 /** Ce que montre l'image : la composition, une vidéo, ou une explication quand il n'y a rien à voir. */
-export function CadreApercu({ apercu, format }: { apercu: ApercuProjet; format: Format }) {
+export function CadreApercu({
+  apercu,
+  format,
+  sousTitres,
+}: {
+  apercu: ApercuProjet
+  format: Format
+  sousTitres?: SousTitresApercu
+}) {
   const { media, src, etat } = apercu
   if (media) {
     return (
@@ -29,6 +38,7 @@ export function CadreApercu({ apercu, format }: { apercu: ApercuProjet; format: 
           title={`Aperçu de la composition en ${format}`}
           allow="autoplay"
         />
+        {sousTitres?.actif && <SurimpressionSousTitres lignes={ligneAu(sousTitres.sousTitres, etat.temps)} />}
         {etat.erreur && (
           <p role="alert" className={styles.alerte}>
             {etat.erreur}
@@ -38,6 +48,23 @@ export function CadreApercu({ apercu, format }: { apercu: ApercuProjet; format: 
     )
   }
   return null
+}
+
+/** Les sous-titres par-dessus l'image, à la taille du cadre ; ce n'est qu'un aperçu, rien n'est gravé. */
+function SurimpressionSousTitres({ lignes }: { lignes: string[] | null }) {
+  return (
+    <div className={styles.surimpression} data-testid="sous-titres-apercu">
+      {lignes && (
+        <p className={styles.sousTitre}>
+          {lignes.map((l, i) => (
+            <span key={i} className={styles.ligneSousTitre}>
+              {l}
+            </span>
+          ))}
+        </p>
+      )}
+    </div>
+  )
 }
 
 /** Message au centre de l'image quand l'aperçu ne peut pas montrer de composition. */
@@ -56,7 +83,7 @@ export function EtatVideApercu({ apercu, format }: { apercu: ApercuProjet; forma
 }
 
 /** Lecture, timecode et barre de position. */
-export function BarreLecture({ apercu }: { apercu: ApercuProjet }) {
+export function BarreLecture({ apercu, sousTitres }: { apercu: ApercuProjet; sousTitres?: SousTitresApercu }) {
   const { etat, media, src } = apercu
   const actif = Boolean(media || src)
   const duree = etat.duree ?? 0
@@ -94,6 +121,21 @@ export function BarreLecture({ apercu }: { apercu: ApercuProjet }) {
         aria-valuetext={`${timecode(etat.temps)} sur ${timecode(duree)}`}
         onChange={surPosition}
       />
+      {sousTitres?.disponible && (
+        <button
+          type="button"
+          className={styles.optionSousTitres}
+          aria-pressed={sousTitres.actif}
+          disabled={!apercu.src}
+          title={apercu.src ? 'Montrer les sous-titres sur l’image' : 'Pas de composition pour ce format'}
+          onClick={sousTitres.basculer}
+        >
+          <span aria-hidden="true" className={styles.marqueCC}>
+            CC
+          </span>
+          Sous-titres
+        </button>
+      )}
     </div>
   )
 }

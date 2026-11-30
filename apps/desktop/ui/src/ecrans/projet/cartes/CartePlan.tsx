@@ -1,7 +1,7 @@
 import { useId, useState, type KeyboardEvent } from 'react'
 import type { PropositionPlan, ReponsePlan } from '../../../types'
 import { Bouton } from '../../../composants/Bouton'
-import { Carte, formaterDuree, type EtatCarte } from './Carte'
+import { Carte, formaterDuree, formaterTimecode, type EtatCarte } from './Carte'
 import styles from './Carte.module.css'
 
 type Props = {
@@ -20,6 +20,9 @@ export function CartePlan({ proposition, etat, reponse, onRepondre }: Props) {
   const gardees = cochees.flatMap((c, i) => (c ? [i] : []))
   const aDesDurees = proposition.etapes.some((e) => e.duree_s !== null)
   const total = gardees.reduce((somme, i) => somme + (proposition.etapes[i].duree_s ?? 0), 0)
+
+  const cible = proposition.cible_s ?? null
+  const depasse = cible !== null && total > cible * 1.1
 
   function basculer(i: number) {
     setCochees((prec) => prec.map((c, j) => (j === i ? !c : c)))
@@ -71,15 +74,19 @@ export function CartePlan({ proposition, etat, reponse, onRepondre }: Props) {
               <span className={styles.boite} aria-hidden="true">
                 {cochees[i] ? '✓' : ''}
               </span>
+              {e.debut_s != null && <span className={styles.timecode}>{formaterTimecode(e.debut_s)}</span>}
               <span className={styles.libelleEtape}>{e.libelle}</span>
               {e.duree_s !== null && <span className={styles.duree}>{formaterDuree(e.duree_s)}</span>}
             </label>
           </li>
         ))}
-        {aDesDurees && (
-          <li className={styles.total}>
+        {(aDesDurees || cible !== null) && (
+          <li className={`${styles.total} ${depasse ? styles.totalDepasse : ''}`}>
             <span>Durée</span>
-            <span>{formaterDuree(total)}</span>
+            <span>
+              {formaterDuree(total)}
+              {cible !== null && ` · cible ${formaterDuree(cible)}`}
+            </span>
           </li>
         )}
       </ul>

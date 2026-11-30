@@ -272,7 +272,7 @@ fn repondre(c: &Cadre, carte: &Carte, choix: usize) {
 #[tokio::test(flavor = "multi_thread")]
 async fn apercu_essai_seul_puis_complet_accepte() {
     let mut c = cadre(Autonomie::ProposeEtAttends);
-    c.agents.envoyer(CLE, &c.projet, "Montre-moi").unwrap();
+    c.agents.envoyer(CLE, &c.projet, "Montre-moi", &[]).unwrap();
 
     // L'essai part seul : la première carte est celle du rendu complet, après la fin de l'essai.
     let carte = c.attendre_carte().await;
@@ -344,7 +344,7 @@ async fn apercu_essai_seul_puis_complet_accepte() {
 #[tokio::test(flavor = "multi_thread")]
 async fn complet_refuse_ne_rend_rien() {
     let mut c = cadre(Autonomie::DemandeTout);
-    c.agents.envoyer(CLE, &c.projet, "Montre-moi").unwrap();
+    c.agents.envoyer(CLE, &c.projet, "Montre-moi", &[]).unwrap();
     let carte = c.attendre_carte().await;
     repondre(&c, &carte, 1);
     c.attendre_fin().await;
@@ -361,7 +361,7 @@ async fn complet_refuse_ne_rend_rien() {
 #[tokio::test(flavor = "multi_thread")]
 async fn fais_et_montre_lance_le_complet_sans_carte() {
     let mut c = cadre(Autonomie::FaisEtMontre);
-    c.agents.envoyer(CLE, &c.projet, "Montre-moi").unwrap();
+    c.agents.envoyer(CLE, &c.projet, "Montre-moi", &[]).unwrap();
     c.attendre_fin().await;
     assert_eq!(c.cartes_vues(), 0);
     assert_eq!(c.recu("COMPLET"), "Version v1 prête : rendus/v1/16x9.mp4");

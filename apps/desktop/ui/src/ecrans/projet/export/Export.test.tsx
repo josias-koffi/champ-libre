@@ -58,13 +58,6 @@ describe('Export', () => {
     expect(screen.getByText(/Le 4:5 n’est pas disponible en 4K/)).toBeInTheDocument()
   })
 
-  it('désactive les options « bientôt »', () => {
-    render(<Export {...props()} />)
-    expect(screen.getByRole('checkbox', { name: /Résumé écrit et transcription/ })).toBeDisabled()
-    expect(screen.getByRole('checkbox', { name: /^Sous-titres/ })).toBeDisabled()
-    expect(screen.getAllByText('bientôt')).toHaveLength(2)
-  })
-
   it('Échap ferme à l’étape choix seulement', () => {
     const p = props()
     const { rerender } = render(<Export {...p} />)
@@ -122,5 +115,126 @@ describe('Export', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Chrome introuvable')
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(p.onAnnuler).toHaveBeenCalled()
+  })
+
+  describe('sous-titres', () => {
+    it('est grisé, avec son aide, quand aucune vidéo n’est transcrite', () => {
+      render(<Export {...props()} />)
+      expect(screen.getByText('Aucune vidéo transcrite dans ce projet')).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: 'Incrustés' })).toBeDisabled()
+      expect(screen.getByRole('radio', { name: 'Sans' })).toHaveAttribute('aria-checked', 'true')
+    })
+
+    it('part de « Sans » et envoie le mode choisi', () => {
+      const p = props({ transcrit: true })
+      render(<Export {...p} />)
+      expect(screen.getByText('Tirés de la transcription corrigée')).toBeInTheDocument()
+      expect(screen.getByRole('radio', { name: 'Sans' })).toHaveAttribute('aria-checked', 'true')
+      fireEvent.click(screen.getByRole('radio', { name: 'Fichier .srt' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+      expect(p.onExporter).toHaveBeenCalledWith({
+        genre: { type: 'complet' },
+        formats: ['16:9', '9:16'],
+        qualite: 'hd1080',
+        sous_titres: 'fichier',
+      })
+    })
+
+    it('envoie les trois modes', () => {
+      for (const [libelle, mode] of [['Incrustés', 'incrustes'], ['Les deux', 'les_deux']] as const) {
+        const p = props({ transcrit: true })
+        const { unmount } = render(<Export {...p} />)
+        fireEvent.click(screen.getByRole('radio', { name: libelle }))
+        fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+        expect(vi.mocked(p.onExporter).mock.calls[0][0].sous_titres).toBe(mode)
+        unmount()
+      }
+    })
+  })
+
+  describe('en plus', () => {
+    it('envoie transcription: true quand le résumé est coché', () => {
+      const p = props()
+      render(<Export {...p} />)
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Résumé écrit et transcription' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+      expect(p.onExporter).toHaveBeenCalledWith({
+        genre: { type: 'complet' },
+        formats: ['16:9', '9:16'],
+        qualite: 'hd1080',
+        transcription: true,
+      })
+    })
+
+    it('cache le bloc des clips quand il n’y en a pas', () => {
+      render(<Export {...props()} />)
+      expect(screen.queryByText(/Clips ·/)).toBeNull()
+    })
+
+    it('liste les clips, tous cochés, et en tient compte dans le compteur, l’estimation et la demande', () => {
+      const estimer = vi.fn(() => 120)
+      const p = props({ clips: ['intro', 'teaser'], estimer })
+      render(<Export {...p} />)
+      expect(screen.getByText('Clips · 2')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'intro' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'teaser' })).toBeChecked()
+      expect(screen.getByRole('button', { name: 'Exporter 4 fichiers' })).toBeInTheDocument()
+      expect(estimer).toHaveBeenLastCalledWith(expect.objectContaining({ clips: ['intro', 'teaser'] }))
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'teaser' }))
+      expect(screen.getByRole('button', { name: 'Exporter 3 fichiers' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Exporter 3 fichiers' }))
+      expect(p.onExporter).toHaveBeenCalledWith({
+        genre: { type: 'complet' },
+        formats: ['16:9', '9:16'],
+        qualite: 'hd1080',
+        clips: ['intro'],
+      })
+    })
+  })
+
+  it('affiche le nom du clip en cours', () => {
+    render(
+      <Export
+        {...props({
+          etat: {
+            type: 'en_cours',
+            progressions: [
+              { format: '16:9', etape: 'fini' },
+              { format: '9:16', clip: 'teaser', etape: 'capture', fraction: 0.4 },
+            ],
+          },
+        })}
+      />,
+    )
+    expect(screen.getByText('Clip teaser · 9:16')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Clip teaser, format 9:16' })).toHaveAttribute('aria-valuenow', '40')
+  })
+
+  it('à la fin : avertissements, annexes et ligne sur le résumé', () => {
+    render(
+      <Export
+        {...props({
+          resume: 'pas_de_session',
+          etat: {
+            type: 'fini',
+            resultat: {
+              type: 'version',
+              numero: 3,
+              cree_le: '2026-11-28',
+              origine: 'rendu',
+              fichiers: [{ format: '16:9', fichier: 'video-16x9.mp4' }],
+              annexes: ['video-16x9.srt', 'transcriptions/a.txt'],
+              avertissements: ['sous-titres partiels : sources/x.mp4 n’est pas transcrite'],
+            },
+          },
+        })}
+      />,
+    )
+    expect(screen.getByText('video-16x9.srt')).toBeInTheDocument()
+    expect(screen.getByText('transcriptions/a.txt')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'À savoir' })).toHaveTextContent('sous-titres partiels : sources/x.mp4 n’est pas transcrite')
+    expect(screen.getByRole('status')).toHaveTextContent('Pas d’agent en ce moment')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })

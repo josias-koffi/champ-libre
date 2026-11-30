@@ -4,4 +4,8 @@ import type { EtapePlan } from "./EtapePlan";
 /**
  * Un plan que la personne relit et coche (données de la carte de plan).
  */
-export type PropositionPlan = { titre: string, etapes: Array<EtapePlan>, note: string | null, };
+export type PropositionPlan = { titre: string, etapes: Array<EtapePlan>, note: string | null, 
+/**
+ * Durée visée du résultat, en secondes (ex. 180 pour un résumé de 3 minutes).
+ */
+cible_s?: number | null, };

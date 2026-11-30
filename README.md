@@ -101,6 +101,29 @@ CHAMP_DONNEES_TEST=$HOME/.cache/champ-donnees-test \
 `CHAMP_DONNEES_TEST` garde le pack et HyperFrames d'une fois sur l'autre (sans elle, tout est téléchargé puis
 jeté). La CI Linux lance ce même test dans le job « Rendu réel (Linux) », avec le dossier en cache.
 
+### Essayer « partir d'une vidéo » à la main
+
+Le scénario `video` du faux agent enchaîne tout le parcours, sans vrai Claude : il lit les sources, transcrit,
+propose un « Résumé de 30 s » en trois moments (début, milieu, fin), écrit les compositions une fois le plan
+validé, puis affiche l'aperçu.
+
+1. Fabriquer une vidéo d'essai avec image et son, 60 s :
+   `ffmpeg -f lavfi -i testsrc=size=1280x720:rate=25 -f lavfi -i sine=frequency=440 -t 60 -c:v libx264 -pix_fmt yuv420p -c:a aac essai.mp4`
+2. Lancer l'app (build debug) avec la transcription factice, qui ne télécharge rien :
+   `CHAMP_FAUX_AGENT=video CHAMP_FAUX_TRANSCRIPTION=1 bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev`.
+   Pour la vraie transcription, retire `CHAMP_FAUX_TRANSCRIPTION` : le modèle de 182 Mo est téléchargé au premier usage.
+3. Créer un projet, puis ajouter `essai.mp4` avec le bouton « + » à gauche du champ de saisie. La barre d’avancement montre
+   la préparation et la transcription.
+4. Écrire un message dans la discussion (n'importe lequel : le scénario ne lit pas la réponse). Sans vidéo
+   dans `sources/`, l'agent répond « Dépose une vidéo avec le bouton + pour commencer. » et s'arrête.
+5. Valider le plan (tout garder, ou décocher un moment) : l'agent écrit `scenes/16x9/index.html` (un `<video>` par
+   moment gardé) et `scenes/clips/moment-1/index.html` (1080x1920), puis l'aperçu s'affiche.
+6. Corriger un mot de la transcription depuis le tiroir Fichiers : la correction est enregistrée dans
+   `transcriptions/essai.mp4.json`.
+
+Les valeurs lues dans la réponse de `projet_lire` (source, durée) passent par les gabarits du faux agent :
+voir `crates/champ-agent/tests/faux-agent/README.md`.
+
 ### Journal de la discussion
 
 Chaque projet garde sa discussion dans `<projet>/.champ/discussion.jsonl`, une ligne JSON par entrée. La session

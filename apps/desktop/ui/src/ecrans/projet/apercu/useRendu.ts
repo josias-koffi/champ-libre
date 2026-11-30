@@ -13,6 +13,7 @@ import type {
   Version,
 } from '../../../types'
 import type { EtatExport } from '../export/Export'
+import { demanderResume, type EtatResume } from '../export/demandeResume'
 import type { Essai } from '../versions/TiroirVersions'
 
 /** Où en est l'essai court du format actif. */
@@ -41,7 +42,7 @@ function texte(e: unknown): string {
   return typeof e === 'string' ? e : 'Une erreur est survenue.'
 }
 
-const cleDemande = (d: DemandeRendu) => JSON.stringify([d.genre, d.formats, d.qualite])
+const cleDemande = (d: DemandeRendu) => JSON.stringify([d.genre, d.formats, d.qualite, d.sous_titres, d.clips, d.transcription])
 
 export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, revenirComposition, annoncerPreparation }: Options) {
   const [versions, setVersions] = useState<Version[]>([])
@@ -53,6 +54,9 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
   const demandees = useRef(new Set<string>())
   /** Ce qui a été lancé : les événements `rendu:*` ne disent pas qui les a demandés. */
   const lancement = useRef<'essai' | 'export' | null>(null)
+  /** La personne a coché « Résumé écrit et transcription » pour l'export en cours. */
+  const resumeVoulu = useRef(false)
+  const [resume, setResume] = useState<EtatResume | null>(null)
   const courant = useRef({ projet, dureeS, lireVideo })
   courant.current = { projet, dureeS, lireVideo }
 
@@ -92,9 +96,12 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
       } else if (lancement.current === 'export') {
         setExportEtat((s) => {
           if (s?.type !== 'en_cours') return s
-          const autres = s.progressions.filter((x) => x.format !== p.progression.format)
-          const ordre = s.progressions.map((x) => x.format)
-          const toutes = [...autres, p.progression].sort((a, b) => ordre.indexOf(a.format) - ordre.indexOf(b.format))
+          // Un format, ou un clip dans un format : la ligne garde sa place, une nouvelle s'ajoute à la fin.
+          const meme = (x: ProgressionRendu) => x.format === p.progression.format && x.clip === p.progression.clip
+          const connue = s.progressions.some(meme)
+          const toutes = connue
+            ? s.progressions.map((x) => (meme(x) ? p.progression : x))
+            : [...s.progressions, p.progression]
           return { type: 'en_cours', progressions: toutes }
         })
       }
@@ -111,6 +118,10 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
         }
       } else {
         setExportEtat((s) => (s ? { type: 'fini', resultat: p.resultat } : s))
+        if (resumeVoulu.current && p.resultat.type === 'version') {
+          resumeVoulu.current = false
+          void demanderResume(p.projet, p.resultat.numero).then(setResume)
+        }
       }
     })
     abonner('rendu:erreur', (p: PayloadRenduErreur) => {
@@ -118,6 +129,7 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
       void rafraichir()
       const etait = lancement.current
       lancement.current = null
+      resumeVoulu.current = false
       if (etait === 'essai') {
         setEssai(p.annule ? { type: 'repos' } : { type: 'erreur', message: p.message })
       } else if (etait === 'export') {
@@ -159,12 +171,17 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
   }
 
   async function exporter(demande: DemandeRendu) {
+    resumeVoulu.current = demande.transcription === true
+    setResume(null)
     setExportEtat({
       type: 'en_cours',
       progressions: demande.formats.map((f) => ({ format: f, etape: 'preparation' })),
     })
     const echec = await lancer('export', demande)
-    if (echec) setExportEtat({ type: 'erreur', message: echec })
+    if (echec) {
+      resumeVoulu.current = false
+      setExportEtat({ type: 'erreur', message: echec })
+    }
   }
 
   /** « Annuler » de la boîte d'export : arrête le rendu en cours ; après une erreur, revient au choix. */
@@ -212,6 +229,7 @@ export function useRendu({ projet, format, dureeS, lireVideo, rechargerApercu, r
     essais: essaisTiroir,
     essai,
     exportEtat,
+    resume,
     prochaineVersion,
     lancerEssai,
     annulerRendu: annuler,

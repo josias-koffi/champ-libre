@@ -26,6 +26,13 @@
 .pastille[aria-checked='true'] { background: var(--accent); color: var(--accent-texte); }
 .pastille:disabled { opacity: 0.4; cursor: not-allowed; }
 .aide { margin: 0; font-size: 13px; line-height: 1.4; color: var(--info); }
+.ligneCase { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.ligneCase:has(.caseReelle:focus-visible) { outline: var(--focus); outline-offset: var(--focus-decalage); border-radius: 4px; }
+.ligneCase:has(.caseReelle:checked) .boite_coche { background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.clips { display: flex; flex-direction: column; gap: 2px; margin-top: var(--espace-2); }
+.aideDiscrete { margin: 0; font: 400 12px/1.4 var(--police-mono); color: var(--texte-doux); }
+.annexe { color: var(--texte-doux); }
+.avertissements { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font: 400 13px/1.4 var(--police-texte); color: var(--accent); }
 .ligneBientot { position: relative; display: flex; align-items: center; gap: 10px; min-height: 36px; color: var(--texte-discret); cursor: not-allowed; }
 .boite_coche { flex: none; width: 18px; height: 18px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--texte-discret); }
 .bientot { padding: 2px 8px; border-radius: var(--rayon-pilule); background: var(--puce-fond); font: 500 11px/1.4 var(--police-mono); color: var(--texte-doux); }

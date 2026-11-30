@@ -42,7 +42,7 @@ mon-projet/
     <title>Titre</title>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
     <style>
-      body { margin: 0; background: #141110; color: #efe7dd; }
+      html, body { margin: 0; width: 100%; height: 100%; background: #141110; color: #efe7dd; }
       #root { position: relative; width: 100%; height: 100%; overflow: hidden; }
       .clip { position: absolute; inset: 0; display: grid; place-items: center; }
       h1 { margin: 0; font-size: 96px; }
@@ -56,6 +56,7 @@ mon-projet/
       </section>
     </div>
     <script>
+      window.__timelines = window.__timelines || {};
       const tl = gsap.timeline({ paused: true });
       tl.from("#titre", { y: 48, opacity: 0, duration: 0.6, ease: "power3.out" }, 0.2);
       window.__timelines["principal"] = tl;
@@ -72,6 +73,8 @@ mon-projet/
 - Le fichier racine n'est jamais enveloppé dans `<template>` (cela cacherait tout).
 - Ne mets pas `1920px` en dur sur `#root` : la taille vient de `data-width` / `data-height`, `#root` fait
   `width: 100%; height: 100%`.
+  Donne aussi `width: 100%; height: 100%` à `html, body` : sinon `#root` retombe à 0 de haut dès que ses enfants
+  sont en `position: absolute`, et l'aperçu reste noir (le rendu, lui, peut sembler juste).
 - Pense à une version sans GSAP si la personne n'en veut pas : seule compte une animation qui se positionne à
   n'importe quel instant (GSAP en pause, CSS keyframes, Web Animations).
 
@@ -101,7 +104,8 @@ Règles :
 ## 4. La timeline
 
 - Une seule timeline par composition, créée en pause : `gsap.timeline({ paused: true })`.
-- Enregistre-la sous la clé qui est exactement le `data-composition-id` de la racine :
+- Enregistre-la sous la clé qui est exactement le `data-composition-id` de la racine, après
+  `window.__timelines = window.__timelines || {};` (sans cette ligne, l'aperçu reste figé) :
   `window.__timelines["principal"] = tl;`. Si tu la construis après `document.fonts.ready`, enregistre-la à
   la fin, une fois les animations ajoutées. Une timeline vide enregistrée trop tôt donne une vidéo vide.
 - Ne lance jamais `tl.play()`. Ne crée pas de tween vide juste pour allonger la durée : utilise `data-duration`.

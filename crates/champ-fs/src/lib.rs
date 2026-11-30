@@ -17,6 +17,7 @@
 
 pub mod arbre;
 pub mod erreur;
+pub mod import;
 pub mod nom;
 pub mod operations;
 pub mod racine;
@@ -24,6 +25,7 @@ pub mod surveillance;
 
 pub use arbre::{lister, scanner, Arbre, Entree, GenreEntree, GenreNoeud, Noeud};
 pub use erreur::{ErreurFs, Resultat};
+pub use import::{importer, Annulation};
 pub use operations::{creer_dossier, deplacer, renommer, supprimer};
 pub use racine::Racine;
 pub use surveillance::{Evenement, Surveillance};

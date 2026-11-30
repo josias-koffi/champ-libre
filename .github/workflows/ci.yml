@@ -45,6 +45,13 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      # whisper-rs-sys génère ses liaisons C avec bindgen, qui a besoin de libclang (LLVM est installé sur
+      # les machines Windows de GitHub).
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
       # Dépendances système de Tauri 2 (Linux seulement).
       - name: Paquets système (Linux)
         if: runner.os == 'Linux'
@@ -139,3 +146,59 @@ jobs:
 
       - name: Rendu réel de l'exemple
         run: cargo test -p champ-render --test rendu_reel -- --ignored --nocapture
+
+  # Moteur whisper.cpp (L4.5) : la compilation de `whisper-rs-sys` (C++ via CMake) doit passer sur les trois
+  # systèmes, avec les options portables de `.cargo/config.toml` (GGML_NATIVE=OFF…). Sans cela, on ne
+  # le verrait qu'au lot L4.8, quand l'app active la feature. CMake est déjà sur les runners GitHub ; les
+  # liaisons Rust viennent de la crate (pas de libclang requis).
+  whisper-compilation:
+    name: Moteur whisper (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      # whisper-rs-sys génère ses liaisons C avec bindgen, qui a besoin de libclang (LLVM est installé sur
+      # les machines Windows de GitHub).
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p champ-transcribe --all-targets --features whisper -- -D warnings
+      - run: cargo test -p champ-transcribe --features whisper
+
+  # Transcription réelle (L4.5) : vrai whisper.cpp, modèle `tiny` (77 Mo, mis en cache). Linux seulement.
+  # Le test est `#[ignore]` : on le lance avec `--ignored`. espeak-ng donne de la vraie parole (sinon le
+  # test se contente d'une sinusoïde).
+  transcription-reelle:
+    name: Transcription réelle (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CHAMP_CACHE_MODELES: ${{ github.workspace }}/.cache-modeles
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Paquets système (FFmpeg, voix de synthèse)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg espeak-ng
+
+      # La clé suit le catalogue de modèles (URL et empreintes), seule source de ces valeurs.
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.CHAMP_CACHE_MODELES }}
+          key: modeles-whisper-${{ runner.os }}-${{ hashFiles('crates/champ-transcribe/src/modeles.rs') }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Transcription réelle avec tiny
+        run: cargo test -p champ-transcribe --features whisper --test whisper_reel -- --ignored --nocapture

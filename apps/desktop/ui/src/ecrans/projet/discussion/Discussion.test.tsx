@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import type { JointeVue } from '../sources/jointes'
 import type { Carte, EntreeDiscussion, EtatAgent, StatutSession } from '../../../types'
+import { source } from '../sources/fabrique'
 import { Discussion } from './Discussion'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -79,7 +81,7 @@ beforeEach(() => {
 
 async function monter() {
   render(<Discussion projet={PROJET} />)
-  await screen.findByPlaceholderText('Dis ce que tu veux…')
+  await screen.findByLabelText("Message à l'agent")
   await waitFor(() => expect(ecouteurs['agent:evenement']).toBeDefined())
   await waitFor(() => expect(ecouteurs['agent:installation']).toBeDefined())
 }
@@ -136,7 +138,7 @@ describe('Discussion', () => {
   it('envoie avec Entrée, saute une ligne avec Maj+Entrée, et ajoute le message au fil', async () => {
     await monter()
     const user = userEvent.setup()
-    const champ = screen.getByPlaceholderText('Dis ce que tu veux…')
+    const champ = screen.getByLabelText("Message à l'agent")
     await user.type(champ, 'ligne 1{Shift>}{Enter}{/Shift}ligne 2')
     expect(invoke).not.toHaveBeenCalledWith('agent_envoyer', expect.anything())
     await user.keyboard('{Enter}')
@@ -145,10 +147,85 @@ describe('Discussion', () => {
     expect(screen.getByText(/ligne 1/)).toBeInTheDocument()
   })
 
+  describe('fichiers joints', () => {
+    const PRETE: JointeVue = { id: 'j1', nom: 'formation-onboarding.mp4', chemin: 'sources/formation-onboarding.mp4', etat: 'prete', duree: 4324, message: null }
+    const COPIE: JointeVue = { id: 'j2', nom: 'voix.mp3', chemin: 'sources/.voix.mp3.partiel', etat: 'copie', duree: null, message: null }
+
+    it('montre une puce par fichier avant l’envoi, et la croix la retire', async () => {
+      const onRetirerJointe = vi.fn()
+      render(<Discussion projet={PROJET} jointes={[PRETE, COPIE]} onRetirerJointe={onRetirerJointe} />)
+      await screen.findByLabelText("Message à l'agent")
+      const liste = screen.getByRole('list', { name: 'Fichiers à envoyer avec le message' })
+      expect(within(liste).getByText('formation-onboarding.mp4 · 1:12:04')).toBeInTheDocument()
+      expect(within(liste).getByText('voix.mp3')).toBeInTheDocument()
+      expect(within(liste).getByRole('img', { name: 'Prête' })).toBeInTheDocument()
+      expect(within(liste).getByRole('img', { name: 'Copie en cours' })).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Annuler voix.mp3' }))
+      expect(onRetirerJointe).toHaveBeenCalledWith('j2')
+      await userEvent.click(screen.getByRole('button', { name: 'Retirer formation-onboarding.mp4' }))
+      expect(onRetirerJointe).toHaveBeenCalledWith('j1')
+    })
+
+    it('envoie les puces avec le message, les montre dans la bulle et vide la zone de composition', async () => {
+      const onJointesEnvoyees = vi.fn()
+      const sources = [source('sources/formation-onboarding.mp4', { infos: { duree: 4324, largeur: null, hauteur: null, images_par_seconde: null, a_audio: true, codec_video: null, rotation: 0 } })]
+      render(<Discussion projet={PROJET} jointes={[PRETE]} sources={sources} onJointesEnvoyees={onJointesEnvoyees} />)
+      const champ = await screen.findByLabelText("Message à l'agent")
+      await waitFor(() => expect(ecouteurs['agent:evenement']).toBeDefined())
+      await userEvent.type(champ, 'Fais un résumé{Enter}')
+      expect(invoke).toHaveBeenCalledWith('agent_envoyer', {
+        projet: PROJET,
+        texte: 'Fais un résumé',
+        fichiers: ['sources/formation-onboarding.mp4'],
+      })
+      expect(onJointesEnvoyees).toHaveBeenCalledWith(['j1'])
+      const fil = screen.getByRole('region', { name: 'Fil de la discussion' })
+      expect(within(fil).getByText('Fais un résumé')).toBeInTheDocument()
+      expect(within(fil).getByText('formation-onboarding.mp4 · 1:12:04')).toBeInTheDocument()
+    })
+
+    it('envoie les puces sans texte, et attend la fin de la copie', async () => {
+      const { rerender } = render(<Discussion projet={PROJET} jointes={[PRETE, COPIE]} />)
+      const envoyer = await screen.findByRole('button', { name: 'Envoyer' })
+      expect(envoyer).toBeDisabled()
+      rerender(<Discussion projet={PROJET} jointes={[PRETE]} />)
+      expect(envoyer).toBeEnabled()
+      await userEvent.click(envoyer)
+      expect(invoke).toHaveBeenCalledWith('agent_envoyer', {
+        projet: PROJET,
+        texte: "J'ai ajouté sources/formation-onboarding.mp4.",
+        fichiers: ['sources/formation-onboarding.mp4'],
+      })
+    })
+
+    it('garde les puces si l’envoi échoue', async () => {
+      envoi = async () => {
+        throw new Error('plus de session')
+      }
+      const onJointesEnvoyees = vi.fn()
+      render(<Discussion projet={PROJET} jointes={[PRETE]} onJointesEnvoyees={onJointesEnvoyees} />)
+      await userEvent.click(await screen.findByRole('button', { name: 'Envoyer' }))
+      expect(await screen.findByText(/Message non envoyé : plus de session/)).toBeInTheDocument()
+      expect(onJointesEnvoyees).not.toHaveBeenCalled()
+    })
+
+    it('réaffiche les fichiers du journal, avec la durée quand on la connaît, le nom seul sinon', async () => {
+      historique = [
+        { quand: 'x', contenu: { type: 'personne', texte: 'Résume', fichiers: ['sources/a.mp4', 'sources/b.mp4'] } },
+        { quand: 'x', contenu: { type: 'personne', texte: 'Merci' } },
+      ]
+      const sources = [source('sources/a.mp4', { infos: { duree: 60, largeur: null, hauteur: null, images_par_seconde: null, a_audio: true, codec_video: null, rotation: 0 } })]
+      render(<Discussion projet={PROJET} sources={sources} />)
+      expect(await screen.findByText('a.mp4 · 1:00')).toBeInTheDocument()
+      expect(screen.getByText('b.mp4')).toBeInTheDocument()
+      expect(screen.getAllByRole('list', { name: 'Fichiers joints' })).toHaveLength(1)
+    })
+  })
+
   it('pendant un tour : « Arrêter », pas d’envoi, puis fin du tour', async () => {
     await monter()
     const user = userEvent.setup()
-    const champ = screen.getByPlaceholderText('Dis ce que tu veux…')
+    const champ = screen.getByLabelText("Message à l'agent")
     await user.type(champ, 'Salut{Enter}')
     const arreter = await screen.findByRole('button', { name: 'Arrêter' })
     await user.type(champ, 'autre{Enter}')
@@ -195,9 +272,9 @@ describe('Discussion', () => {
     }
     await monter()
     const user = userEvent.setup()
-    await user.type(screen.getByPlaceholderText('Dis ce que tu veux…'), 'Salut{Enter}')
+    await user.type(screen.getByLabelText("Message à l'agent"), 'Salut{Enter}')
     expect(await screen.findByText(/Message non envoyé : Un tour est déjà en cours/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Dis ce que tu veux…')).toHaveValue('Salut')
+    expect(screen.getByLabelText("Message à l'agent")).toHaveValue('Salut')
     expect(screen.queryByText('Salut', { selector: 'div' })).not.toBeInTheDocument()
   })
 
@@ -205,10 +282,10 @@ describe('Discussion', () => {
     etatAgent = { trouves: [], choisi: null, node: false, probleme: 'Node.js est absent.' }
     render(<Discussion projet={PROJET} />)
     expect(await screen.findByText('Node.js est absent.')).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Dis ce que tu veux…')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Message à l'agent")).not.toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Chercher à nouveau' }))
     expect(invoke).toHaveBeenCalledWith('agent_redetecter')
-    expect(await screen.findByPlaceholderText('Dis ce que tu veux…')).toBeInTheDocument()
+    expect(await screen.findByLabelText("Message à l'agent")).toBeInTheDocument()
   })
 
   it('plusieurs agents : un sélecteur appelle agent_choisir', async () => {

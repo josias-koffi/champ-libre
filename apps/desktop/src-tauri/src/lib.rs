@@ -8,6 +8,8 @@ mod espace;
 pub mod moteur;
 pub mod rendu;
 pub mod sessions;
+pub mod sources;
+pub mod transcription;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,6 +33,7 @@ use espace::{Emetteur, EtatEspace, Notification};
 use moteur::Reel;
 use rendu::{EssaiRendu, EtatRendu, MoteurRendu, PayloadRecharger, Portee, SortieMoteur};
 use sessions::{ConfigAgents, EtatAgents, Sortie, StatutSession};
+use sources::MoteurSources;
 
 /// Réglages de l'app, chargés au démarrage, avec le dossier où ils sont enregistrés.
 struct EtatReglages {
@@ -233,6 +236,14 @@ fn emetteur_rendu(app: &tauri::AppHandle) -> rendu::Emetteur {
     })
 }
 
+/// Branche les sources sur l'événement Tauri `sources` (voir [`sources::EVENEMENT`]).
+fn emetteur_sources(app: &tauri::AppHandle) -> sources::Emetteur {
+    let app = app.clone();
+    Arc::new(move |etat| {
+        let _ = app.emit(sources::EVENEMENT, etat);
+    })
+}
+
 /// Un projet supprimé, déplacé ou renommé n'a plus de session : on l'arrête.
 fn fermer_sessions_disparues(app: &tauri::AppHandle, evenement: &champ_fs::Evenement) {
     use champ_fs::Evenement;
@@ -352,15 +363,36 @@ async fn agent_redetecter(agents: State<'_, EtatAgents>) -> Result<EtatAgent, St
 }
 
 /// Envoie un message à l'agent et rend la main : le tour se suit par les événements `agent:*`.
+/// `fichiers` : les sources jointes (`sources/…`), gardées dans la discussion et annoncées à l'agent.
 #[tauri::command]
 async fn agent_envoyer(
     projet: String,
     texte: String,
+    fichiers: Option<Vec<String>>,
     agents: State<'_, EtatAgents>,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<(), String> {
     let (cle, dossier) = espace.dossier_projet(&projet)?;
-    agents.envoyer(&cle, &dossier, &texte)
+    let chemins = fichiers.unwrap_or_default();
+    discussion::valider_fichiers(&chemins)?;
+    let joints = if chemins.is_empty() {
+        Vec::new()
+    } else {
+        let etat = sources.etat(&cle, &dossier).sources;
+        chemins
+            .into_iter()
+            .map(|chemin| {
+                let duree_s = etat
+                    .iter()
+                    .find(|s| s.chemin == chemin)
+                    .and_then(|s| s.infos.as_ref())
+                    .map(|i| i.duree);
+                discussion::FichierJoint { chemin, duree_s }
+            })
+            .collect()
+    };
+    agents.envoyer(&cle, &dossier, &texte, &joints)
 }
 
 /// Demande à l'agent d'arrêter le tour en cours ; les cartes en attente sont retirées.
@@ -447,8 +479,11 @@ async fn apercu_ouvrir(
     projet: String,
     apercu: State<'_, Apercu>,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<InfoApercu, String> {
     let (cle, dossier) = espace.dossier_projet(&projet)?;
+    // Reprise des proxys périmés et des transcriptions non finies.
+    sources.relancer(&cle, &dossier);
     apercu.ouvrir(&cle, &dossier).await
 }
 
@@ -715,6 +750,15 @@ pub fn run() {
                     agents.lancer_detection(Recherche::du_systeme());
                 }
             }
+            let fichier_index = app.path().app_cache_dir()?.join("index.sqlite");
+            let sources = MoteurSources::nouveau(
+                fournisseur.clone(),
+                emetteur_sources(app.handle()),
+                app.path().app_data_dir()?,
+                fichier_index,
+            );
+            agents.fixer_sources(sources.clone());
+            app.manage(sources);
             let moteur = MoteurRendu::nouveau(fournisseur, emetteur_rendu(app.handle()));
             agents.fixer_moteur(moteur.clone());
             app.manage(agents);
@@ -780,7 +824,18 @@ pub fn run() {
             rendu_estimer,
             versions_lister,
             essais_lister,
-            version_revenir
+            rendu::clips_lister,
+            rendu::sous_titres_apercu,
+            version_revenir,
+            sources::sources_importer,
+            sources::sources_etat,
+            sources::sources_annuler,
+            sources::sources_relancer,
+            sources::transcription_lire,
+            sources::chercher_passages,
+            transcription::transcription_ecrire,
+            transcription::transcription_revenir,
+            transcription::transcription_originale_existe
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")
@@ -789,6 +844,11 @@ pub fn run() {
             if let tauri::RunEvent::Exit = evenement {
                 if let Some(agents) = app.try_state::<EtatAgents>() {
                     tauri::async_runtime::block_on(agents.fermer_tout());
+                }
+                if let Some(sources) = app.try_state::<MoteurSources>() {
+                    sources.annuler_tout();
+                    // Laisse à la fabrication des proxys le temps de tuer FFmpeg.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
                 }
                 if let Some(moteur) = app.try_state::<MoteurRendu>() {
                     tauri::async_runtime::block_on(moteur.fermer_tout());

@@ -50,6 +50,14 @@ pub enum ErreurFs {
     #[error("« {0} » n'est pas un dossier.")]
     PasUnDossier(String),
 
+    /// Un fichier était attendu (on n'importe pas un dossier).
+    #[error("« {0} » n'est pas un fichier : seuls les fichiers peuvent être importés.")]
+    PasUnFichier(String),
+
+    /// La personne a annulé l'opération en cours.
+    #[error("L'opération a été annulée.")]
+    Annule,
+
     /// La corbeille du système a refusé l'élément.
     #[error("Impossible de mettre « {chemin} » à la corbeille : {detail}")]
     Corbeille {
