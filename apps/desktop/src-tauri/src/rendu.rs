@@ -437,6 +437,12 @@ impl MoteurRendu {
         });
     }
 
+    /// Une préparation de cette portée tourne-t-elle encore ? Elle annonce `Pret` juste avant de se
+    /// terminer : un nouvel appel à [`Self::preparer_en_fond`] pendant ce court instant est ignoré.
+    pub fn preparation_en_cours(&self, portee: Portee) -> bool {
+        verrou(&self.c.en_preparation).contains(&portee)
+    }
+
     /// Interrompt le téléchargement en cours lancé par [`Self::preparer_en_fond`].
     pub fn annuler_preparation(&self) {
         verrou(&self.c.annulation_preparation).annuler();
