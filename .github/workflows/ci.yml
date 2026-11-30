@@ -174,6 +174,10 @@ jobs:
       - name: Génération par le SDK contre le faux serveur
         run: cargo test -p champ-providers --features faux --test sdk_faux -- --ignored --nocapture
 
+      # Le même SDK, côté app : écoute d'une voix et image rangée dans un projet.
+      - name: Génération de l'app par le SDK (faux serveur)
+        run: cargo test -p champ-libre --test generation_sdk -- --ignored --nocapture
+
   # Moteur whisper.cpp (L4.5) : la compilation de `whisper-rs-sys` (C++ via CMake) doit passer sur les trois
   # systèmes, avec les options portables de `.cargo/config.toml` (GGML_NATIVE=OFF…). Sans cela, on ne
   # le verrait qu'au lot L4.8, quand l'app active la feature. CMake est déjà sur les runners GitHub ; les

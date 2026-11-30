@@ -196,11 +196,14 @@ pub enum Portee {
     Apercu,
     /// Le rendu : Node, FFmpeg, Chrome, puis HyperFrames.
     Rendu,
+    /// La génération par les fournisseurs : Node (le SDK s'installe ensuite avec npm).
+    Generation,
 }
 
 impl Portee {
     fn composants(self) -> &'static [ComposantPrepare] {
         match self {
+            Self::Generation => &[ComposantPrepare::Node],
             Self::Apercu => &[ComposantPrepare::Node, ComposantPrepare::Hyperframes],
             Self::Rendu => &[
                 ComposantPrepare::Node,

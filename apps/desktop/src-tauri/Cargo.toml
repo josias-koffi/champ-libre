@@ -22,6 +22,8 @@ champ-index = { path = "../../../crates/champ-index", features = ["ts"] }
 champ-agent = { path = "../../../crates/champ-agent", features = ["ts"] }
 champ-mcp = { path = "../../../crates/champ-mcp", features = ["ts"] }
 champ-apercu = { path = "../../../crates/champ-apercu" }
+champ-providers = { path = "../../../crates/champ-providers", features = ["ts"] }
+champ-secrets = { path = "../../../crates/champ-secrets" }
 champ-render = { path = "../../../crates/champ-render", features = ["ts"] }
 # Moteur whisper.cpp compris (premier build : environ 1 min).
 champ-transcribe = { path = "../../../crates/champ-transcribe", features = ["ts", "whisper"] }
@@ -37,6 +39,9 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["rt", "net", "io-std", "io-util", "time", "sync", "macros"] }
 
 [dev-dependencies]
+# Faux serveur des trois protocoles et faux coffre en mémoire : jamais de vrai appel ni de vrai trousseau.
+champ-providers = { path = "../../../crates/champ-providers", features = ["ts", "faux"] }
+champ-secrets = { path = "../../../crates/champ-secrets", features = ["faux"] }
 tempfile = { workspace = true }
 tokio = { version = "1", features = ["rt-multi-thread"] }
 

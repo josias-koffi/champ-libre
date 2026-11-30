@@ -5,8 +5,11 @@ pub mod apercu;
 pub mod cartes;
 pub mod discussion;
 mod espace;
+pub mod fournisseurs;
+pub mod generation;
 pub mod marques;
 pub mod moteur;
+pub mod outils_generation;
 pub mod rendu;
 pub mod sessions;
 pub mod sources;
@@ -31,6 +34,7 @@ use champ_core::versions::Version;
 use champ_render::rendu::DemandeRendu;
 use discussion::EntreeDiscussion;
 use espace::{Emetteur, EtatEspace, Notification};
+use fournisseurs::EtatFournisseurs;
 use moteur::Reel;
 use rendu::{EssaiRendu, EtatRendu, MoteurRendu, PayloadRecharger, Portee, SortieMoteur};
 use sessions::{ConfigAgents, EtatAgents, Sortie, StatutSession};
@@ -245,6 +249,14 @@ fn emetteur_sources(app: &tauri::AppHandle) -> sources::Emetteur {
     })
 }
 
+/// Branche la préparation des outils de génération sur l'événement `generation:preparation`.
+fn emetteur_generation(app: &tauri::AppHandle) -> outils_generation::Emetteur {
+    let app = app.clone();
+    Arc::new(move |p| {
+        let _ = app.emit("generation:preparation", p);
+    })
+}
+
 /// Un projet supprimé, déplacé ou renommé n'a plus de session : on l'arrête.
 fn fermer_sessions_disparues(app: &tauri::AppHandle, evenement: &champ_fs::Evenement) {
     use champ_fs::Evenement;
@@ -280,6 +292,8 @@ fn emetteur_agents(app: &tauri::AppHandle) -> sessions::Emetteur {
             Sortie::AccordeSeul(p) => app.emit(nom, p),
             Sortie::Installation(p) => app.emit(nom, p),
             Sortie::Afficher(p) => app.emit(nom, p),
+            Sortie::Generation(p) => app.emit(nom, p),
+            Sortie::GenerationFin(p) => app.emit(nom, p),
         };
     })
 }
@@ -316,9 +330,12 @@ fn dossier_travail_choisir(
     app: tauri::AppHandle,
     etat: State<'_, EtatReglages>,
     espace: State<'_, EtatEspace>,
+    fournisseurs: State<'_, EtatFournisseurs>,
 ) -> Result<String, String> {
     let retenu = choisir_dossier(&etat, &chemin)?;
     ecrire_consignes_du_dossier(Path::new(&retenu));
+    // Les fichiers de fournisseur de la personne vivent dans le dossier de travail.
+    fournisseurs.recharger(Some(Path::new(&retenu)));
     espace
         .ouvrir(Path::new(&retenu), emetteur(&app))
         .map_err(|e| format!("Le dossier est retenu, mais impossible de l'ouvrir : {e}"))?;
@@ -712,6 +729,13 @@ pub fn run() {
                 Err(e) => (Reglages::default(), Some(avertissement_de_lecture(&e))),
             };
             let agent_choisi = reglages.agent;
+            // Fournisseurs : fichiers livrés + `<dossier de travail>/fournisseurs/`, journal des coûts nettoyé.
+            let fournisseurs = EtatFournisseurs::nouveau(
+                dossier_config.clone(),
+                app.path().app_data_dir()?.join("ecoutes"),
+            );
+            fournisseurs.nettoyer_journal();
+            fournisseurs.recharger(reglages.dossier_travail.as_deref().filter(|d| d.is_dir()));
             app.manage(EtatReglages {
                 dossier_config,
                 reglages: Mutex::new(reglages),
@@ -759,9 +783,21 @@ pub fn run() {
                 fichier_index,
             );
             agents.fixer_sources(sources.clone());
+            agents.fixer_fournisseurs(fournisseurs.clone());
+            app.manage(fournisseurs);
             app.manage(sources);
-            let moteur = MoteurRendu::nouveau(fournisseur, emetteur_rendu(app.handle()));
+            let moteur = MoteurRendu::nouveau(fournisseur.clone(), emetteur_rendu(app.handle()));
             agents.fixer_moteur(moteur.clone());
+            // Le SDK de génération : configuré s'il est déjà installé, sinon préparé à la première demande.
+            let outils_generation = outils_generation::OutilsGeneration::nouveau(
+                app.path().app_data_dir()?,
+                fournisseur.clone(),
+                moteur.clone(),
+                emetteur_generation(app.handle()),
+            );
+            outils_generation.configurer_si_installe();
+            agents.fixer_outils_generation(outils_generation.clone());
+            app.manage(outils_generation);
             app.manage(agents);
             app.manage(Apercu::nouveau(moteur.clone()));
             app.manage(moteur);
@@ -855,7 +891,19 @@ pub fn run() {
             sources::chercher_passages,
             transcription::transcription_ecrire,
             transcription::transcription_revenir,
-            transcription::transcription_originale_existe
+            transcription::transcription_originale_existe,
+            fournisseurs::fournisseurs_lister,
+            fournisseurs::fournisseurs_recharger,
+            fournisseurs::cle_enregistrer,
+            fournisseurs::cle_tester,
+            fournisseurs::cle_retirer,
+            fournisseurs::budget_lire,
+            fournisseurs::plafond_mensuel_ecrire,
+            fournisseurs::projet_plafond_ecrire,
+            fournisseurs::couts_lire,
+            fournisseurs::voix_ecouter,
+            outils_generation::generation_preparer,
+            outils_generation::generation_etat
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")

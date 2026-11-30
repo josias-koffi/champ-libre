@@ -299,7 +299,8 @@ fn lister_sources(dossier: &Path) -> Vec<String> {
         };
         for e in entrees.flatten() {
             let nom = e.file_name().to_string_lossy().into_owned();
-            if nom.starts_with('.') {
+            // Les fiches des fichiers générés (`x.fiche.json`) ne sont pas des sources.
+            if nom.starts_with('.') || nom.ends_with(crate::generation::SUFFIXE_FICHE) {
                 continue;
             }
             let rel = if prefixe.is_empty() {
