@@ -729,12 +729,14 @@ pub fn run() {
                 }
             }
             let fichier_index = app.path().app_cache_dir()?.join("index.sqlite");
-            app.manage(MoteurSources::nouveau(
+            let sources = MoteurSources::nouveau(
                 fournisseur.clone(),
                 emetteur_sources(app.handle()),
                 app.path().app_data_dir()?,
                 fichier_index,
-            ));
+            );
+            agents.fixer_sources(sources.clone());
+            app.manage(sources);
             let moteur = MoteurRendu::nouveau(fournisseur, emetteur_rendu(app.handle()));
             agents.fixer_moteur(moteur.clone());
             app.manage(agents);

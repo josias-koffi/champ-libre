@@ -43,6 +43,9 @@ use crate::cartes::{Carte, ContenuCarte, ReponseCarte};
 use crate::discussion::{self, ContenuEntree, EntreeDiscussion};
 use crate::moteur::{completer_outils, Fournisseur};
 use crate::rendu::{IssueRendu, MoteurRendu};
+use crate::sources::{
+    etat_sources_depuis_disque, ligne_source, texte_transcription, Etape, MoteurSources,
+};
 
 /// Nom sous lequel le serveur MCP de Champ est déclaré à l'agent.
 pub const NOM_SERVEUR_MCP: &str = "champ";
@@ -374,6 +377,8 @@ struct Commun {
     fournisseur: Mutex<Option<Arc<dyn Fournisseur>>>,
     /// Le moteur de rendu : l'outil `rendre` passe par lui, comme la commande `rendu_lancer`.
     moteur: Mutex<Option<MoteurRendu>>,
+    /// Les sources : les outils `transcrire` et `transcription_lire` passent par lui.
+    sources: Mutex<Option<MoteurSources>>,
     projets: Mutex<HashMap<String, Arc<ProjetEtat>>>,
     compteur: AtomicU64,
     /// Début de l'app en millisecondes : rend les identifiants de cartes uniques d'un lancement à l'autre.
@@ -530,7 +535,13 @@ impl ProjetEtat {
     async fn appel_outil(self: &Arc<Self>, appel: AppelOutil) -> Result<String, String> {
         const ANNULE: &str = "La personne a annulé : ne continue pas cette demande.";
         match appel {
-            AppelOutil::ProjetLire => texte_projet(&self.dossier),
+            AppelOutil::ProjetLire => {
+                let sources = verrou(&self.commun.sources).clone();
+                texte_projet_avec(
+                    &self.dossier,
+                    sources.as_ref().map(|m| (m, self.cle.as_str())),
+                )
+            }
             AppelOutil::ProposerPlan(plan) => match self.demander(ContenuCarte::Plan(plan)).await {
                 Some(ReponseCarte::Plan(r)) => Ok(r.texte()),
                 _ => Err(ANNULE.to_string()),
@@ -543,11 +554,51 @@ impl ProjetEtat {
             }
             AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
             AppelOutil::Rendre(demande) => self.rendre(demande).await,
-            AppelOutil::Transcrire(d) => {
-                lire_transcription(&self.dossier, &d.source).map(|t| t.resume(&d.source))
+            AppelOutil::Transcrire(d) => self.transcrire(&d.source).await,
+            AppelOutil::TranscriptionLire(d) => {
+                match lire_transcription(&self.dossier, &d.source) {
+                    Ok(t) => Ok(champ_mcp::formater_lecture(&d.source, &t, &d)),
+                    Err(e) => Err(self.pas_prete(&d.source, e)),
+                }
             }
-            AppelOutil::TranscriptionLire(d) => lire_transcription(&self.dossier, &d.source)
-                .map(|t| champ_mcp::formater_lecture(&d.source, &t, &d)),
+        }
+    }
+
+    /// `transcrire` : lance la transcription si elle n'est ni faite ni en cours, attend la fin (sans
+    /// délai) et rend le résumé.
+    async fn transcrire(self: &Arc<Self>, source: &str) -> Result<String, String> {
+        let sources = verrou(&self.commun.sources).clone();
+        if let Some(m) = sources {
+            m.transcrire_et_attendre(&self.cle, &self.dossier, source)
+                .await?;
+        }
+        lire_transcription(&self.dossier, source).map(|t| t.resume(source))
+    }
+
+    /// Le message quand la transcription manque : dit où elle en est si on le sait.
+    fn pas_prete(&self, source: &str, defaut: String) -> String {
+        let Some(m) = verrou(&self.commun.sources).clone() else {
+            return defaut;
+        };
+        match m.etat_source(&self.cle, &self.dossier, source) {
+            Some(e) => match e.transcription {
+                Etape::EnCours { .. } => format!(
+                    "« {source} » : {} ; réessaie dans un moment ou appelle transcrire pour \
+                     attendre.",
+                    texte_transcription(&e)
+                ),
+                Etape::Attente => format!(
+                    "La transcription de « {source} » est en attente : réessaie dans un moment \
+                     ou appelle transcrire pour attendre."
+                ),
+                Etape::Erreur { message } => format!(
+                    "La transcription de « {source} » a échoué : {message} Appelle transcrire \
+                     pour la relancer."
+                ),
+                Etape::Inutile => format!("« {source} » n'a rien à transcrire (pas d'audio)."),
+                Etape::Fait => defaut,
+            },
+            None => format!("« {source} » n'existe pas dans les sources du projet."),
         }
     }
 
@@ -914,6 +965,7 @@ impl EtatAgents {
                 commande_fixee: Mutex::new(None),
                 fournisseur: Mutex::new(None),
                 moteur: Mutex::new(None),
+                sources: Mutex::new(None),
                 projets: Mutex::new(HashMap::new()),
                 compteur: AtomicU64::new(0),
                 depart,
@@ -935,6 +987,11 @@ impl EtatAgents {
     /// Branche le moteur de rendu : sans lui, l'outil `rendre` répond qu'il n'est pas disponible.
     pub fn fixer_moteur(&self, moteur: MoteurRendu) {
         *verrou(&self.commun.moteur) = Some(moteur);
+    }
+
+    /// Branche le moteur des sources : sans lui, `transcrire` ne lit que les transcriptions déjà faites.
+    pub fn fixer_sources(&self, sources: MoteurSources) {
+        *verrou(&self.commun.sources) = Some(sources);
     }
 
     /// Retient l'agent choisi par la personne (venu de `reglages.json`).
@@ -1259,15 +1316,32 @@ fn lire_transcription(dossier: &Path, source: &str) -> Result<champ_mcp::Transcr
 }
 
 pub fn texte_projet(dossier: &Path) -> Result<String, String> {
+    texte_projet_avec(dossier, None)
+}
+
+/// Comme [`texte_projet`], avec l'état des sources du moteur (et sa clé de projet) s'il y en a un ;
+/// sinon l'état est relu sur le disque.
+fn texte_projet_avec(
+    dossier: &Path,
+    sources: Option<(&MoteurSources, &str)>,
+) -> Result<String, String> {
     let p = projet::lire(dossier).map_err(|e| e.to_string())?;
-    serde_json::to_string_pretty(&json!({
+    let etat = match sources {
+        Some((m, cle)) => m.etat(cle, dossier),
+        None => etat_sources_depuis_disque("", dossier),
+    };
+    let lignes: Vec<String> = etat.sources.iter().map(ligne_source).collect();
+    let mut v = json!({
         "nom": p.nom,
         "formats": p.formats,
         "autonomie": p.autonomie,
         "marque": p.marque,
         "fichiers": lister_fichiers(dossier),
-    }))
-    .map_err(|e| e.to_string())
+    });
+    if !lignes.is_empty() {
+        v["sources"] = json!(lignes);
+    }
+    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
 /// Fichiers et dossiers du projet sur deux niveaux, sans fichier caché (donc sans `.champ/`).

@@ -55,6 +55,7 @@ use champ_transcribe::{
 };
 use serde::Serialize;
 use tauri::State;
+use tokio::sync::watch;
 
 use crate::espace::EtatEspace;
 use crate::moteur::Fournisseur;
@@ -247,6 +248,8 @@ struct Commun {
     file_fs: Sender<JobFs>,
     file_proxy: Sender<Job>,
     file_transcription: Sender<Job>,
+    /// Compteur qui monte à chaque changement d'état : de quoi attendre une étape sans boucle serrée.
+    signal: watch::Sender<u64>,
 }
 
 fn verrou<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -353,6 +356,7 @@ impl MoteurSources {
             file_fs,
             file_proxy,
             file_transcription,
+            signal: watch::channel(0).0,
         });
         let faible = Arc::downgrade(&c);
         demarrer(
@@ -520,6 +524,97 @@ impl MoteurSources {
         }
     }
 
+    /// Lance la transcription d'une source si elle n'est ni faite ni en cours, puis attend la fin, sans
+    /// limite de temps. Une transcription restée en erreur (annulation, FFmpeg absent plus tôt) est
+    /// relancée une fois ; si elle échoue encore, rend le message de l'étape.
+    ///
+    /// Abandonner l'attente (tour annulé, session fermée) n'arrête pas la transcription : elle sert
+    /// aussi à la personne, qui peut l'annuler depuis l'interface.
+    pub async fn transcrire_et_attendre(
+        &self,
+        cle: &str,
+        dossier: &Path,
+        source: &str,
+    ) -> Result<(), String> {
+        let rel = rel_de(source)?;
+        if !dossier.join("sources").join(&rel).is_file() {
+            return Err(format!(
+                "« sources/{rel} » n'existe pas dans les sources du projet."
+            ));
+        }
+        if transcription_a_jour(dossier, &rel) {
+            return Ok(());
+        }
+        let chemin = format!("sources/{rel}");
+        let mut rx = self.c.signal.subscribe();
+        self.reprendre(cle, dossier);
+        let mut relance = false;
+        loop {
+            // Marquer le compteur comme vu avant de lire l'état : aucun changement ne se perd.
+            rx.borrow_and_update();
+            let etat = self
+                .c
+                .instantane(cle, dossier)
+                .sources
+                .into_iter()
+                .find(|s| s.chemin == chemin);
+            let Some(etat) = etat else {
+                return Err(format!(
+                    "« {chemin} » n'existe pas dans les sources du projet."
+                ));
+            };
+            match etat.transcription {
+                Etape::Fait => return Ok(()),
+                Etape::Inutile => {
+                    return Err(if !est_media(&rel) {
+                        format!(
+                            "« {chemin} » n'est pas un fichier audio ou vidéo : rien à transcrire."
+                        )
+                    } else if etat.infos.is_some_and(|i| !i.a_audio) {
+                        format!("« {chemin} » n'a pas de piste audio : rien à transcrire.")
+                    } else {
+                        format!("« {chemin} » ne peut pas être transcrite.")
+                    })
+                }
+                Etape::Erreur { message } => {
+                    if relance {
+                        return Err(message);
+                    }
+                    relance = true;
+                    self.relancer_source(cle, dossier, &rel);
+                    continue;
+                }
+                Etape::Attente | Etape::EnCours { .. } => {}
+            }
+            // Le délai est un filet : le signal réveille dès qu'un état change.
+            let _ = tokio::time::timeout(Duration::from_secs(2), rx.changed()).await;
+        }
+    }
+
+    /// Refait une seule source si elle est en erreur.
+    fn relancer_source(&self, cle: &str, dossier: &Path, rel: &str) {
+        {
+            let mut projets = verrou(&self.c.projets);
+            if let Some(p) = projets.get_mut(cle) {
+                if p.suivis.get(rel).is_some_and(Suivi::en_erreur) {
+                    p.suivis.remove(rel);
+                }
+            }
+        }
+        self.reprendre(cle, dossier);
+        self.c.notifier(cle, true);
+    }
+
+    /// L'état d'une source (`sources/x.mp4` ou `x.mp4`), sans rien lancer.
+    pub fn etat_source(&self, cle: &str, dossier: &Path, source: &str) -> Option<EtatSource> {
+        let chemin = format!("sources/{}", rel_de(source).ok()?);
+        self.c
+            .instantane(cle, dossier)
+            .sources
+            .into_iter()
+            .find(|s| s.chemin == chemin)
+    }
+
     /// La transcription d'une source (`sources/x.mp4` ou `x.mp4`).
     pub fn transcription_lire(dossier: &Path, source: &str) -> Result<Transcription, String> {
         let rel = rel_de(source)?;
@@ -536,6 +631,69 @@ impl MoteurSources {
         index
             .chercher_passages(texte, limite)
             .map_err(|e| e.to_string())
+    }
+}
+
+/// `m:ss` ou `mm:ss` pour une durée en secondes.
+fn mm_ss(secondes: f64) -> String {
+    let t = secondes.max(0.0).round() as u64;
+    format!("{:02}:{:02}", t / 60, t % 60)
+}
+
+/// L'état de la transcription d'une source, en une expression courte pour l'agent.
+pub fn texte_transcription(e: &EtatSource) -> String {
+    match &e.transcription {
+        Etape::Fait => "transcription faite".into(),
+        Etape::EnCours { fraction } => format!(
+            "transcription en cours : {} %",
+            (fraction * 100.0).round() as u32
+        ),
+        Etape::Attente => "transcription en attente".into(),
+        Etape::Inutile => "rien à transcrire".into(),
+        Etape::Erreur { message } => format!("transcription en erreur : {message}"),
+    }
+}
+
+/// Une ligne par source pour `projet_lire` : chemin, durée, dimensions, audio, transcription.
+pub fn ligne_source(e: &EtatSource) -> String {
+    let mut parties = vec![e.chemin.clone()];
+    if let Some(i) = &e.infos {
+        parties.push(mm_ss(i.duree));
+        if let (Some(l), Some(h)) = (i.largeur, i.hauteur) {
+            parties.push(format!("{l}x{h}"));
+        }
+        parties.push(if i.a_audio { "audio" } else { "sans audio" }.into());
+    }
+    parties.push(texte_transcription(e));
+    parties.join(", ")
+}
+
+/// L'état des sources lu seulement sur le disque (sans moteur : tests, démos). Pas de durée ni de
+/// dimensions, car rien n'est sondé.
+pub fn etat_sources_depuis_disque(cle: &str, dossier: &Path) -> EtatSources {
+    let sources = lister_sources(dossier)
+        .into_iter()
+        .map(|rel| {
+            let transcription = if !est_media(&rel) {
+                Etape::Inutile
+            } else if transcription_a_jour(dossier, &rel) {
+                Etape::Fait
+            } else {
+                Etape::Attente
+            };
+            EtatSource {
+                chemin: format!("sources/{rel}"),
+                infos: None,
+                import: Etape::Fait,
+                proxy: Etape::Attente,
+                transcription,
+                detail: None,
+            }
+        })
+        .collect();
+    EtatSources {
+        projet: cle.to_string(),
+        sources,
     }
 }
 
@@ -586,6 +744,7 @@ impl Commun {
 
     /// Envoie l'état du projet. Sans `forcer`, au plus un envoi toutes les 250 ms.
     fn notifier(&self, cle: &str, forcer: bool) {
+        self.signal.send_modify(|n| *n += 1);
         let dossier = {
             let mut projets = verrou(&self.projets);
             let Some(p) = projets.get_mut(cle) else {
@@ -996,4 +1155,56 @@ pub async fn chercher_passages(
     sources: State<'_, MoteurSources>,
 ) -> Result<Vec<Passage>, String> {
     sources.chercher_passages(&texte, limite.unwrap_or(20))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(infos: Option<InfosMedia>, transcription: Etape) -> EtatSource {
+        EtatSource {
+            chemin: "sources/a/clip.mp4".into(),
+            infos,
+            import: Etape::Fait,
+            proxy: Etape::Inutile,
+            transcription,
+            detail: None,
+        }
+    }
+
+    fn infos(audio: bool) -> InfosMedia {
+        InfosMedia {
+            duree: 125.4,
+            largeur: Some(1920),
+            hauteur: Some(1080),
+            images_par_seconde: Some(25.0),
+            a_audio: audio,
+            codec_video: Some("h264".into()),
+            rotation: 0,
+        }
+    }
+
+    #[test]
+    fn la_ligne_d_une_source_est_compacte() {
+        let e = source(Some(infos(true)), Etape::EnCours { fraction: 0.424 });
+        assert_eq!(
+            ligne_source(&e),
+            "sources/a/clip.mp4, 02:05, 1920x1080, audio, transcription en cours : 42 %"
+        );
+        let e = source(Some(infos(false)), Etape::Inutile);
+        assert_eq!(
+            ligne_source(&e),
+            "sources/a/clip.mp4, 02:05, 1920x1080, sans audio, rien à transcrire"
+        );
+        let e = source(
+            None,
+            Etape::Erreur {
+                message: "FFmpeg absent".into(),
+            },
+        );
+        assert_eq!(
+            ligne_source(&e),
+            "sources/a/clip.mp4, transcription en erreur : FFmpeg absent"
+        );
+    }
 }
