@@ -1,0 +1,22 @@
+[package]
+name = "champ-secrets"
+description = "Coffre des clés des fournisseurs : Trousseau macOS, Gestionnaire d'identification Windows, Secret Service sous Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Faux coffre en mémoire, pour les tests des autres crates (jamais de vrai trousseau).
+faux = []
+
+[dependencies]
+# Mode `v1` (par défaut) : Trousseau (macOS), Gestionnaire d'identification (Windows),
+# Secret Service en pur Rust via zbus (Linux, sans libdbus ni paquet système).
+keyring = "4"
+thiserror = { workspace = true }
+zeroize = "1"
