@@ -12,7 +12,7 @@ workspace = true
 
 [features]
 # Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
-ts = ["dep:ts-rs"]
+ts = ["dep:ts-rs", "champ-core/ts"]
 
 [dependencies]
 champ-core = { path = "../champ-core" }

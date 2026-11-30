@@ -4,11 +4,13 @@
 //! - [`relais`] : côté cœur, la socket locale à jeton où arrivent les appels ;
 //! - [`serveur`] : côté `champ mcp`, le MCP en stdio qui relaie au cœur.
 
+pub mod marques;
 pub mod outils;
 pub mod relais;
 pub mod serveur;
 pub mod transcription;
 
+pub use marques::{DemandeRegle, PropositionMarque, RegleLue, ReponseMarque, ReponseRegle};
 pub use outils::{
     AppelOutil, DemandeApercu, DemandeChoix, DemandeLecture, DemandeRendre, DemandeTranscrire,
     EtapePlan, FormatLecture, GenreDemande, OptionChoix, PropositionPlan, QualiteDemandee,

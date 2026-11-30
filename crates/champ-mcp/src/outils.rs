@@ -2,6 +2,7 @@
 //!
 //! Règle produit rappelée à l'agent dans chaque description : **proposer, jamais imposer**.
 
+use crate::marques::{self, DemandeRegle, PropositionMarque};
 use champ_core::projet::Format;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -24,6 +25,7 @@ pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
 pub const TRANSCRIRE: &str = "transcrire";
 pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
+pub use crate::marques::{MARQUE_LIRE, MARQUE_PROPOSER, REGLE_PROPOSER};
 
 /// Durée d'un essai par défaut, en secondes.
 pub const ESSAI_DEFAUT_S: u32 = 10;
@@ -213,6 +215,9 @@ pub enum AppelOutil {
     Rendre(DemandeRendre),
     Transcrire(DemandeTranscrire),
     TranscriptionLire(DemandeLecture),
+    MarqueLire,
+    MarqueProposer(PropositionMarque),
+    RegleProposer(DemandeRegle),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -310,6 +315,8 @@ pub fn definitions() -> Vec<Value> {
                 gratuit, lancé sans demander, à faire avant tout rendu complet ; ce n'est pas une version. \
                 `complet` : le film entier, une nouvelle version dans rendus/ ; selon son niveau d'autonomie, \
                 la personne peut être consultée d'abord, et si elle préfère attendre, ne relance pas. \
+                Si le projet a une marque, relis ses règles actives (marque_lire) avant un rendu et vérifie-les ; \
+                Champ contrôle aussi les couleurs et les polices, et peut signaler des écarts. \
                 Règle du produit : tu proposes, tu n'imposes jamais.",
             "inputSchema": {
                 "type": "object",
@@ -377,6 +384,9 @@ pub fn definitions() -> Vec<Value> {
             }
         }),
     ]
+    .into_iter()
+    .chain(marques::definitions())
+    .collect()
 }
 
 const FORMATS: [&str; 4] = ["16:9", "9:16", "1:1", "4:5"];
@@ -390,6 +400,9 @@ fn noms() -> String {
         RENDRE,
         TRANSCRIRE,
         TRANSCRIPTION_LIRE,
+        MARQUE_LIRE,
+        MARQUE_PROPOSER,
+        REGLE_PROPOSER,
     ]
     .join(", ")
 }
@@ -405,6 +418,9 @@ impl AppelOutil {
             Self::Rendre(_) => RENDRE,
             Self::Transcrire(_) => TRANSCRIRE,
             Self::TranscriptionLire(_) => TRANSCRIPTION_LIRE,
+            Self::MarqueLire => MARQUE_LIRE,
+            Self::MarqueProposer(_) => MARQUE_PROPOSER,
+            Self::RegleProposer(_) => REGLE_PROPOSER,
         }
     }
 
@@ -423,6 +439,13 @@ impl AppelOutil {
             RENDRE => decoder_rendre(arguments).map(Self::Rendre),
             TRANSCRIRE => decoder_transcrire(arguments).map(Self::Transcrire),
             TRANSCRIPTION_LIRE => decoder_lecture(arguments).map(Self::TranscriptionLire),
+            MARQUE_LIRE => {
+                let obj = objet(arguments, MARQUE_LIRE)?;
+                inconnus(obj, &[], MARQUE_LIRE)?;
+                Ok(Self::MarqueLire)
+            }
+            MARQUE_PROPOSER => marques::decoder_marque(arguments).map(Self::MarqueProposer),
+            REGLE_PROPOSER => marques::decoder_regle(arguments).map(Self::RegleProposer),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -440,11 +463,14 @@ impl AppelOutil {
             Self::Rendre(r) => r.arguments(),
             Self::Transcrire(d) => serde_json::to_value(d).unwrap_or(Value::Null),
             Self::TranscriptionLire(d) => d.arguments(),
+            Self::MarqueLire => json!({}),
+            Self::MarqueProposer(m) => serde_json::to_value(m).unwrap_or(Value::Null),
+            Self::RegleProposer(r) => serde_json::to_value(r).unwrap_or(Value::Null),
         }
     }
 }
 
-fn objet<'a>(v: &'a Value, outil: &str) -> Result<&'a Map<String, Value>, String> {
+pub(crate) fn objet<'a>(v: &'a Value, outil: &str) -> Result<&'a Map<String, Value>, String> {
     // Certains clients n'envoient rien quand il n'y a pas d'arguments.
     static VIDE: std::sync::OnceLock<Map<String, Value>> = std::sync::OnceLock::new();
     match v {
@@ -456,7 +482,11 @@ fn objet<'a>(v: &'a Value, outil: &str) -> Result<&'a Map<String, Value>, String
     }
 }
 
-fn inconnus(obj: &Map<String, Value>, permis: &[&str], contexte: &str) -> Result<(), String> {
+pub(crate) fn inconnus(
+    obj: &Map<String, Value>,
+    permis: &[&str],
+    contexte: &str,
+) -> Result<(), String> {
     match obj.keys().find(|k| !permis.contains(&k.as_str())) {
         None => Ok(()),
         Some(k) if permis.is_empty() => Err(format!(
@@ -469,7 +499,7 @@ fn inconnus(obj: &Map<String, Value>, permis: &[&str], contexte: &str) -> Result
     }
 }
 
-fn texte_requis(
+pub(crate) fn texte_requis(
     obj: &Map<String, Value>,
     champ: &str,
     contexte: &str,
@@ -495,7 +525,7 @@ fn texte_requis(
     }
 }
 
-fn texte_optionnel(
+pub(crate) fn texte_optionnel(
     obj: &Map<String, Value>,
     champ: &str,
     contexte: &str,
@@ -1028,7 +1058,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_sept_outils() {
+    fn definitions_contiennent_les_dix_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -1040,7 +1070,10 @@ mod tests {
                 APERCU_AFFICHER,
                 RENDRE,
                 TRANSCRIRE,
-                TRANSCRIPTION_LIRE
+                TRANSCRIPTION_LIRE,
+                MARQUE_LIRE,
+                MARQUE_PROPOSER,
+                REGLE_PROPOSER
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
