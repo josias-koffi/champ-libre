@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+use std::sync::Arc;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -481,4 +482,107 @@ async fn reecriture_des_pages_html_d_un_montage() {
     assert_eq!(js.corps, b"https://cdn.jsdelivr.net/npm/gsap@3.15.0");
     // Montage inconnu : sans effet.
     s.reecrire_html("inconnu", vec![("a".into(), "b".into())]);
+}
+
+/// Substitut d'essai qui suit la convention des proxys : `sources/<c>` → `proxys/<c>.mp4`, tant que
+/// `proxys/<c>.json` contient la taille actuelle de la source.
+fn substitut_proxys() -> Substitut {
+    Arc::new(|racine, rel| {
+        let c = rel.strip_prefix("sources").ok()?;
+        let mut mp4 = racine.join("proxys").join(c).into_os_string();
+        mp4.push(".mp4");
+        let mut json = racine.join("proxys").join(c).into_os_string();
+        json.push(".json");
+        let taille = fs::metadata(racine.join(rel)).ok()?.len().to_string();
+        (fs::read_to_string(json).ok()? == taille).then(|| PathBuf::from(mp4))
+    })
+}
+
+async fn projet_avec_video() -> (tempfile::TempDir, Serveur) {
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir_all(t.path().join("sources/sous")).unwrap();
+    fs::create_dir_all(t.path().join("proxys/sous")).unwrap();
+    fs::write(t.path().join("sources/sous/x.mov"), b"ORIGINAL-LOURD").unwrap();
+    let s = Serveur::demarrer().await.unwrap();
+    s.monter("p", t.path()).unwrap();
+    s.substituer("p", Some(substitut_proxys()));
+    (t, s)
+}
+
+#[tokio::test]
+async fn substitut_sert_le_proxy_a_jour() {
+    let (t, s) = projet_avec_video().await;
+    // Pas encore de proxy : l'original.
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.corps, b"ORIGINAL-LOURD");
+    assert_eq!(r.entete("content-type").unwrap(), "video/quicktime");
+
+    fs::write(t.path().join("proxys/sous/x.mov.mp4"), b"0123456789").unwrap();
+    fs::write(t.path().join("proxys/sous/x.mov.json"), "14").unwrap();
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.statut, 200);
+    assert_eq!(r.corps, b"0123456789");
+    assert_eq!(r.entete("content-type").unwrap(), "video/mp4");
+    assert_eq!(r.entete("content-length").unwrap(), "10");
+
+    // Range sur le proxy.
+    let r = requete(
+        &s,
+        "GET",
+        &url(&s, "p/sources/sous/x.mov"),
+        "Range: bytes=2-4\r\n",
+    )
+    .await;
+    assert_eq!(r.statut, 206);
+    assert_eq!(r.corps, b"234");
+    assert_eq!(r.entete("content-range").unwrap(), "bytes 2-4/10");
+
+    // Le fichier proxy reste servi tel quel, et les autres fichiers ne changent pas.
+    let r = get(&s, &url(&s, "p/proxys/sous/x.mov.mp4")).await;
+    assert_eq!(r.corps, b"0123456789");
+
+    // Source modifiée : proxy périmé, retour à l'original.
+    fs::write(t.path().join("sources/sous/x.mov"), b"ORIGINAL-MODIFIE").unwrap();
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.corps, b"ORIGINAL-MODIFIE");
+    assert_eq!(r.entete("content-type").unwrap(), "video/quicktime");
+
+    // Substitut retiré : l'original, même avec un proxy à jour.
+    fs::write(t.path().join("proxys/sous/x.mov.json"), "16").unwrap();
+    s.substituer("p", None);
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.corps, b"ORIGINAL-MODIFIE");
+}
+
+#[tokio::test]
+async fn substitut_ne_sort_pas_du_projet() {
+    let (t, s) = projet_avec_video().await;
+    let dehors = tempfile::tempdir().unwrap();
+    fs::write(dehors.path().join("secret.mp4"), b"SECRET").unwrap();
+    fs::write(t.path().join(".cache-secret"), b"CACHE").unwrap();
+    // Substitut malveillant : un chemin hors du projet, puis un fichier caché du projet.
+    let hors = dehors.path().join("secret.mp4");
+    s.substituer("p", Some(Arc::new(move |_, _| Some(hors.clone()))));
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.corps, b"ORIGINAL-LOURD");
+    let cache = t.path().join(".cache-secret");
+    s.substituer("p", Some(Arc::new(move |_, _| Some(cache.clone()))));
+    let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+    assert_eq!(r.corps, b"ORIGINAL-LOURD");
+    // Un lien symbolique de proxys/ vers l'extérieur ne passe pas non plus.
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            dehors.path().join("secret.mp4"),
+            t.path().join("proxys/sous/x.mov.mp4"),
+        )
+        .unwrap();
+        fs::write(t.path().join("proxys/sous/x.mov.json"), "14").unwrap();
+        s.substituer("p", Some(substitut_proxys()));
+        let r = get(&s, &url(&s, "p/sources/sous/x.mov")).await;
+        assert_eq!(r.corps, b"ORIGINAL-LOURD");
+    }
+    // Une requête directe hors du projet reste refusée.
+    let r = get(&s, &url(&s, "p/../secret.mp4")).await;
+    assert_eq!(r.statut, 404);
 }

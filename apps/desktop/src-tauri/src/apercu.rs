@@ -23,9 +23,15 @@
 //! les copies embarquées par la CLI HyperFrames (3.14.2 et 3.15.0). Le fichier sur le disque n'est jamais
 //! modifié, et un rendu (qui n'utilise pas ce serveur) charge toujours le vrai CDN ou son cache. Une
 //! version de GSAP que HyperFrames n'embarque pas donne une 404 à l'aperçu.
+//!
+//! # Proxys
+//!
+//! L'agent écrit toujours `../../sources/x.mp4` dans la composition. Pour une requête sur `sources/<c>`,
+//! le serveur sert à la place `proxys/<c>.mp4` quand ce proxy est à jour (`champ_render::proxy`) ; sinon
+//! l'original. Le rendu final ne passe pas par ce serveur et repart toujours des originaux.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use champ_apercu::Serveur;
@@ -44,6 +50,14 @@ const NOM_PAGE_HOTE: &str = "champ-hote.html";
 
 /// Préfixe que les compositions utilisent pour GSAP.
 const GSAP_CDN: &str = "https://cdn.jsdelivr.net/npm/gsap@";
+
+/// Substitut des montages de projet : `sources/<c>` est servi par son proxy léger s'il est à jour.
+fn substitut_proxy(projet: &Path, relatif: &Path) -> Option<PathBuf> {
+    let rel_source = relatif.strip_prefix("sources").ok()?;
+    champ_render::proxy::est_a_jour(projet, rel_source)
+        .then(|| champ_render::proxy::chemin_proxy(projet, rel_source))
+        .flatten()
+}
 
 /// Une composition à montrer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
@@ -177,6 +191,7 @@ impl Apercu {
             Vec::new()
         };
         serveur.reecrire_html(&nom, regles);
+        serveur.substituer(&nom, Some(Arc::new(substitut_proxy)));
         self.ouverts
             .lock()
             .unwrap_or_else(|e| e.into_inner())
