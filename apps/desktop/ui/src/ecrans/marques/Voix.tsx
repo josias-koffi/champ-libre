@@ -2,17 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Bouton } from '../../composants/Bouton'
+import { texteMontant } from '../../composants/montant'
 import type { Marque, PayloadPreparationGeneration, ResultatEcoute, VueFournisseur, VueFournisseurs, VueModele } from '../../types'
 import { messageErreur } from './outils'
 import styles from './Marques.module.css'
 
 const AUTRE = '__autre'
 
-/** Micro-dollars en « 0,001 $ » (version locale, en attendant le composant partagé). */
-function texteMontant(micro: number): string {
-  const n = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(micro / 1_000_000)
-  return `${n} $`
-}
 
 /** « Google Gemini TTS » (enregistré dans la marque) désigne-t-il ce fournisseur ? Même règle que côté Rust. */
 function correspond(texte: string, f: VueFournisseur): boolean {
