@@ -23,6 +23,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -345,10 +346,45 @@ fn dossier_genre(dossier_adaptateurs: &Path, genre: GenreAgent) -> PathBuf {
     dossier_adaptateurs.join(genre.dossier())
 }
 
-/// Vrai si l'adaptateur de `genre` est installé (toujours vrai pour Gemini, qui n'en a pas).
+/// Dossier des adaptateurs livrés avec l'installeur (`<ressources>/embarques/adaptateurs`), posé une fois au
+/// lancement. Absent (tests, `tauri dev` sans ressources préparées) : seuls les adaptateurs installés au
+/// premier usage comptent.
+static ADAPTATEURS_EMBARQUES: OnceLock<PathBuf> = OnceLock::new();
+
+/// Déclare le dossier des adaptateurs embarqués (`<ressources>/embarques/adaptateurs`). Sans effet après le
+/// premier appel.
+pub fn definir_adaptateurs_embarques(dossier: PathBuf) {
+    let _ = ADAPTATEURS_EMBARQUES.set(dossier);
+}
+
+/// Où se trouve l'adaptateur de `genre` : l'embarqué s'il est complet, sinon le dossier des adaptateurs
+/// installés au premier usage (même s'il est vide : c'est là qu'on installera).
+pub fn dossier_adaptateur(
+    genre: GenreAgent,
+    dossier_adaptateurs: &Path,
+    embarques: Option<&Path>,
+) -> PathBuf {
+    if let (Some(embarques), Some(entree)) = (embarques, genre.point_entree()) {
+        let embarque = embarques.join(genre.dossier());
+        if embarque.join(entree).is_file() {
+            return embarque;
+        }
+    }
+    dossier_genre(dossier_adaptateurs, genre)
+}
+
+fn dossier_utilise(genre: GenreAgent, dossier_adaptateurs: &Path) -> PathBuf {
+    dossier_adaptateur(
+        genre,
+        dossier_adaptateurs,
+        ADAPTATEURS_EMBARQUES.get().map(PathBuf::as_path),
+    )
+}
+
+/// Vrai si l'adaptateur de `genre` est présent, embarqué ou installé (toujours vrai pour Gemini, qui n'en a pas).
 pub fn adaptateur_present(genre: GenreAgent, dossier_adaptateurs: &Path) -> bool {
     match genre.point_entree() {
-        Some(entree) => dossier_genre(dossier_adaptateurs, genre)
+        Some(entree) => dossier_utilise(genre, dossier_adaptateurs)
             .join(entree)
             .is_file(),
         None => true,
@@ -377,7 +413,7 @@ pub fn commande_acp(
     if !adaptateur_present(genre, dossier_adaptateurs) {
         return Err(ErreurAgent::AdaptateurAbsent { genre });
     }
-    let script = dossier_genre(dossier_adaptateurs, genre).join(entree);
+    let script = dossier_utilise(genre, dossier_adaptateurs).join(entree);
     let env = genre
         .variable_executable()
         .map(|v| {
@@ -553,6 +589,53 @@ mod tests {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(&p, "// faux").unwrap();
         p
+    }
+
+    /// Écrit le point d'entrée de l'adaptateur de `genre` sous `<racine>/<genre>/…`.
+    fn poser_adaptateur(racine: &Path, genre: GenreAgent) {
+        let entree = racine
+            .join(genre.dossier())
+            .join(genre.point_entree().unwrap());
+        fs::create_dir_all(entree.parent().unwrap()).unwrap();
+        fs::write(entree, "").unwrap();
+    }
+
+    #[test]
+    fn adaptateur_embarque_present_il_est_utilise() {
+        let installes = tempfile::tempdir().unwrap();
+        let embarques = tempfile::tempdir().unwrap();
+        poser_adaptateur(embarques.path(), GenreAgent::ClaudeCode);
+        // Même si un adaptateur installé existe aussi : l'embarqué passe avant.
+        poser_adaptateur(installes.path(), GenreAgent::ClaudeCode);
+        let d = dossier_adaptateur(
+            GenreAgent::ClaudeCode,
+            installes.path(),
+            Some(embarques.path()),
+        );
+        assert_eq!(d, embarques.path().join("claude"));
+    }
+
+    #[test]
+    fn adaptateur_embarque_absent_dossier_de_donnees() {
+        let installes = tempfile::tempdir().unwrap();
+        let embarques = tempfile::tempdir().unwrap();
+        // Un `.gitkeep` seul (ressources non préparées) ne compte pas ; Codex n'est pas embarqué.
+        fs::write(embarques.path().join(".gitkeep"), "").unwrap();
+        poser_adaptateur(embarques.path(), GenreAgent::ClaudeCode);
+        for (genre, embarques) in [
+            (GenreAgent::Codex, Some(embarques.path())),
+            (GenreAgent::ClaudeCode, None),
+        ] {
+            let d = dossier_adaptateur(genre, installes.path(), embarques);
+            assert_eq!(d, installes.path().join(genre.dossier()));
+        }
+        // Dossier embarqué inexistant : même repli.
+        let d = dossier_adaptateur(
+            GenreAgent::ClaudeCode,
+            installes.path(),
+            Some(&installes.path().join("nulle-part")),
+        );
+        assert_eq!(d, installes.path().join("claude"));
     }
 
     #[test]

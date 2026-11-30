@@ -47,6 +47,8 @@ pub trait Fournisseur: Send + Sync {
 /// Le vrai fournisseur : dossier de données de l'app, recherche sur l'ordinateur en repli.
 pub struct Reel {
     donnees: PathBuf,
+    /// `<ressources>/embarques` : HyperFrames livré avec l'installeur, s'il est préparé.
+    embarques: Option<PathBuf>,
     systeme: RechercheSysteme,
 }
 
@@ -54,8 +56,21 @@ impl Reel {
     pub fn nouveau(donnees: PathBuf) -> Self {
         Self {
             donnees,
+            embarques: None,
             systeme: RechercheSysteme::du_systeme(),
         }
+    }
+
+    /// Indique le dossier des ressources embarquées (`<ressources>/embarques`). HyperFrames y est utilisé
+    /// directement quand la version figée y est ; sinon, installation au premier usage dans les données.
+    pub fn avec_embarques(mut self, embarques: Option<PathBuf>) -> Self {
+        self.embarques = embarques;
+        self
+    }
+
+    /// Où HyperFrames est lu : l'embarqué s'il est complet, sinon le dossier de données.
+    fn base(&self) -> &Path {
+        hyperframes::base(&self.donnees, self.embarques.as_deref())
     }
 }
 
@@ -83,10 +98,14 @@ impl Fournisseur for Reel {
     }
 
     fn hyperframes_installe(&self) -> bool {
-        hyperframes::installe(&self.donnees)
+        hyperframes::installe(self.base())
     }
 
     fn installer_hyperframes(&self) -> Operation {
+        if self.hyperframes_installe() {
+            // Livré avec l'installeur, ou déjà installé : rien à faire.
+            return Box::pin(async { Ok(()) });
+        }
         let donnees = self.donnees.clone();
         let chemins = self.chemins();
         Box::pin(async move {
@@ -98,15 +117,15 @@ impl Fournisseur for Reel {
     }
 
     fn commande(&self) -> Result<CommandeHyperframes, String> {
-        hyperframes::commande(&self.donnees, &self.chemins()).map_err(|e| e.to_string())
+        hyperframes::commande(self.base(), &self.chemins()).map_err(|e| e.to_string())
     }
 
     fn dossier_lecteur(&self) -> Option<PathBuf> {
-        hyperframes::dossier_lecteur(&self.donnees)
+        hyperframes::dossier_lecteur(self.base())
     }
 
     fn dossier_gsap(&self) -> Option<PathBuf> {
-        hyperframes::dossier_gsap(&self.donnees)
+        hyperframes::dossier_gsap(self.base())
     }
 }
 
@@ -356,6 +375,56 @@ impl Fournisseur for FauxFournisseur {
 mod tests {
     use super::*;
     use champ_core::agents::Outils;
+
+    /// Une arborescence HyperFrames minimale (CLI et lecteur) sous `<racine>/hyperframes-<version>/`.
+    fn poser_hyperframes(racine: &Path) {
+        let modules = racine
+            .join(format!("hyperframes-{}", hyperframes::VERSION_HYPERFRAMES))
+            .join("node_modules");
+        for fichier in [
+            "hyperframes/bin/hyperframes.mjs",
+            "@hyperframes/player/dist/hyperframes-player.global.js",
+        ] {
+            let chemin = modules.join(fichier);
+            std::fs::create_dir_all(chemin.parent().unwrap()).unwrap();
+            std::fs::write(chemin, "").unwrap();
+        }
+    }
+
+    #[test]
+    fn hyperframes_embarque_present_est_utilise_sans_installation() {
+        let t = tempfile::tempdir().unwrap();
+        let donnees = t.path().join("donnees");
+        let embarques = t.path().join("embarques");
+        poser_hyperframes(&embarques);
+        let r = Reel::nouveau(donnees.clone()).avec_embarques(Some(embarques.clone()));
+        assert!(r.hyperframes_installe());
+        assert!(r.dossier_lecteur().unwrap().starts_with(&embarques));
+        assert!(r.dossier_gsap().is_none() || r.dossier_gsap().unwrap().starts_with(&embarques));
+        // « Installer » ne fait rien et ne crée rien dans les données.
+        tauri::async_runtime::block_on(r.installer_hyperframes()).unwrap();
+        assert!(!donnees.exists());
+    }
+
+    #[test]
+    fn hyperframes_embarque_absent_utilise_le_dossier_de_donnees() {
+        let t = tempfile::tempdir().unwrap();
+        let donnees = t.path().join("donnees");
+        let embarques = t.path().join("embarques");
+        // Ressources non préparées : seul un `.gitkeep`.
+        std::fs::create_dir_all(&embarques).unwrap();
+        std::fs::write(embarques.join(".gitkeep"), "").unwrap();
+        let r = Reel::nouveau(donnees.clone()).avec_embarques(Some(embarques));
+        assert!(!r.hyperframes_installe());
+        assert!(r.dossier_lecteur().is_none());
+        // Installé dans les données (ancien comportement) : il est utilisé.
+        poser_hyperframes(&donnees);
+        assert!(r.hyperframes_installe());
+        assert!(r.dossier_lecteur().unwrap().starts_with(&donnees));
+        // Sans ressources du tout : pareil.
+        let r = Reel::nouveau(donnees.clone());
+        assert!(r.hyperframes_installe());
+    }
 
     #[test]
     fn les_outils_de_l_agent_sont_completes_par_le_pack() {

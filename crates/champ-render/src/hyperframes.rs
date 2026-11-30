@@ -2,7 +2,9 @@
 //!
 //! `hyperframes` et `@hyperframes/player`, version figée [`VERSION_HYPERFRAMES`], sont installés au premier
 //! usage avec le Node et le npm du pack d'exécution, dans `<données>/hyperframes-<version>/`. Au lot L8 ils
-//! passeront dans l'installeur. Rien n'est installé avec `--omit=optional` : la CLI appelle `esbuild`, dont le
+//! sont aussi livrés dans l'installeur (`<ressources>/embarques/hyperframes-<version>/`, préparé par
+//! `scripts/preparer-ressources.mjs`) : [`base`] choisit l'un ou l'autre. Rien n'est installé avec
+//! `--omit=optional` : la CLI appelle `esbuild`, dont le
 //! binaire de plateforme est une dépendance optionnelle (et `sharp` aussi). `--ignore-scripts` : aucun script
 //! d'installation n'est exécuté.
 //!
@@ -118,6 +120,16 @@ pub fn dossier_gsap(donnees: &Path) -> Option<PathBuf> {
         .join("vendor")
         .join("npm");
     dossier.is_dir().then_some(dossier)
+}
+
+/// Le dossier à utiliser pour HyperFrames : celui de l'installeur (`<ressources>/embarques`, même
+/// arborescence que `<données>`) s'il contient la version figée, sinon `<données>` (installation au premier
+/// usage). Toutes les fonctions de ce module prennent le résultat comme `donnees`.
+pub fn base<'a>(donnees: &'a Path, embarques: Option<&'a Path>) -> &'a Path {
+    match embarques {
+        Some(e) if installe(e) => e,
+        _ => donnees,
+    }
 }
 
 /// HyperFrames est-il installé (CLI et lecteur) dans la version figée ?
@@ -445,6 +457,27 @@ echo "$A" > "$P/args.txt"
         let d = dossier_lecteur(&donnees).unwrap();
         assert!(d.ends_with("@hyperframes/player/dist"));
         assert!(d.join("hyperframes-player.global.js").is_file());
+    }
+
+    #[test]
+    fn embarque_present_il_est_utilise_sinon_dossier_de_donnees() {
+        let t = tempfile::tempdir().unwrap();
+        let donnees = t.path().join("donnees");
+        let embarques = t.path().join("embarques");
+        // Pas de ressources (ou ressources non préparées : dossier vide) : le dossier de données.
+        assert_eq!(base(&donnees, None), donnees);
+        assert_eq!(base(&donnees, Some(&embarques)), donnees);
+        fs::create_dir_all(&embarques).unwrap();
+        fs::write(embarques.join(".gitkeep"), "").unwrap();
+        assert_eq!(base(&donnees, Some(&embarques)), donnees);
+        // Version embarquée complète : on l'utilise, même si une installation existe dans les données.
+        installer(&embarques, &pack(t.path(), true)).unwrap();
+        assert_eq!(base(&donnees, Some(&embarques)), embarques);
+        installer(&donnees, &pack(t.path(), true)).unwrap();
+        assert_eq!(base(&donnees, Some(&embarques)), embarques);
+        let b = base(&donnees, Some(&embarques));
+        assert!(installe(b));
+        assert!(commande(b, &pack(t.path(), true)).unwrap().args[0].contains("embarques"));
     }
 
     /// Vraie installation (réseau, ~100 Mo) avec le Node du pack. `cargo test -- --ignored`.
