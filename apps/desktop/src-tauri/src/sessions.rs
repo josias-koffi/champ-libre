@@ -2606,6 +2606,10 @@ fn texte_projet_avec(
         "marque_note": note_marque(dossier, p.marque.as_deref()),
         "fichiers": lister_fichiers(dossier),
     });
+    if let Some(d) = p.depart {
+        // Le point de départ choisi par la personne : une indication, pas un parcours imposé.
+        v["depart"] = json!(d);
+    }
     if let Some(t) = &p.template {
         v["template"] = json!(format!(
             "Parti du template « {t} » : appelle template_lire pour sa structure."

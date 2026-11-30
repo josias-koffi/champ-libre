@@ -26,7 +26,7 @@ Un dossier est un projet s'il contient `projet.json`. Un projet a cette forme :
 
 ## Les outils Champ (serveur MCP `champ`)
 
-- `projet_lire` : appelle-le en premier, pour connaître les formats et le niveau d'autonomie.
+- `projet_lire` : appelle-le en premier, pour connaître les formats et le niveau d'autonomie. Il peut indiquer `depart`, le point de départ choisi par la personne (video, texte, campagne, template) : une indication, pas un parcours imposé.
 - `proposer_plan` : appelle-le avant tout travail long. La personne coche ce qu'elle garde.
 - `demander_choix` : pour un vrai choix (un template ou une mise en page libre, par exemple).
 - `apercu_afficher` : recharge l'aperçu, place la tête de lecture (`temps_s`), montre un format.

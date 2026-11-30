@@ -19,13 +19,15 @@ type Props = {
   onOuvrirProjet?: (chemin: string) => void
   /** Ouvre l'écran Réglages. */
   onOuvrirReglages?: () => void
+  /** Ouvre l'écran Templates. */
+  onOuvrirTemplates?: () => void
 }
 
 /**
  * Écran « Tes marques » : la liste à gauche, la fiche de la marque choisie au milieu (seule partie qui défile), la
  * discussion de l'agent de cette marque à droite, toujours là : elle relit son journal à chaque visite.
  */
-export default function Marques({ dossierTravail = null, onRetour, onOuvrirProjet, onOuvrirReglages }: Props) {
+export default function Marques({ dossierTravail = null, onRetour, onOuvrirProjet, onOuvrirReglages, onOuvrirTemplates }: Props) {
   const [marques, setMarques] = useState<ResumeMarque[] | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [choisie, setChoisie] = useState<string | null>(null)
@@ -94,6 +96,15 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
             }}
           />
           <LienNav href="#marques" icone="marques" libelle="Marques" actif onClick={(e) => e.preventDefault()} />
+          <LienNav
+            href="#templates"
+            icone="templates"
+            libelle="Templates"
+            onClick={(e) => {
+              e.preventDefault()
+              onOuvrirTemplates?.()
+            }}
+          />
           <LienNav
             href="#reglages"
             icone="reglages"

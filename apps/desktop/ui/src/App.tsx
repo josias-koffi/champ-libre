@@ -6,10 +6,17 @@ import Projets, { type MemoireProjets } from './ecrans/Projets'
 import { Projet } from './ecrans/Projet'
 import Marques from './ecrans/marques/Marques'
 import Reglages from './ecrans/reglages/Reglages'
+import Templates from './ecrans/templates/Templates'
 import styles from './App.module.css'
 import type { EtatDossier } from './types'
 
-type Navigation = { ecran: 'projets' } | { ecran: 'marques' } | { ecran: 'reglages' } | { ecran: 'projet'; chemin: string }
+type Navigation =
+  | { ecran: 'projets' }
+  | { ecran: 'marques' }
+  | { ecran: 'templates' }
+  | { ecran: 'reglages' }
+  // `invite` : l'invite de la discussion d'un projet qu'on vient de créer à partir d'un point de départ.
+  | { ecran: 'projet'; chemin: string; invite?: string }
 
 /** La bande de titre est rendue une seule fois, au-dessus de tous les écrans ; l'écran occupe le reste. */
 export default function App() {
@@ -55,11 +62,13 @@ function Ecrans() {
     return (
       <Projet
         chemin={navigation.chemin}
+        invite={navigation.invite}
         dossierTravail={actuel}
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
         onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
-        onCheminChange={(chemin) => setNavigation({ ecran: 'projet', chemin })}
+        onOuvrirTemplates={() => setNavigation({ ecran: 'templates' })}
+        onCheminChange={(chemin) => setNavigation({ ecran: 'projet', chemin, invite: navigation.invite })}
         onDisparu={(message) => {
           setAvis(message)
           setNavigation({ ecran: 'projets' })
@@ -74,6 +83,18 @@ function Ecrans() {
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirProjet={(chemin) => setNavigation({ ecran: 'projet', chemin })}
         onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
+        onOuvrirTemplates={() => setNavigation({ ecran: 'templates' })}
+      />
+    )
+  }
+  if (navigation.ecran === 'templates') {
+    return (
+      <Templates
+        dossierTravail={actuel}
+        onRetour={() => setNavigation({ ecran: 'projets' })}
+        onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
+        onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
+        onOuvrirProjet={(chemin, invite) => setNavigation({ ecran: 'projet', chemin, invite })}
       />
     )
   }
@@ -82,6 +103,7 @@ function Ecrans() {
       <Reglages
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
+        onOuvrirTemplates={() => setNavigation({ ecran: 'templates' })}
       />
     )
   }
@@ -102,10 +124,11 @@ function Ecrans() {
         memoire={memoire}
         onMemoire={setMemoire}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
+        onOuvrirTemplates={() => setNavigation({ ecran: 'templates' })}
         onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
-        onOuvrirProjet={(chemin) => {
+        onOuvrirProjet={(chemin, invite) => {
           setAvis(null)
-          setNavigation({ ecran: 'projet', chemin })
+          setNavigation({ ecran: 'projet', chemin, invite })
         }}
       />
     </>

@@ -7,6 +7,7 @@ import { Puce } from '../composants/Puce'
 import type { AffichageProjet, Autonomie, Evenement, Format, Projet as DonneesProjet } from '../types'
 import { joindre, reagirAEvenement } from './projet/evenements'
 import { Discussion } from './projet/discussion/Discussion'
+import { EnregistrerTemplate } from './templates/EnregistrerTemplate'
 import { deuxDerniers } from './projet/format'
 import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
 import { MenuBudget } from './projet/MenuBudget'
@@ -44,6 +45,10 @@ export type PropsProjet = {
   onOuvrirMarques?: () => void
   /** Ouvre l'écran Réglages (lien du menu Budget) ; masqué s'il manque. */
   onOuvrirReglages?: () => void
+  /** Ouvre l'écran Templates (lien après « Enregistrer comme template ») ; masqué s'il manque. */
+  onOuvrirTemplates?: () => void
+  /** Invite de la discussion tant qu'elle est vide (point de départ choisi à la création). */
+  invite?: string
 }
 
 /** Format que remplit l'écran en plein fond : un autre format s'affiche en guide pointillé. */
@@ -57,7 +62,7 @@ function dernierSegment(chemin: string): string {
   return chemin.split('/').filter(Boolean).pop() ?? chemin
 }
 
-export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques, onOuvrirReglages }: PropsProjet) {
+export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques, onOuvrirReglages, onOuvrirTemplates, invite }: PropsProjet) {
   const [projet, setProjet] = useState<DonneesProjet | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [format, setFormat] = useState<Format | null>(null)
@@ -67,6 +72,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
   const [sous, setSous] = useState('')
   const [versionTiroir, setVersionTiroir] = useState(0)
   const [erreurOuvrir, setErreurOuvrir] = useState<string | null>(null)
+  const [enregistrerTemplate, setEnregistrerTemplate] = useState(false)
   // null tant que le réglage n'est pas lu : rien ne clignote d'une mise en page à l'autre.
   const [affichage, setAffichage] = useState<AffichageProjet | null>(null)
 
@@ -424,6 +430,9 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             <IconeOuvrir />
             Ouvrir le dossier
           </Bouton>
+          <Bouton taille="petite" onClick={() => setEnregistrerTemplate(true)}>
+            Enregistrer comme template
+          </Bouton>
           <MenuMarque
             projet={chemin}
             marque={projet?.marque}
@@ -470,6 +479,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
   const discussion = (
     <Discussion
       projet={chemin}
+      placeholder={invite}
       className={styles.discussion}
       onAjouter={() => void sources.ajouter()}
       jointes={sources.jointes}
@@ -562,6 +572,21 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     />
   )
 
+  const boiteTemplate = enregistrerTemplate && (
+    <EnregistrerTemplate
+      projet={chemin}
+      nomProjet={nom}
+      onFermer={() => setEnregistrerTemplate(false)}
+      onOuvrirTemplates={
+        onOuvrirTemplates &&
+        (() => {
+          setEnregistrerTemplate(false)
+          onOuvrirTemplates()
+        })
+      }
+    />
+  )
+
   const boiteCorrection = correction && (
     <EditeurTranscription projet={chemin} source={correction} onFermer={() => setCorrection(null)} />
   )
@@ -610,6 +635,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         {plein && sortir}
         {boiteExport}
         {boiteCorrection}
+        {boiteTemplate}
       </div>
     )
   }
@@ -643,6 +669,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       {!plein && tiroirs}
       {boiteExport}
       {boiteCorrection}
+      {boiteTemplate}
     </div>
   )
 }

@@ -60,6 +60,22 @@ pub enum Autonomie {
     FaisEtMontre,
 }
 
+/// Le point de départ que la personne a choisi pour ce projet. C'est une indication pour l'agent,
+/// jamais un parcours imposé.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Depart {
+    /// « Partir d'une vidéo » : résumer, sous-titrer, découper…
+    Video,
+    /// « Partir d'une idée ou d'un texte » : un brief, un article, une phrase.
+    Texte,
+    /// « Faire une campagne » : vidéo, formats réseaux, carrousel, image.
+    Campagne,
+    /// « Partir d'un template » : même structure, nouveau contenu.
+    Template,
+}
+
 fn formats_par_defaut() -> Vec<Format> {
     vec![Format::Paysage]
 }
@@ -87,6 +103,10 @@ pub struct Projet {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub template: Option<String>,
+    /// Point de départ choisi par la personne à la création, s'il y en a un.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub depart: Option<Depart>,
     /// Formats d'export souhaités (par défaut : 16:9).
     #[serde(default = "formats_par_defaut")]
     pub formats: Vec<Format>,
@@ -126,6 +146,7 @@ impl Projet {
             nom: nom.into(),
             marque: None,
             template: None,
+            depart: None,
             formats: formats_par_defaut(),
             autonomie: Autonomie::default(),
             fournisseurs_preferes: BTreeMap::new(),
@@ -417,6 +438,31 @@ mod tests {
         assert!(brut.contains(r#""plafond": 5000000"#));
         assert_eq!(lire(t.path()).unwrap().plafond, Some(Montant(5_000_000)));
         assert_eq!(Projet::nouveau("N").plafond, None);
+    }
+
+    #[test]
+    fn depart_lu_ecrit_et_absent_reste_absent() {
+        let t = tempfile::tempdir().unwrap();
+        ecrire_brut(t.path(), r#"{"nom":"X"}"#);
+        let mut p = lire(t.path()).unwrap();
+        assert_eq!(p.depart, None);
+        ecrire(t.path(), &p).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_PROJET)).unwrap();
+        assert!(!brut.contains("depart"));
+
+        p.depart = Some(Depart::Campagne);
+        ecrire(t.path(), &p).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_PROJET)).unwrap();
+        assert!(brut.contains(r#""depart": "campagne""#));
+        assert_eq!(lire(t.path()).unwrap().depart, Some(Depart::Campagne));
+        for (texte, attendu) in [
+            ("video", Depart::Video),
+            ("texte", Depart::Texte),
+            ("template", Depart::Template),
+        ] {
+            ecrire_brut(t.path(), &format!(r#"{{"nom":"X","depart":"{texte}"}}"#));
+            assert_eq!(lire(t.path()).unwrap().depart, Some(attendu));
+        }
     }
 
     #[test]

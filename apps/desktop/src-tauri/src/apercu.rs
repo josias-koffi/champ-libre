@@ -308,6 +308,17 @@ impl Apercu {
         Ok(format!("{base}{}", encode.join("/")))
     }
 
+    /// URL de l'aperçu (`apercu.png`) d'un template. Monte `templates_dir` sous le nom `templates`
+    /// (idempotent). `dossier` est un nom de dossier de template, pas un chemin.
+    pub async fn url_apercu_template(
+        &self,
+        templates_dir: &Path,
+        dossier: &str,
+    ) -> Result<String, String> {
+        let serveur = self.serveur().await?;
+        url_apercu_template(&serveur, templates_dir, dossier)
+    }
+
     /// Arrête le serveur (à la fermeture de l'app).
     pub async fn arreter(&self) {
         let s = self.serveur.lock().await.take();
@@ -315,6 +326,32 @@ impl Apercu {
             s.arreter().await;
         }
     }
+}
+
+/// URL de `<templates_dir>/<dossier>/apercu.png` sur `serveur`. Elle porte la date de l'image pour que
+/// l'interface la recharge quand elle change.
+fn url_apercu_template(
+    serveur: &Serveur,
+    templates_dir: &Path,
+    dossier: &str,
+) -> Result<String, String> {
+    const FICHIER: &str = "apercu.png";
+    if dossier.contains('/') {
+        return Err(format!("« {dossier} » n'est pas un nom de template."));
+    }
+    let relatif = format!("{dossier}/{FICHIER}");
+    let segments = segments_sains(&relatif)?;
+    let modifie = std::fs::metadata(templates_dir.join(dossier).join(FICHIER))
+        .map_err(|_| format!("Le template « {dossier} » n'a pas d'aperçu."))?
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis());
+    let base = serveur
+        .monter("templates", templates_dir)
+        .map_err(|e| e.to_string())?;
+    let encode: Vec<String> = segments.into_iter().map(encoder).collect();
+    Ok(format!("{base}{}?v={modifie}", encode.join("/")))
 }
 
 /// Dépose la page hôte dans le dossier du lecteur (réécrite seulement si elle diffère).
@@ -433,6 +470,41 @@ mod tests {
         // Le script du lecteur est à côté : même origine.
         let js = get(format!("{base}hyperframes-player.global.js")).await;
         assert!(js.starts_with("HTTP/1.1 200"), "{js}");
+        serveur.arreter().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn l_apercu_d_un_template_est_servi() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let t = tempfile::tempdir().unwrap();
+        let dossier = t.path().join("serie formation");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let png = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
+        std::fs::write(dossier.join("apercu.png"), png).unwrap();
+        std::fs::create_dir_all(t.path().join("sans")).unwrap();
+
+        let serveur = Serveur::demarrer().await.unwrap();
+        // Refus : pas d'aperçu, chemin au lieu d'un nom, remontée.
+        assert!(url_apercu_template(&serveur, t.path(), "sans").is_err());
+        assert!(url_apercu_template(&serveur, t.path(), "a/b").is_err());
+        assert!(url_apercu_template(&serveur, t.path(), "..").is_err());
+
+        let url = url_apercu_template(&serveur, t.path(), "serie formation").unwrap();
+        assert!(url.contains("serie%20formation/apercu.png?v="), "{url}");
+        let reste = url.strip_prefix("http://127.0.0.1:").unwrap();
+        let (port, chemin) = reste.split_once('/').unwrap();
+        let mut s = tokio::net::TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap()))
+            .await
+            .unwrap();
+        let requete = format!("GET /{chemin} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
+        s.write_all(requete.as_bytes()).await.unwrap();
+        let mut tout = Vec::new();
+        s.read_to_end(&mut tout).await.unwrap();
+        let texte = String::from_utf8_lossy(&tout);
+        assert!(texte.starts_with("HTTP/1.1 200"), "{texte}");
+        assert!(texte.to_lowercase().contains("image/png"), "{texte}");
+        assert!(tout.ends_with(&png[8..]));
         serveur.arreter().await;
     }
 
