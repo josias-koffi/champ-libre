@@ -17,7 +17,11 @@ fournisseur?: string, modele?: string,
 /**
  * Durée d'une vidéo, en secondes (> 0, 60 au plus).
  */
-duree_s?: number, format?: Format, 
+duree_s?: number, 
+/**
+ * Vidéo avec le son du modèle (ambiance, bruitages, dialogues). Absent ou faux : sans son, moins cher.
+ */
+son?: boolean, format?: Format, 
 /**
  * Nom de la voix ; par défaut celle de la marque du projet.
  */

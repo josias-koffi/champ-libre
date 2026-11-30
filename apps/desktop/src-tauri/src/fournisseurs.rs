@@ -194,7 +194,7 @@ pub struct VueModele {
     pub id: String,
     pub nom: String,
     pub description: Option<String>,
-    /// « ≈ 0,08 $/s »
+    /// « ≈ 0,08 $/s » ; vidéo : « ≈ 0,10 $/s sans son, 0,15 $/s avec son », ou « ≈ 0,045 $/s, vidéo seule ».
     pub prix: String,
     /// Le modèle ne coûte rien.
     pub gratuit: bool,
@@ -291,7 +291,7 @@ fn vue_modele(m: &Modele) -> VueModele {
         id: m.id.clone(),
         nom: m.nom.clone(),
         description: m.description.clone(),
-        prix: generation::prix_lisible(&m.prix),
+        prix: generation::prix_modele_lisible(m),
         gratuit: matches!(m.prix, champ_providers::RegleDePrix::Gratuit),
         gratuit_jusqu_a: m.gratuit_jusqu_a.clone(),
         duree_min_s: m.parametres.duree_min_s,
@@ -778,6 +778,7 @@ pub fn ecouter_sync(
         reel,
         fichier: None,
         statut,
+        son: None,
     };
     if let Err(e) = etat.journal().ajouter(PROJET_ECOUTES, &ligne) {
         eprintln!("Coûts : journal de l'app non mis à jour : {e}");
@@ -1077,7 +1078,7 @@ parametres = {{ voix = ["Ana"] }}
         assert!(v.avertissements[0].fichier.contains("casse"));
         let f = le_notre(&v, Usage::Video, "cmd-liste");
         assert!(!f.cle_presente && f.apercu_cle.is_none());
-        assert_eq!(f.modeles[0].prix, "≈ 0,08 $/s");
+        assert_eq!(f.modeles[0].prix, "≈ 0,08 $/s, vidéo seule");
         assert_eq!(f.lien_cle, "https://exemple.test/cles");
         assert_eq!(f.aide_cle.as_deref(), Some("Elle commence par fx_."));
         assert_eq!(
@@ -1190,6 +1191,7 @@ parametres = {{ voix = ["Ana"] }}
             reel: None,
             fichier: None,
             statut: StatutCout::Reussie,
+            son: None,
         };
         budget::ajouter_ligne(&projet, &ligne).unwrap();
         c.etat.journal().ajouter("Film", &ligne).unwrap();

@@ -11,6 +11,8 @@ pub struct DemandeDevis {
     pub duree_s: Option<f64>,
     pub nb_images: Option<u32>,
     pub nb_caracteres: Option<u32>,
+    /// Vidéo avec le son du modèle (faux par défaut : prix sans son).
+    pub son: bool,
 }
 
 impl DemandeDevis {
@@ -41,6 +43,8 @@ pub enum ErreurDevis {
     GrandeurManquante(&'static str),
     #[error("devis impossible : {0} n'est pas valable")]
     GrandeurInvalide(&'static str),
+    #[error("le modèle « {modele} » ne fait pas de son : vidéo seule")]
+    SonNonDisponible { modele: String },
     #[error("durée de {duree} s hors des bornes du modèle « {modele} » ({bornes})")]
     DureeHorsBornes {
         modele: String,
@@ -70,7 +74,18 @@ pub fn devis(modele: &Modele, demande: &DemandeDevis) -> Result<Devis, ErreurDev
     if let Some(d) = demande.duree_s {
         verifier_duree(modele, d)?;
     }
-    match &modele.prix {
+    let prix = if demande.son {
+        modele
+            .prix_avec_son
+            .as_ref()
+            .ok_or_else(|| ErreurDevis::SonNonDisponible {
+                modele: modele.id.clone(),
+            })?
+    } else {
+        &modele.prix
+    };
+    let suffixe = if demande.son { " (avec son)" } else { "" };
+    match prix {
         RegleDePrix::Gratuit => Ok(Devis {
             montant: Montant::ZERO,
             detail: "gratuit".to_string(),
@@ -92,7 +107,7 @@ pub fn devis(modele: &Modele, demande: &DemandeDevis) -> Result<Devis, ErreurDev
             Ok(Devis {
                 montant,
                 detail: format!(
-                    "{} s × {} $/s = {}",
+                    "{} s × {} $/s{suffixe} = {}",
                     nombre(d),
                     prix_unitaire(prix),
                     montant.texte()
@@ -214,6 +229,7 @@ mod tests {
             entrees: Default::default(),
             sortie: None,
             options_fournisseur: Default::default(),
+            prix_avec_son: None,
         }
     }
 
@@ -227,6 +243,39 @@ mod tests {
         let r = devis(&m, &d).unwrap();
         assert_eq!(r.montant, Montant(640_000));
         assert_eq!(r.detail, "8 s × 0,08 $/s = 0,64 $");
+    }
+
+    #[test]
+    fn avec_son() {
+        let mut m = modele(Usage::Video, RegleDePrix::ParSeconde { dollars: 0.10 });
+        m.prix_avec_son = Some(RegleDePrix::ParSeconde { dollars: 0.15 });
+        let d = |son| DemandeDevis {
+            duree_s: Some(8.0),
+            son,
+            ..DemandeDevis::pour(Usage::Video)
+        };
+        let r = devis(&m, &d(true)).unwrap();
+        assert_eq!(r.montant, Montant(1_200_000));
+        assert_eq!(r.detail, "8 s × 0,15 $/s (avec son) = 1,20 $");
+        let r = devis(&m, &d(false)).unwrap();
+        assert_eq!(r.montant, Montant(800_000));
+        assert_eq!(r.detail, "8 s × 0,10 $/s = 0,80 $");
+    }
+
+    #[test]
+    fn son_non_disponible() {
+        let m = modele(Usage::Video, RegleDePrix::ParSeconde { dollars: 0.10 });
+        let d = DemandeDevis {
+            duree_s: Some(8.0),
+            son: true,
+            ..DemandeDevis::pour(Usage::Video)
+        };
+        assert_eq!(
+            devis(&m, &d).unwrap_err(),
+            ErreurDevis::SonNonDisponible {
+                modele: "m".to_string()
+            }
+        );
     }
 
     #[test]

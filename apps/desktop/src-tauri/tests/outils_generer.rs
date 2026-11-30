@@ -94,6 +94,15 @@ id = "ex/image-1"
 nom = "Image"
 usage = "image"
 prix = {{ regle = "par_image", dollars = 0.03 }}
+[[modeles]]
+id = "ex/video-son"
+nom = "Vidéo"
+usage = "video"
+prix = {{ regle = "par_seconde", dollars = 0.1 }}
+prix_avec_son = {{ regle = "par_seconde", dollars = 0.15 }}
+parametres = {{ durees = [4, 6] }}
+[modeles.options_fournisseur]
+generate_audio = "{{son}}"
 "#,
             serveur.adresse
         ),
@@ -166,6 +175,15 @@ const SCENARIOS: &[(&str, &str)] = &[
         include_str!("../../../../crates/champ-agent/tests/faux-agent/scenarios/generer.json"),
     ),
     (
+        "generer-son",
+        r#"{ "mode_initial": "default", "tours": [ [
+          { "mcp": { "serveur": "champ", "outil": "generer", "arguments": { "usage": "image", "texte": "Un phare", "son": true } } },
+          { "dire": "IMAGE=[{{mcp}}] " },
+          { "mcp": { "serveur": "champ", "outil": "generer", "arguments": { "usage": "video", "texte": "Un phare", "duree_s": 4, "son": true, "nom": "phare" } } },
+          { "dire": "VIDEO=[{{mcp}}]" }
+        ] ] }"#,
+    ),
+    (
         "generer-un",
         r#"{ "mode_initial": "default", "tours": [ [
           { "mcp": { "serveur": "champ", "outil": "generer", "arguments": { "usage": "image", "texte": "LENT : un phare", "nom": "phare" } } },
@@ -208,8 +226,16 @@ impl Cadre {
     }
 
     fn repondre(&self, carte: &Carte, generer: bool) {
+        self.repondre_son(carte, generer, None);
+    }
+
+    fn repondre_son(&self, carte: &Carte, generer: bool, son: Option<bool>) {
         self.agents
-            .repondre(CLE, &carte.id, ReponseCarte::Cout(ReponseCout { generer }))
+            .repondre(
+                CLE,
+                &carte.id,
+                ReponseCarte::Cout(ReponseCout { generer, son }),
+            )
             .unwrap();
     }
 
@@ -318,6 +344,36 @@ async fn generer_accepte_puis_refuse_puis_erreur_claire() {
         .vus
         .iter()
         .any(|s| matches!(s, Sortie::GenerationFin(f) if f.issue == IssueGeneration::Reussie)));
+    c.fermer().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_son_est_refuse_hors_video_et_la_carte_porte_le_choix() {
+    let mut c = cadre("generer-son", Options::default());
+    c.agents.envoyer(CLE, &c.projet, "Génère", &[]).unwrap();
+
+    // L'image avec « son » est refusée avant toute carte ; la vidéo avec son montre le prix avec son.
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::Cout(cout) = &carte.contenu else {
+        panic!("carte de coût attendue : {:?}", carte.contenu)
+    };
+    assert!(cout.son);
+    assert_eq!(cout.devis, Montant(600_000));
+    assert_eq!(cout.detail, "4 s × 0,15 $/s (avec son) = 0,60 $");
+    assert_eq!(cout.devis_autre, Some(Montant(400_000)));
+    // La personne enlève le son : la génération part avec generate_audio = false.
+    c.repondre_son(&carte, true, Some(false));
+    c.attendre(|s| matches!(s, Sortie::GenerationFin(_))).await;
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+
+    assert!(c
+        .recu("IMAGE")
+        .contains("« son » ne sert que pour une vidéo"));
+    assert!(c.recu("VIDEO").contains("sans son"), "{}", c.recu("VIDEO"));
+    let lignes = budget::lire_journal(&c.projet);
+    assert_eq!(lignes.len(), 1);
+    assert_eq!(lignes[0].son, Some(false));
+    assert_eq!(lignes[0].devis, Montant(400_000));
     c.fermer().await;
 }
 

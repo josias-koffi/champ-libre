@@ -305,6 +305,7 @@ pub(crate) fn construire_requete(appel: &Appel<'_>) -> Result<Value, ErreurGener
         texte: &d.texte,
         voix: voix.as_deref(),
         nb_images: d.nb_images,
+        son: d.son.unwrap_or(false),
     };
     let options: Map<String, Value> = m
         .options_fournisseur
@@ -352,6 +353,7 @@ struct Valeurs<'a> {
     texte: &'a str,
     voix: Option<&'a str>,
     nb_images: Option<u32>,
+    son: bool,
 }
 
 fn nombre_json(v: f64) -> Value {
@@ -372,6 +374,7 @@ fn substituer(valeur: &Value, v: &Valeurs<'_>) -> Option<Value> {
             "{texte}" => Some(Value::from(v.texte)),
             "{voix}" => v.voix.map(Value::from),
             "{nb_images}" => v.nb_images.map(Value::from),
+            "{son}" => Some(Value::Bool(v.son)),
             _ => Some(valeur.clone()),
         },
         Value::Object(o) => Some(Value::Object(

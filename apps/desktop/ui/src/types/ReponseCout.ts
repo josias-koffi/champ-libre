@@ -7,4 +7,8 @@ export type ReponseCout = {
 /**
  * `true` : générer. `false` : pas de génération, rien n'est dépensé.
  */
-generer: boolean, };
+generer: boolean, 
+/**
+ * Le choix de la personne si elle a basculé avec / sans son ; absent : celui de la carte.
+ */
+son?: boolean, };

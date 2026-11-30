@@ -208,11 +208,12 @@ id = "fal-ai/kling-video/v2.6/pro/text-to-video"
 nom = "Vidéo"
 usage = "video"
 prix = { regle = "par_seconde", dollars = 0.07 }
+prix_avec_son = { regle = "par_seconde", dollars = 0.14 }
 parametres = { durees = [5, 10], voix = ["Ana"] }
 [modeles.options_fournisseur]
 duration = "{duree}"
 aspect_ratio = "{format}"
-generate_audio = false
+generate_audio = "{son}"
 imbrique = { texte = "{texte}", nombre = "{duree_nombre}", voix = "{voix}" }
 "#,
     )
@@ -244,12 +245,33 @@ fn la_requete_porte_les_options_substituees() {
     assert_eq!(r["cle"], "k");
     let o = &r["options_fournisseur"];
     assert_eq!(o["duration"], "5");
-    assert_eq!(o["generate_audio"], false);
+    assert_eq!(o["generate_audio"], false, "sans son par défaut");
     assert!(o.get("aspect_ratio").is_none(), "pas de format : clé omise");
     assert_eq!(o["imbrique"]["texte"], "un plan");
     assert_eq!(o["imbrique"]["nombre"], 5);
     assert_eq!(o["imbrique"]["voix"], "Ana", "voix par défaut du modèle");
     assert_eq!(r["delai_s"], 900.0);
+}
+
+#[test]
+fn le_son_demande_remplace_le_gabarit() {
+    let f = fournisseur_de_test();
+    let reglages = Reglages::pour(Usage::Video);
+    let demande = DemandeGeneration {
+        duree_s: Some(5.0),
+        son: Some(true),
+        ..DemandeGeneration::pour(Usage::Video, "un plan")
+    };
+    let appel = Appel {
+        fournisseur: &f,
+        modele: &f.modeles[0],
+        cle: "k",
+        demande: &demande,
+        destination: Path::new("/tmp/x/clip"),
+        reglages: &reglages,
+    };
+    let r = construire_requete(&appel).unwrap();
+    assert_eq!(r["options_fournisseur"]["generate_audio"], true);
 }
 
 #[test]

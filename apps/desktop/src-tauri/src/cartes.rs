@@ -84,6 +84,13 @@ pub struct CarteCout {
     pub voix: Option<String>,
     /// Ce que l'app a choisi à la place de la personne, à lui dire (ex. « durée non précisée : 5 s »).
     pub note: Option<String>,
+    /// Vidéo avec le son du modèle (`devis` et `detail` en tiennent compte). Faux hors vidéo.
+    pub son: bool,
+    /// Le prix de l'autre choix (avec / sans son), quand le modèle sait faire les deux : la personne peut
+    /// basculer. Absent si le modèle ne fait pas de son, ou hors vidéo.
+    pub devis_autre: Option<Montant>,
+    /// Le calcul en clair de l'autre choix.
+    pub detail_autre: Option<String>,
 }
 
 /// Un fournisseur possible quand aucune clé n'est enregistrée.
@@ -197,6 +204,10 @@ pub enum ReponseCarte {
 pub struct ReponseCout {
     /// `true` : générer. `false` : pas de génération, rien n'est dépensé.
     pub generer: bool,
+    /// Le choix de la personne si elle a basculé avec / sans son ; absent : celui de la carte.
+    #[serde(default)]
+    #[ts(optional)]
+    pub son: Option<bool>,
 }
 
 /// Ce que la personne a fait d'une carte de clé manquante.
@@ -314,7 +325,10 @@ mod tests {
                 choix: None,
                 autre: None
             })));
-            assert!(!c.accepte(&ReponseCarte::Cout(ReponseCout { generer: true })));
+            assert!(!c.accepte(&ReponseCarte::Cout(ReponseCout {
+                generer: true,
+                son: None
+            })));
             assert!(!c.accepte(&ReponseCarte::Plafond(ReponsePlafond { releve: true })));
         }
     }
@@ -340,8 +354,14 @@ mod tests {
             duree_s: None,
             voix: None,
             note: None,
+            son: false,
+            devis_autre: None,
+            detail_autre: None,
         });
-        assert!(cout.accepte(&ReponseCarte::Cout(ReponseCout { generer: false })));
+        assert!(cout.accepte(&ReponseCarte::Cout(ReponseCout {
+            generer: false,
+            son: None
+        })));
         assert!(!cout.accepte(&ReponseCarte::Plafond(ReponsePlafond { releve: false })));
         assert_eq!(cout.genre(), "un coût");
     }

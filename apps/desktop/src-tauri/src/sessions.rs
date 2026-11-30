@@ -281,7 +281,7 @@ pub enum Sortie {
     /// `agent:evenement`.
     Evenement(PayloadEvenement),
     /// `agent:carte`.
-    Carte(PayloadCarte),
+    Carte(Box<PayloadCarte>),
     /// `agent:carte_retiree`.
     CarteRetiree(PayloadCarteRetiree),
     /// `agent:fin`.
@@ -608,10 +608,10 @@ impl ProjetEtat {
                 reponse,
             },
         );
-        self.emettre(Sortie::Carte(PayloadCarte {
+        self.emettre(Sortie::Carte(Box::new(PayloadCarte {
             projet: self.cle.clone(),
             carte,
-        }));
+        })));
         attente.await.ok().flatten()
     }
 
@@ -827,60 +827,22 @@ impl ProjetEtat {
                 }
             }
         };
-        let devis = retenu.devis.montant;
-        let detail = retenu.devis.detail.clone();
+        let mut retenu = retenu;
 
         // 2. Le budget : les plafonds sont relus à chaque tour (la personne peut les relever dans la carte).
-        let mut relevages = 0;
-        let apres = loop {
-            let b = fournisseurs.budget(Some(&self.dossier));
-            match controler(
-                devis,
-                b.depense_projet,
-                b.plafond_projet,
-                b.depense_mois,
-                b.plafond_mensuel,
-            ) {
-                Ok(apres) => break (apres, b),
-                Err(blocage) => {
-                    relevages += 1;
-                    if relevages > 5 {
-                        return Ok(format!("{prefixe}{}", texte_bloque(&blocage.texte())));
-                    }
-                    let carte = CartePlafond {
-                        blocage,
-                        message: blocage.texte(),
-                        usage,
-                        texte: d.texte.clone(),
-                        raison: d.raison.clone(),
-                        fournisseur: retenu.fournisseur.id.clone(),
-                        nom_fournisseur: retenu.fournisseur.nom.clone(),
-                        modele: retenu.modele.id.clone(),
-                        nom_modele: retenu.modele.nom.clone(),
-                        devis,
-                        detail: detail.clone(),
-                        depense_projet: b.depense_projet,
-                        depense_mois: b.depense_mois,
-                        plafond_projet: b.plafond_projet,
-                        plafond_mensuel: b.plafond_mensuel,
-                    };
-                    match self.demander(ContenuCarte::Plafond(carte)).await {
-                        Some(ReponseCarte::Plafond(r)) if r.releve => {}
-                        Some(ReponseCarte::Plafond(_)) => {
-                            return Ok(format!("{prefixe}{}", texte_bloque(&blocage.texte())))
-                        }
-                        _ => return Err(ANNULE.to_string()),
-                    }
-                }
-            }
+        let (apres, budget) = match self
+            .controler_budget(&fournisseurs, &retenu, &d, &prefixe)
+            .await?
+        {
+            Ok(r) => r,
+            Err(texte) => return Ok(texte),
         };
-        let (apres, budget) = apres;
 
         // 3. Le prix avant le clic : toujours pour du payant ; pour du gratuit, selon l'autonomie.
         let autonomie = projet::lire(&self.dossier)
             .map(|p| p.autonomie)
             .unwrap_or(Autonomie::DemandeTout);
-        if devis > Montant::ZERO || autonomie == Autonomie::DemandeTout {
+        if retenu.devis.montant > Montant::ZERO || autonomie == Autonomie::DemandeTout {
             let carte = CarteCout {
                 usage,
                 texte: d.texte.clone(),
@@ -889,19 +851,40 @@ impl ProjetEtat {
                 nom_fournisseur: retenu.fournisseur.nom.clone(),
                 modele: retenu.modele.id.clone(),
                 nom_modele: retenu.modele.nom.clone(),
-                devis,
-                detail: detail.clone(),
+                devis: retenu.devis.montant,
+                detail: retenu.devis.detail.clone(),
                 apres,
                 plafond_mensuel: budget.plafond_mensuel,
                 plafond_projet: budget.plafond_projet,
                 duree_s: retenu.duree_s,
                 voix: retenu.voix.clone(),
                 note: retenu.note.clone(),
+                son: retenu.son,
+                devis_autre: retenu.devis_autre.as_ref().map(|x| x.montant),
+                detail_autre: retenu.devis_autre.as_ref().map(|x| x.detail.clone()),
             };
             match self.demander(ContenuCarte::Cout(carte)).await {
-                Some(ReponseCarte::Cout(r)) if r.generer => {}
-                Some(ReponseCarte::Cout(_)) => {
-                    return Ok(format!("{prefixe}{}", texte_refus(devis, &detail)))
+                Some(ReponseCarte::Cout(r)) if r.generer => {
+                    // La personne a basculé avec / sans son : nouveau devis, et le budget est recontrôlé.
+                    if let Some(son) = r.son.filter(|s| *s != retenu.son) {
+                        retenu = generation::avec_son(&retenu, &d, son)?;
+                        if let Err(texte) = self
+                            .controler_budget(&fournisseurs, &retenu, &d, &prefixe)
+                            .await?
+                        {
+                            return Ok(texte);
+                        }
+                    }
+                }
+                Some(ReponseCarte::Cout(r)) => {
+                    // Refus : le prix refusé est celui que la personne avait sous les yeux.
+                    let (devis, detail) = match (r.son, &retenu.devis_autre) {
+                        (Some(son), Some(autre)) if son != retenu.son => {
+                            (autre.montant, autre.detail.clone())
+                        }
+                        _ => (retenu.devis.montant, retenu.devis.detail.clone()),
+                    };
+                    return Ok(format!("{prefixe}{}", texte_refus(devis, &detail)));
                 }
                 _ => return Err(ANNULE.to_string()),
             }
@@ -1017,11 +1000,68 @@ impl ProjetEtat {
                 texte_reussite(
                     &rel,
                     montant,
-                    &format!("{} ({})", retenu.modele.nom, retenu.fournisseur.nom)
+                    &format!("{} ({})", retenu.modele.nom, retenu.fournisseur.nom),
+                    (retenu.modele.usage == champ_providers::Usage::Video).then_some(retenu.son),
                 )
             )),
             Issue::Annulee => Ok(format!("{prefixe}{}", texte_annulee())),
             Issue::Echouee(message) => Err(texte_echec(&message)),
+        }
+    }
+
+    /// Contrôle le budget pour ce modèle. `Ok(Ok(..))` : c'est permis ; `Ok(Err(texte))` : bloqué, `texte` est la
+    /// réponse à rendre à l'agent ; `Err` : tour annulé. Si un plafond serait dépassé, la carte `Plafond` laisse
+    /// la personne le relever (les plafonds sont relus à chaque tour).
+    async fn controler_budget(
+        self: &Arc<Self>,
+        fournisseurs: &EtatFournisseurs,
+        retenu: &generation::Retenu,
+        d: &DemandeGenerer,
+        prefixe: &str,
+    ) -> Result<Result<(champ_core::budget::Apres, generation::Budget), String>, String> {
+        let devis = retenu.devis.montant;
+        let mut relevages = 0;
+        loop {
+            let b = fournisseurs.budget(Some(&self.dossier));
+            match controler(
+                devis,
+                b.depense_projet,
+                b.plafond_projet,
+                b.depense_mois,
+                b.plafond_mensuel,
+            ) {
+                Ok(apres) => return Ok(Ok((apres, b))),
+                Err(blocage) => {
+                    relevages += 1;
+                    if relevages > 5 {
+                        return Ok(Err(format!("{prefixe}{}", texte_bloque(&blocage.texte()))));
+                    }
+                    let carte = CartePlafond {
+                        blocage,
+                        message: blocage.texte(),
+                        usage: d.usage,
+                        texte: d.texte.clone(),
+                        raison: d.raison.clone(),
+                        fournisseur: retenu.fournisseur.id.clone(),
+                        nom_fournisseur: retenu.fournisseur.nom.clone(),
+                        modele: retenu.modele.id.clone(),
+                        nom_modele: retenu.modele.nom.clone(),
+                        devis,
+                        detail: retenu.devis.detail.clone(),
+                        depense_projet: b.depense_projet,
+                        depense_mois: b.depense_mois,
+                        plafond_projet: b.plafond_projet,
+                        plafond_mensuel: b.plafond_mensuel,
+                    };
+                    match self.demander(ContenuCarte::Plafond(carte)).await {
+                        Some(ReponseCarte::Plafond(r)) if r.releve => {}
+                        Some(ReponseCarte::Plafond(_)) => {
+                            return Ok(Err(format!("{prefixe}{}", texte_bloque(&blocage.texte()))))
+                        }
+                        _ => return Err(ANNULE.to_string()),
+                    }
+                }
+            }
         }
     }
 

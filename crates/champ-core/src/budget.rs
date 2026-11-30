@@ -105,6 +105,11 @@ pub struct LigneCout {
     pub fichier: Option<String>,
     /// Issue de la génération.
     pub statut: StatutCout,
+    /// Vidéo générée avec (`true`) ou sans (`false`) le son du modèle ; absent pour une image, une voix ou
+    /// une ligne écrite avant que le son existe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub son: Option<bool>,
 }
 
 impl LigneCout {
@@ -456,6 +461,7 @@ mod tests {
             reel: reel.map(Montant::depuis_dollars),
             fichier: None,
             statut,
+            son: None,
         }
     }
 

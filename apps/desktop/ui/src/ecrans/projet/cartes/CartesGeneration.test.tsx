@@ -23,6 +23,9 @@ const COUT: DCout = {
   duree_s: 8,
   voix: null,
   note: 'Durée non précisée : 8 s',
+  son: false,
+  devis_autre: null,
+  detail_autre: null,
 }
 
 const CLE: DCle = {
@@ -80,7 +83,7 @@ describe('CarteCout', () => {
     render(<CarteCout carte={COUT} etat="en_attente" onRepondre={vi.fn()} />)
     expect(screen.getByLabelText('Prix : 0,64 $')).toBeInTheDocument()
     expect(screen.getByText("Plan d'ouverture")).toBeInTheDocument()
-    expect(screen.getByText('Sand.ai · MAGI-2 · 8 s')).toBeInTheDocument()
+    expect(screen.getByText('Sand.ai · MAGI-2 · 8 s · sans son')).toBeInTheDocument()
     expect(screen.getByText('8 s × 0,08 $/s = 0,64 $')).toBeInTheDocument()
     expect(screen.getByText('Durée non précisée : 8 s')).toBeInTheDocument()
     expect(screen.getByText('Après ça, ce mois-ci 4,76 $ / 30,00 $')).toBeInTheDocument()
@@ -92,6 +95,73 @@ describe('CarteCout', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Générer' }))
     await userEvent.click(screen.getByRole('button', { name: 'Faire sans finalement' }))
     expect(onRepondre.mock.calls).toEqual([[{ generer: true }], [{ generer: false }]])
+  })
+
+  it("dit « sans son » pour une vidéo, et pas de choix si le modèle ne fait pas de son", () => {
+    render(<CarteCout carte={COUT} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.getByText('Sand.ai · MAGI-2 · 8 s · sans son')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('laisse choisir le son : prix, détail et dépense du mois suivent, et le choix part avec la réponse', async () => {
+    const onRepondre = vi.fn()
+    const carte: DCout = {
+      ...COUT,
+      plafond_projet: 5_000_000,
+      devis: 800_000,
+      detail: '8 s × 0,10 $/s = 0,80 $',
+      devis_autre: 1_200_000,
+      detail_autre: '8 s × 0,15 $/s (avec son) = 1,20 $',
+      apres: { projet_apres: 1_200_000, mois_apres: 4_760_000 },
+    }
+    render(<CarteCout carte={carte} etat="en_attente" onRepondre={onRepondre} />)
+    const interrupteur = screen.getByRole('checkbox', { name: 'Avec le son du modèle (+0,05 $/s)' })
+    expect(interrupteur).not.toBeChecked()
+    expect(screen.getByLabelText('Prix : 0,80 $')).toBeInTheDocument()
+
+    await userEvent.click(interrupteur)
+    expect(interrupteur).toBeChecked()
+    expect(screen.getByLabelText('Prix : 1,20 $')).toBeInTheDocument()
+    expect(screen.getByText('8 s × 0,15 $/s (avec son) = 1,20 $')).toBeInTheDocument()
+    expect(screen.getByText('Sand.ai · MAGI-2 · 8 s · avec son')).toBeInTheDocument()
+    expect(screen.getByText('Après ça, ce mois-ci 5,16 $ / 30,00 $')).toBeInTheDocument()
+    expect(screen.getByText('Après ça, dans ce projet 1,60 $ / 5,00 $')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Générer' }))
+    expect(onRepondre).toHaveBeenLastCalledWith({ generer: true, son: true })
+
+    // Revenir au choix de départ : la réponse ne porte plus de `son`.
+    await userEvent.click(interrupteur)
+    expect(screen.getByLabelText('Prix : 0,80 $')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Générer' }))
+    expect(onRepondre).toHaveBeenLastCalledWith({ generer: true })
+  })
+
+  it("part du son demandé par l'agent, et la personne peut l'enlever", async () => {
+    const onRepondre = vi.fn()
+    const carte: DCout = {
+      ...COUT,
+      son: true,
+      devis: 1_200_000,
+      detail: '8 s × 0,15 $/s (avec son) = 1,20 $',
+      devis_autre: 800_000,
+      detail_autre: '8 s × 0,10 $/s = 0,80 $',
+    }
+    render(<CarteCout carte={carte} etat="en_attente" onRepondre={onRepondre} />)
+    const interrupteur = screen.getByRole('checkbox', { name: 'Avec le son du modèle (+0,05 $/s)' })
+    expect(interrupteur).toBeChecked()
+    await userEvent.click(interrupteur)
+    expect(screen.getByLabelText('Prix : 0,80 $')).toBeInTheDocument()
+    expect(screen.getByText('Après ça, ce mois-ci 4,36 $ / 30,00 $')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Générer' }))
+    expect(onRepondre).toHaveBeenLastCalledWith({ generer: true, son: false })
+  })
+
+  it('une fois répondue, rappelle le prix et le son choisis', () => {
+    const carte: DCout = { ...COUT, devis_autre: 960_000, detail_autre: '…' }
+    render(
+      <CarteCout carte={carte} etat="repondue" reponse={{ generer: true, son: true }} onRepondre={vi.fn()} />,
+    )
+    expect(screen.getByText(/0,96 \$ · avec son/)).toBeInTheDocument()
   })
 
   it('montre aussi le plafond du projet et « Gratuit »', () => {

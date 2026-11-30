@@ -66,4 +66,17 @@ voix: string | null,
 /**
  * Ce que l'app a choisi à la place de la personne, à lui dire (ex. « durée non précisée : 5 s »).
  */
-note: string | null, };
+note: string | null, 
+/**
+ * Vidéo avec le son du modèle (`devis` et `detail` en tiennent compte). Faux hors vidéo.
+ */
+son: boolean, 
+/**
+ * Le prix de l'autre choix (avec / sans son), quand le modèle sait faire les deux : la personne peut
+ * basculer. Absent si le modèle ne fait pas de son, ou hors vidéo.
+ */
+devis_autre: Montant | null, 
+/**
+ * Le calcul en clair de l'autre choix.
+ */
+detail_autre: string | null, };

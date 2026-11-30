@@ -9,6 +9,11 @@ export type Modele = {
  */
 id: string, nom: string, usage: Usage, description: string | null, prix: RegleDePrix, 
 /**
+ * Prix de la vidéo avec son, pour les modèles qui savent le faire (`None` : le modèle ne fait pas de son).
+ * Même règle que `prix` ; vidéo seulement.
+ */
+prix_avec_son?: RegleDePrix, 
+/**
  * Texte libre, ex. « offre gratuite, limitée par jour ».
  */
 gratuit_jusqu_a: string | null, parametres: Parametres, };

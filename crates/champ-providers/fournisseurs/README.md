@@ -14,6 +14,10 @@ figées dans `sdk/package.json` et `sdk/package-lock.json`).
    `durees`) et formats permis. Ce que le SDK n'écrit pas lui-même (résolution, nom de champ propre au modèle)
    va dans `[modeles.options_fournisseur]`, avec `"{duree}"`, `"{format}"`, `"{texte}"`… pour reprendre la
    demande. Pas de prix connu, pas de modèle.
+   Vidéo avec son : si le modèle sait aussi faire le son, ajouter `prix_avec_son = { regle = "par_seconde",
+   dollars = … }` (même règle que `prix`, qui reste le prix **sans son**) et `generate_audio = "{son}"` (ou le
+   champ propre au modèle) dans `options_fournisseur` : `"{son}"` vaut `false` sauf demande contraire. Un modèle
+   sans `prix_avec_son` ne fait pas de son et refuse la demande « avec son ».
 4. Renseigner `cle.lien` (page où créer la clé), une `cle.aide` courte et `prix_verifies_le`.
 5. `cargo test -p champ-providers` (par la gate) : le test `le_catalogue_integre_est_complet_et_chiffrable`
    refuse tout avertissement et calcule un devis pour chaque modèle.

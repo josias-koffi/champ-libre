@@ -21,6 +21,7 @@
 //! nom = "Vidéo 1"
 //! usage = "video"                            # video, image, voix ou transcription
 //! prix = { regle = "par_seconde", dollars = 0.08 }
+//! prix_avec_son = { regle = "par_seconde", dollars = 0.12 }   # facultatif, vidéo seulement
 //! gratuit_jusqu_a = "offre gratuite, limitée par jour"   # facultatif
 //! parametres = { duree_min_s = 2.0, duree_max_s = 10.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
 //! [modeles.options_fournisseur]              # passé tel quel en `providerOptions.<paquet>`
@@ -42,6 +43,13 @@
 //! | `"{texte}"` | le prompt ou le texte à dire |
 //! | `"{voix}"` | la voix |
 //! | `"{nb_images}"` | le nombre d'images (nombre) |
+//! | `"{son}"` | le son demandé, en booléen (`false` si la demande n'en parle pas) |
+//!
+//! # Vidéo avec ou sans son
+//!
+//! Un modèle vidéo qui sait aussi faire le son déclare son prix avec son : `prix_avec_son = { regle =
+//! "par_seconde", dollars = 0.15 }` (même règle que `prix`). Il écrit alors `generate_audio = "{son}"` dans
+//! `options_fournisseur`. Un modèle sans `prix_avec_son` ne fait pas de son : la demande « avec son » est refusée.
 //!
 //! `parametres.durees` : liste fermée des durées permises (Veo : `[4, 6, 8]`) ; le devis refuse les autres.
 //!
@@ -208,6 +216,11 @@ pub struct Modele {
     pub usage: Usage,
     pub description: Option<String>,
     pub prix: RegleDePrix,
+    /// Prix de la vidéo avec son, pour les modèles qui savent le faire (`None` : le modèle ne fait pas de son).
+    /// Même règle que `prix` ; vidéo seulement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub prix_avec_son: Option<RegleDePrix>,
     /// Texte libre, ex. « offre gratuite, limitée par jour ».
     pub gratuit_jusqu_a: Option<String>,
     pub parametres: Parametres,
@@ -220,7 +233,7 @@ pub struct Modele {
     #[cfg_attr(feature = "ts", ts(skip))]
     pub sortie: Option<String>,
     /// Table libre passée telle quelle au SDK (`providerOptions.<paquet>`). Les valeurs `"{duree}"`,
-    /// `"{duree_nombre}"`, `"{format}"`, `"{texte}"`, `"{voix}"` et `"{nb_images}"` sont remplacées par celles de
+    /// `"{duree_nombre}"`, `"{format}"`, `"{texte}"`, `"{voix}"`, `"{nb_images}"` et `"{son}"` sont remplacées par celles de
     /// la demande (la clé est omise si la demande ne les renseigne pas).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
@@ -423,6 +436,8 @@ struct ModeleBrut {
     usage: Option<String>,
     description: Option<String>,
     prix: Option<RegleDePrix>,
+    #[serde(default)]
+    prix_avec_son: Option<RegleDePrix>,
     gratuit_jusqu_a: Option<String>,
     #[serde(default)]
     parametres: Parametres,
@@ -551,6 +566,40 @@ pub fn lire_fournisseur(
                 ),
             ));
         }
+        if let Some(p) = &m.prix_avec_son {
+            if usage != Usage::Video {
+                return Err(err(
+                    &champ("prix_avec_son"),
+                    format!(
+                        "seulement pour l'usage « video » (ce modèle sert à « {} »)",
+                        usage.nom()
+                    ),
+                ));
+            }
+            if let Some(d) = p.dollars() {
+                if !d.is_finite() || d < 0.0 {
+                    return Err(err(
+                        &champ("prix_avec_son.dollars"),
+                        format!("doit être un nombre fini, supérieur ou égal à 0 (reçu {d})"),
+                    ));
+                }
+            }
+            if !p.convient_a(usage) {
+                return Err(err(
+                    &champ("prix_avec_son.regle"),
+                    format!(
+                        "cette règle de prix ne convient pas à l'usage « {} »",
+                        usage.nom()
+                    ),
+                ));
+            }
+            if std::mem::discriminant(p) != std::mem::discriminant(&prix) {
+                return Err(err(
+                    &champ("prix_avec_son.regle"),
+                    "doit être la même règle que `prix`".to_string(),
+                ));
+            }
+        }
         verifier_parametres(&m.parametres).map_err(|(c, msg)| err(&champ(&c), msg))?;
         for (n, v) in [
             ("prompt", &m.entrees.prompt),
@@ -586,6 +635,7 @@ pub fn lire_fournisseur(
             usage,
             description: m.description,
             prix,
+            prix_avec_son: m.prix_avec_son,
             gratuit_jusqu_a: m.gratuit_jusqu_a,
             parametres: m.parametres,
             entrees: m.entrees,
@@ -795,6 +845,43 @@ mod tests {
             f.modele("ex/transcription-1").unwrap().prix,
             RegleDePrix::Gratuit
         );
+    }
+
+    #[test]
+    fn prix_avec_son_pour_la_video() {
+        let texte = EXEMPLE.replace(
+            "id = \"ex/video-1\"",
+            "id = \"ex/video-1\"\nprix_avec_son = { regle = \"par_seconde\", dollars = 0.12 }",
+        );
+        let f = lire_fournisseur("e", "e.toml", &texte).unwrap();
+        let v = f.modele("ex/video-1").unwrap();
+        assert_eq!(
+            v.prix_avec_son,
+            Some(RegleDePrix::ParSeconde { dollars: 0.12 })
+        );
+        assert_eq!(f.modele("ex/image-1").unwrap().prix_avec_son, None);
+    }
+
+    #[test]
+    fn prix_avec_son_refuse_hors_video_ou_incoherent() {
+        let ligne = "prix_avec_son = { regle = \"par_image\", dollars = 0.1 }";
+        let e = erreur(&EXEMPLE.replace(
+            "id = \"ex/image-1\"",
+            &format!("id = \"ex/image-1\"\n{ligne}"),
+        ));
+        assert!(e.contains("prix_avec_son") && e.contains("video"), "{e}");
+        let avec = |ligne: &str| {
+            erreur(&EXEMPLE.replace(
+                "id = \"ex/video-1\"",
+                &format!("id = \"ex/video-1\"\n{ligne}"),
+            ))
+        };
+        let e = avec("prix_avec_son = { regle = \"par_seconde\", dollars = -1.0 }");
+        assert!(e.contains("prix_avec_son.dollars"), "{e}");
+        let e = avec("prix_avec_son = { regle = \"fixe\", dollars = 1.0 }");
+        assert!(e.contains("prix_avec_son.regle"), "{e}");
+        let e = avec("prix_avec_son = { regle = \"par_image\", dollars = 1.0 }");
+        assert!(e.contains("prix_avec_son.regle"), "{e}");
     }
 
     #[test]

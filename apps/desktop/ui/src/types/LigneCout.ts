@@ -37,4 +37,9 @@ fichier?: string,
 /**
  * Issue de la génération.
  */
-statut: StatutCout, };
+statut: StatutCout, 
+/**
+ * Vidéo générée avec (`true`) ou sans (`false`) le son du modèle ; absent pour une image, une voix ou
+ * une ligne écrite avant que le son existe.
+ */
+son?: boolean, };

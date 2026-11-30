@@ -119,6 +119,7 @@ fn generer_une_image_par_le_vrai_sdk() {
         fournisseur: None,
         modele: Some("fal-ai/flux-2".into()),
         duree_s: None,
+        son: None,
         format: None,
         voix: None,
         images: vec![],

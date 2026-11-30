@@ -32,7 +32,10 @@ function fixture(): VueFournisseurs {
           {
             id: 'fal', nom: 'fal', description: 'Modèles vidéo', site: 'https://fal.ai', prix_verifies_le: '2026-11-30',
             libelle_cle: 'Clé API fal', lien_cle: 'https://fal.ai/keys', aide_cle: 'Commence par fal-.',
-            cle_presente: false, apercu_cle: null, modeles: [modele('kling', 'Kling', '≈ 0,08 $/s')],
+            cle_presente: false, apercu_cle: null, modeles: [
+              modele('kling', 'Kling', '≈ 0,08 $/s sans son, 0,12 $/s avec son'),
+              modele('wan', 'Wan', '≈ 0,04 $/s, vidéo seule'),
+            ],
           },
         ],
       },
@@ -116,7 +119,8 @@ describe('Réglages › Fournisseurs et clés', () => {
       'fal',
     ])
     expect(within(video).getByText('Kling')).toBeInTheDocument()
-    expect(within(video).getByText('≈ 0,08 $/s')).toBeInTheDocument()
+    expect(within(video).getByText('≈ 0,08 $/s sans son, 0,12 $/s avec son')).toBeInTheDocument()
+    expect(within(video).getByText('≈ 0,04 $/s, vidéo seule')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Voix' })).toBeInTheDocument()
     expect(screen.getByText(/Clé ajoutée ✓ · …a1b2/)).toBeInTheDocument()
     expect(screen.getByText(/4,12 \$/)).toBeInTheDocument()

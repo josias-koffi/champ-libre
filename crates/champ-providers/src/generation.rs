@@ -77,6 +77,8 @@ pub struct DemandeGeneration {
     /// Images de référence locales : lues, puis envoyées.
     pub images: Vec<PathBuf>,
     pub nb_images: Option<u32>,
+    /// Vidéo avec le son du modèle : remplace `"{son}"` dans `options_fournisseur` (faux si `None`).
+    pub son: Option<bool>,
 }
 
 impl DemandeGeneration {

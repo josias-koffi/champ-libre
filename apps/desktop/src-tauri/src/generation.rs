@@ -12,6 +12,10 @@
 //! 4. Aucune clé pour l'usage : le résultat est « clé manquante », avec le modèle le moins cher de chaque
 //!    fournisseur et son devis.
 //!
+//! Vidéo avec son (`son: true`) : seuls les modèles qui déclarent `prix_avec_son` restent candidats (et les
+//! options de clé manquante aussi). Sans `son`, le prix est celui sans son ; si le modèle sait faire les deux,
+//! `Retenu::devis_autre` donne le prix de l'autre choix pour que la personne puisse basculer sur la carte.
+//!
 //! # Devis
 //!
 //! Vidéo : la durée demandée, sinon `duree_min_s` du modèle, sinon 5 s (jamais au-delà de `duree_max_s`) ;
@@ -57,6 +61,22 @@ pub fn libelle_usage(u: Usage) -> &'static str {
     }
 }
 
+/// Le prix d'un modèle en une ligne, avec le son pour une vidéo : « ≈ 0,10 $/s sans son, 0,15 $/s avec son »,
+/// ou « ≈ 0,045 $/s, vidéo seule » quand le modèle ne fait pas de son.
+pub fn prix_modele_lisible(m: &Modele) -> String {
+    let base = prix_lisible(&m.prix);
+    if m.usage != Usage::Video {
+        return base;
+    }
+    match &m.prix_avec_son {
+        Some(avec) => format!(
+            "{base} sans son, {} avec son",
+            prix_lisible(avec).trim_start_matches("≈ ")
+        ),
+        None => format!("{base}, vidéo seule"),
+    }
+}
+
 /// Le prix d'un modèle en une ligne : « ≈ 0,08 $/s ».
 pub fn prix_lisible(prix: &RegleDePrix) -> String {
     match prix {
@@ -90,6 +110,10 @@ pub struct Retenu {
     pub duree_s: Option<f64>,
     /// Voix retenue (voix).
     pub voix: Option<String>,
+    /// Vidéo avec le son du modèle (toujours faux hors vidéo).
+    pub son: bool,
+    /// Le prix de l'autre choix (avec / sans son), quand le modèle sait faire les deux.
+    pub devis_autre: Option<Devis>,
     /// Ce que l'app a décidé à la place de la personne, à lui dire.
     pub note: Option<String>,
     pub demande: DemandeGeneration,
@@ -132,12 +156,19 @@ fn nombre(x: f64) -> String {
     format!("{x}").replace('.', ",")
 }
 
+/// Le son demandé par l'agent (vidéo seulement ; faux par défaut).
+fn son_demande(d: &DemandeGenerer) -> bool {
+    d.usage == UsageGeneration::Video && d.son == Some(true)
+}
+
 /// Le devis d'un modèle pour cette demande, avec la durée retenue et la note qui l'explique.
 fn devis_pour(
     modele: &Modele,
     d: &DemandeGenerer,
+    son: bool,
 ) -> Result<(Devis, Option<f64>, Option<String>), String> {
     let mut demande = DemandeDevis::pour(modele.usage);
+    demande.son = son;
     let mut duree = None;
     let mut note = None;
     match d.usage {
@@ -176,7 +207,7 @@ fn moins_cher<'a>(
     let mut meilleur: Option<(Montant, &Fournisseur, &Modele)> = None;
     let mut derniere = String::new();
     for (f, m) in candidats {
-        match devis_pour(m, d) {
+        match devis_pour(m, d, son_demande(d)) {
             Ok((dv, _, _)) => {
                 if meilleur.is_none_or(|(prix, _, _)| dv.montant < prix) {
                     meilleur = Some((dv.montant, f, m));
@@ -234,7 +265,11 @@ fn retenir(
     d: &DemandeGenerer,
     ctx: &Contexte,
 ) -> Result<Retenu, String> {
-    let (devis, duree_s, note) = devis_pour(m, d)?;
+    let son = son_demande(d);
+    let (devis, duree_s, note) = devis_pour(m, d, son)?;
+    let devis_autre = (d.usage == UsageGeneration::Video && m.prix_avec_son.is_some())
+        .then(|| devis_pour(m, d, !son).ok().map(|(dv, _, _)| dv))
+        .flatten();
     let voix = if d.usage == UsageGeneration::Voix {
         voix_par_defaut(m, f, d, ctx)?
     } else {
@@ -258,6 +293,7 @@ fn retenir(
         voix: voix.clone(),
         images,
         nb_images: (d.usage == UsageGeneration::Image).then_some(1),
+        son: (d.usage == UsageGeneration::Video).then_some(son),
     };
     Ok(Retenu {
         fournisseur: f.clone(),
@@ -265,9 +301,34 @@ fn retenir(
         devis,
         duree_s,
         voix,
+        son,
+        devis_autre,
         note,
         demande,
     })
+}
+
+/// Le même modèle avec l'autre choix de son (la personne a basculé sur la carte de coût) : devis et demande
+/// recalculés. `Err` : le modèle ne fait pas de son.
+pub fn avec_son(retenu: &Retenu, d: &DemandeGenerer, son: bool) -> Result<Retenu, String> {
+    if son == retenu.son {
+        return Ok(retenu.clone());
+    }
+    if d.usage != UsageGeneration::Video || (son && retenu.modele.prix_avec_son.is_none()) {
+        return Err(format!(
+            "Le modèle « {} » ne fait pas de son : vidéo seule.",
+            retenu.modele.nom
+        ));
+    }
+    let (devis, _, _) = devis_pour(&retenu.modele, d, son)?;
+    let mut r = retenu.clone();
+    r.devis_autre = devis_pour(&retenu.modele, d, !son)
+        .ok()
+        .map(|(dv, _, _)| dv);
+    r.devis = devis;
+    r.son = son;
+    r.demande.son = Some(son);
+    Ok(r)
 }
 
 /// Un fournisseur possible par entrée : son modèle le moins cher, avec le devis de cette demande.
@@ -291,7 +352,7 @@ fn options_cle(
             .collect();
         match moins_cher(&siens, d) {
             Ok((f, m)) => {
-                let (dv, _, _) = devis_pour(m, d)?;
+                let (dv, _, _) = devis_pour(m, d, son_demande(d))?;
                 options.push(OptionCle {
                     fournisseur: f.id.clone(),
                     nom: f.nom.clone(),
@@ -383,13 +444,29 @@ pub fn choisir(
     ctx: &Contexte,
 ) -> Result<Choix, String> {
     let usage = usage_de(d.usage);
-    let candidats = catalogue.par_usage(usage);
-    if candidats.is_empty() {
+    let tous = catalogue.par_usage(usage);
+    if tous.is_empty() {
         return Err(format!(
             "Aucun fournisseur n'est décrit pour {} : la personne peut en ajouter un dans le dossier \
              « fournisseurs » de son dossier de travail. Propose la voie gratuite.",
             libelle_usage(usage)
         ));
+    }
+    // Avec son : seuls les modèles qui en font.
+    let candidats: Vec<_> = if son_demande(d) {
+        tous.iter()
+            .filter(|(_, m)| m.prix_avec_son.is_some())
+            .copied()
+            .collect()
+    } else {
+        tous.clone()
+    };
+    if candidats.is_empty() {
+        return Err(
+            "Aucun modèle de vidéo décrit ne fait de son. Génère sans son (retire « son »), ou propose \
+             la voie gratuite."
+                .to_string(),
+        );
     }
     // 1. Ce que l'agent a demandé.
     if d.fournisseur.is_some() || d.modele.is_some() {
@@ -402,7 +479,22 @@ pub fn choisir(
             .copied()
             .collect();
         if voulus.is_empty() {
-            return Err(explication(catalogue, usage, &candidats, d));
+            let sans_son = tous.iter().any(|(f, m)| {
+                d.fournisseur.as_deref().is_none_or(|x| f.id == x)
+                    && d.modele.as_deref().is_none_or(|x| m.id == x)
+            });
+            if son_demande(d) && sans_son {
+                let avec: Vec<String> = candidats
+                    .iter()
+                    .map(|(f, m)| format!("{}/{}", f.id, m.id))
+                    .collect();
+                return Err(format!(
+                    "Ce modèle ne fait pas de son (vidéo seule). Modèles avec son : {}. Choisis l'un d'eux, \
+                     ou génère sans son (retire « son »).",
+                    avec.join(", ")
+                ));
+            }
+            return Err(explication(catalogue, usage, &tous, d));
         }
         let avec_cle: Vec<_> = voulus
             .iter()
@@ -680,6 +772,7 @@ pub fn executer(
         reel,
         fichier,
         statut,
+        son: (r.modele.usage == Usage::Video).then_some(r.son),
     };
     if let Err(err) = budget::ajouter_ligne(e.dossier, &ligne) {
         eprintln!("Coûts : journal du projet non mis à jour : {err}");
@@ -703,6 +796,7 @@ fn ecrire_fiche(e: &Execution, res: &champ_providers::Resultat, date: OffsetDate
             "texte": b.texte,
             "raison": b.raison,
             "duree_s": r.duree_s,
+            "son": (r.modele.usage == Usage::Video).then_some(r.son),
             "format": r.demande.format,
             "voix": r.voix,
             "images": b.images,
@@ -770,7 +864,7 @@ pub fn texte_lire(
                 m.nom,
                 f.id,
                 m.id,
-                prix_lisible(&m.prix)
+                prix_modele_lisible(m)
             );
             let p = &m.parametres;
             match (p.duree_min_s, p.duree_max_s) {
@@ -836,6 +930,17 @@ pub fn voie_gratuite(u: UsageGeneration) -> &'static str {
     }
 }
 
+/// Les requêtes reçues par le faux SDK jusqu'ici, une par génération (voir `faux-generer.mjs`).
+#[cfg(test)]
+pub(crate) fn requetes_du_faux_sdk() -> Vec<serde_json::Value> {
+    let chemin = std::env::var("CHAMP_FAUX_REQUETES").unwrap_or_default();
+    std::fs::read_to_string(chemin)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
 /// Un faux SDK (script Node de `tests/support/faux-generer.mjs`) configuré pour tout le processus de test :
 /// aucune installation npm, aucun réseau.
 #[cfg(test)]
@@ -861,6 +966,7 @@ pub(crate) mod faux_sdk {
             } else {
                 format!("file:///{chemin}")
             };
+            std::env::set_var("CHAMP_FAUX_REQUETES", dossier.join("requetes.jsonl"));
             std::env::set_var("NODE_OPTIONS", format!("--import {url}"));
             champ_providers::configurer_sdk(champ_providers::EnvironnementSdk {
                 node: "node".into(),
@@ -898,6 +1004,7 @@ lien = "https://exemple.test/cles"
             fournisseur: None,
             modele: None,
             duree_s: None,
+            son: None,
             format: None,
             voix: None,
             images: vec![],
@@ -979,20 +1086,182 @@ prix = { regle = "par_seconde", dollars = 0.1 }
 "#,
         );
         let d = demande(UsageGeneration::Video);
-        let (dv, duree, note) = devis_pour(f.modele("a").unwrap(), &d).unwrap();
+        let (dv, duree, note) = devis_pour(f.modele("a").unwrap(), &d, false).unwrap();
         assert_eq!((duree, dv.montant), (Some(4.0), Montant(400_000)));
         assert!(note.unwrap().contains("4 s"));
-        let (dv, duree, _) = devis_pour(f.modele("b").unwrap(), &d).unwrap();
+        let (dv, duree, _) = devis_pour(f.modele("b").unwrap(), &d, false).unwrap();
         assert_eq!((duree, dv.montant), (Some(5.0), Montant(500_000)));
         let mut precise = d.clone();
         precise.duree_s = Some(8.0);
-        let (dv, _, note) = devis_pour(f.modele("a").unwrap(), &precise).unwrap();
+        let (dv, _, note) = devis_pour(f.modele("a").unwrap(), &precise, false).unwrap();
         assert_eq!(dv.montant, Montant(800_000));
         assert!(note.is_none());
         precise.duree_s = Some(30.0);
-        assert!(devis_pour(f.modele("a").unwrap(), &precise)
+        assert!(devis_pour(f.modele("a").unwrap(), &precise, false)
             .unwrap_err()
             .contains("Devis impossible"));
+    }
+
+    /// Un catalogue de vidéos : un modèle muet (le moins cher) et un modèle qui fait le son.
+    fn catalogue_video(avec_modele_sonore: bool) -> Catalogue {
+        let t = tempfile::tempdir().unwrap();
+        let dossier = t.path().join("fournisseurs");
+        std::fs::create_dir_all(&dossier).unwrap();
+        let entete = |nom: &str| {
+            format!(
+                "nom = \"{nom}\"\nsite = \"https://x.test\"\nprotocole = \"ai-sdk\"\npaquet = \"fal\"\nadresse_base = \"http://127.0.0.1:1\"\nprix_verifies_le = \"2026-11-30\"\n[cle]\nlibelle = \"C\"\nlien = \"https://x.test/c\"\n"
+            )
+        };
+        std::fs::write(
+            dossier.join("muet.toml"),
+            entete("Muet")
+                + "[[modeles]]\nid = \"muet/v\"\nnom = \"Vidéo muette\"\nusage = \"video\"\nprix = { regle = \"par_seconde\", dollars = 0.05 }\n",
+        )
+        .unwrap();
+        if avec_modele_sonore {
+            std::fs::write(
+                dossier.join("sonore.toml"),
+                entete("Sonore")
+                    + "[[modeles]]\nid = \"sonore/v\"\nnom = \"Vidéo sonore\"\nusage = \"video\"\nprix = { regle = \"par_seconde\", dollars = 0.1 }\nprix_avec_son = { regle = \"par_seconde\", dollars = 0.15 }\nparametres = { durees = [4, 8] }\n",
+            )
+            .unwrap();
+        }
+        let (c, w) = Catalogue::charger_avec(&[], Some(&dossier));
+        assert!(w.is_empty(), "{w:?}");
+        c
+    }
+
+    #[test]
+    fn prix_de_modele_avec_et_sans_son() {
+        let c = catalogue_video(true);
+        assert_eq!(
+            prix_modele_lisible(c.modele("sonore", "sonore/v").unwrap()),
+            "≈ 0,10 $/s sans son, 0,15 $/s avec son"
+        );
+        assert_eq!(
+            prix_modele_lisible(c.modele("muet", "muet/v").unwrap()),
+            "≈ 0,05 $/s, vidéo seule"
+        );
+        let c = catalogue_de_test();
+        assert_eq!(
+            prix_modele_lisible(c.modele("bon", "bon/img").unwrap()),
+            "≈ 0,02 $/image"
+        );
+    }
+
+    #[test]
+    fn avec_son_ne_garde_que_les_modeles_qui_en_font() {
+        let c = catalogue_video(true);
+        let t = tempfile::tempdir().unwrap();
+        let toutes: HashSet<String> = ["muet".to_string(), "sonore".to_string()].into();
+        let mut d = demande(UsageGeneration::Video);
+        d.duree_s = Some(8.0);
+        // Sans demande de son : le moins cher, le muet, au prix sans son.
+        let Choix::Retenu(r) = choisir(&c, &d, None, &toutes, &ctx(t.path())).unwrap() else {
+            panic!("retenu attendu")
+        };
+        assert_eq!((r.modele.id.as_str(), r.son), ("muet/v", false));
+        assert!(r.devis_autre.is_none(), "le muet n'a pas d'autre choix");
+        assert_eq!(r.demande.son, Some(false));
+
+        // Avec son : seul le modèle sonore, prix avec son, et l'autre choix à côté.
+        d.son = Some(true);
+        let Choix::Retenu(r) = choisir(&c, &d, Some("muet"), &toutes, &ctx(t.path())).unwrap()
+        else {
+            panic!("retenu attendu")
+        };
+        assert_eq!((r.modele.id.as_str(), r.son), ("sonore/v", true));
+        assert_eq!(r.devis.montant, Montant(1_200_000));
+        assert_eq!(r.devis.detail, "8 s × 0,15 $/s (avec son) = 1,20 $");
+        assert_eq!(r.devis_autre.as_ref().unwrap().montant, Montant(800_000));
+        assert_eq!(r.demande.son, Some(true));
+
+        // Bascule sur la carte : devis recalculé, retour possible.
+        let sans = avec_son(&r, &d, false).unwrap();
+        assert!(!sans.son && sans.demande.son == Some(false));
+        assert_eq!(sans.devis.montant, Montant(800_000));
+        assert_eq!(
+            sans.devis_autre.as_ref().unwrap().montant,
+            Montant(1_200_000)
+        );
+        assert_eq!(avec_son(&sans, &d, true).unwrap().devis, r.devis);
+        // Le muet ne sait pas faire le son.
+        let Choix::Retenu(muet) =
+            choisir(&c, &demande_muette(), None, &toutes, &ctx(t.path())).unwrap()
+        else {
+            panic!("retenu attendu")
+        };
+        assert!(avec_son(&muet, &d, true)
+            .unwrap_err()
+            .contains("ne fait pas de son"));
+    }
+
+    fn demande_muette() -> DemandeGenerer {
+        DemandeGenerer {
+            duree_s: Some(8.0),
+            ..demande(UsageGeneration::Video)
+        }
+    }
+
+    #[test]
+    fn avec_son_clef_manquante_et_modele_sans_son() {
+        let c = catalogue_video(true);
+        let t = tempfile::tempdir().unwrap();
+        let mut d = demande(UsageGeneration::Video);
+        d.duree_s = Some(8.0);
+        d.son = Some(true);
+        // Sans clé : les options sont filtrées aussi (pas de fournisseur muet).
+        match choisir(&c, &d, None, &HashSet::new(), &ctx(t.path())).unwrap() {
+            Choix::CleManquante(o) => {
+                let noms: Vec<_> = o.iter().map(|o| o.fournisseur.as_str()).collect();
+                assert_eq!(noms, ["sonore"]);
+                assert_eq!(o[0].devis, Montant(1_200_000));
+                assert!(o[0].detail.contains("(avec son)"));
+            }
+            autre => panic!("{autre:?}"),
+        }
+        // Un modèle muet demandé avec son : message clair, avec les modèles qui en font.
+        d.modele = Some("muet/v".into());
+        let e = choisir(&c, &d, None, &HashSet::new(), &ctx(t.path())).unwrap_err();
+        assert!(
+            e.contains("ne fait pas de son") && e.contains("sonore/sonore/v"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn aucun_modele_avec_son_est_une_reponse_claire() {
+        let c = catalogue_video(false);
+        let t = tempfile::tempdir().unwrap();
+        let mut d = demande(UsageGeneration::Video);
+        d.duree_s = Some(8.0);
+        d.son = Some(true);
+        let e = choisir(&c, &d, None, &["muet".to_string()].into(), &ctx(t.path())).unwrap_err();
+        assert!(
+            e.contains("ne fait de son") && e.contains("retire « son »"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn le_texte_pour_l_agent_donne_les_deux_prix() {
+        let c = catalogue_video(true);
+        let t = texte_lire(
+            &c,
+            &HashSet::new(),
+            Some(UsageGeneration::Video),
+            &BTreeMap::new(),
+            None,
+            &Budget {
+                depense_projet: Montant::ZERO,
+                plafond_projet: None,
+                depense_mois: Montant::ZERO,
+                plafond_mensuel: None,
+            },
+            true,
+        );
+        assert!(t.contains("≈ 0,10 $/s sans son, 0,15 $/s avec son"), "{t}");
+        assert!(t.contains("≈ 0,05 $/s, vidéo seule"), "{t}");
     }
 
     fn catalogue_de_test() -> Catalogue {

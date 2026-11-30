@@ -5,7 +5,7 @@
  */
 export type VueModele = { id: string, nom: string, description: string | null, 
 /**
- * « ≈ 0,08 $/s »
+ * « ≈ 0,08 $/s » ; vidéo : « ≈ 0,10 $/s sans son, 0,15 $/s avec son », ou « ≈ 0,045 $/s, vidéo seule ».
  */
 prix: string, 
 /**

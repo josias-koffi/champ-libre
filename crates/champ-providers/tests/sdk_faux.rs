@@ -319,6 +319,26 @@ fn fal_video_voix_et_image() {
     );
     let corps = post(&s, "/fal-ai/kling-video/v2.6/pro/text-to-video").json();
     assert_eq!(corps["duration"], "10");
+    assert_eq!(corps["generate_audio"], false, "sans son par défaut");
+
+    // Kling avec son : le faux serveur reçoit generate_audio = true.
+    let mut e = Essai::nouveau();
+    let avec_son = DemandeGeneration {
+        son: Some(true),
+        ..video(5.0)
+    };
+    e.ok(
+        &env,
+        &f,
+        "fal-ai/kling-video/v2.6/pro/text-to-video",
+        &avec_son,
+    );
+    let derniere = s
+        .requetes()
+        .into_iter()
+        .rfind(|r| r.methode == "POST" && r.chemin == "/fal-ai/kling-video/v2.6/pro/text-to-video")
+        .unwrap();
+    assert_eq!(derniere.json()["generate_audio"], true);
 
     // Image à partir d'une image de référence : image_urls, format dans aspect_ratio.
     let mut e = Essai::nouveau();

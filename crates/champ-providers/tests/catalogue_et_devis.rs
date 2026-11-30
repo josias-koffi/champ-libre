@@ -65,3 +65,25 @@ fn le_catalogue_integre_est_complet_et_chiffrable() {
     }
     assert!(nombre >= 10, "{nombre} modèles");
 }
+
+#[test]
+fn les_modeles_video_avec_son_se_chiffrent_des_deux_facons() {
+    let (catalogue, _) = Catalogue::charger(None);
+    let mut avec_son = 0;
+    for (_, m) in catalogue.par_usage(Usage::Video) {
+        let d = |son| DemandeDevis {
+            duree_s: Some(m.parametres.durees.as_ref().map_or(8.0, |d| d[0])),
+            son,
+            ..DemandeDevis::pour(Usage::Video)
+        };
+        if m.prix_avec_son.is_some() {
+            avec_son += 1;
+            assert!(devis(m, &d(true)).unwrap().montant > devis(m, &d(false)).unwrap().montant);
+            let gabarit = m.options_fournisseur.get("generate_audio");
+            assert_eq!(gabarit, Some(&serde_json::json!("{son}")), "{}", m.id);
+        } else {
+            assert!(devis(m, &d(true)).is_err(), "{}", m.id);
+        }
+    }
+    assert_eq!(avec_son, 4);
+}

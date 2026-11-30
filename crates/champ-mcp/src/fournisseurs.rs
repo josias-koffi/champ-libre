@@ -80,6 +80,10 @@ pub struct DemandeGenerer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub duree_s: Option<f64>,
+    /// Vidéo avec le son du modèle (ambiance, bruitages, dialogues). Absent ou faux : sans son, moins cher.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub son: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub format: Option<Format>,
@@ -107,7 +111,8 @@ pub fn definitions() -> Vec<Value> {
             "name": FOURNISSEURS_LIRE,
             "description": "Dit ce qu'on peut faire pour une vidéo, une image ou une voix : la voie gratuite \
                 (composer en local, Whisper, offre gratuite Gemini TTS…), les fournisseurs et modèles avec \
-                leur prix (ex. « ≈ 0,08 $/s »), si une clé est déjà enregistrée, et le budget restant du \
+                leur prix (ex. « ≈ 0,08 $/s » ; pour une vidéo, le prix sans son et le prix avec son quand le modèle sait \
+                faire le son), si une clé est déjà enregistrée, et le budget restant du \
                 projet et du mois. Les clés ne te sont jamais données. \
                 À appeler avant de proposer une génération. Propose toujours aussi la voie gratuite. \
                 Ne génère jamais sans que la personne ait vu le prix.",
@@ -129,6 +134,10 @@ pub fn definitions() -> Vec<Value> {
                 gratuite en parallèle. Si elle refuse, ou si la clé manque et qu'elle choisit « faire sans », \
                 passe à la voie gratuite sans insister ni redemander. Si le plafond du projet ou du mois est \
                 atteint, c'est bloqué : seule la personne peut le relever. \
+                Vidéo : par défaut elle est générée sans son, c'est moins cher, et tu ajoutes d'ordinaire ta propre \
+                voix et ta musique. Passe « son »: true seulement si la personne veut le son du modèle (ambiance, \
+                bruitages, dialogues) ; seuls les modèles qui font le son sont alors proposés, et la personne peut \
+                encore changer ce choix sur la carte de coût. \
                 La génération peut durer plusieurs minutes : attends la réponse, la personne voit l'avancement \
                 et peut arrêter. Le fichier arrive dans sources/genere/ et la réponse donne son chemin.",
             "inputSchema": {
@@ -139,6 +148,7 @@ pub fn definitions() -> Vec<Value> {
                     "fournisseur": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Sinon, l'app choisit selon les préférences du projet et les clés présentes."},
                     "modele": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Modèle du fournisseur (tel que fournisseurs_lire le donne)."},
                     "duree_s": {"type": "number", "exclusiveMinimum": 0, "maximum": DUREE_GENERER_MAX_S, "description": "Durée de la vidéo, en secondes (vidéo seulement)."},
+                    "son": {"type": "boolean", "description": "Vidéo seulement. Faux par défaut (sans son, moins cher). Vrai : le son du modèle (ambiance, bruitages, dialogues), plus cher, seulement les modèles qui en font."},
                     "format": {"type": "string", "enum": FORMATS, "description": "Format de l'image ou de la vidéo."},
                     "voix": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Nom de la voix (voix seulement). Par défaut, celle de la marque du projet."},
                     "images": {
@@ -240,6 +250,7 @@ pub fn decoder_generer(arguments: &Value) -> Result<DemandeGenerer, String> {
             "fournisseur",
             "modele",
             "duree_s",
+            "son",
             "format",
             "voix",
             "images",
@@ -262,6 +273,20 @@ pub fn decoder_generer(arguments: &Value) -> Result<DemandeGenerer, String> {
     if duree_s.is_some() && usage != UsageGeneration::Video {
         return Err(format!(
             "{C} : « duree_s » ne sert que pour une vidéo, retire-le."
+        ));
+    }
+    let son = match obj.get("son") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => {
+            return Err(format!(
+                "{C} : « son » doit être un booléen (true ou false)."
+            ))
+        }
+    };
+    if son.is_some() && usage != UsageGeneration::Video {
+        return Err(format!(
+            "{C} : « son » ne sert que pour une vidéo, retire-le."
         ));
     }
     let format = match obj.get("format") {
@@ -335,6 +360,7 @@ pub fn decoder_generer(arguments: &Value) -> Result<DemandeGenerer, String> {
         fournisseur: texte_optionnel(obj, "fournisseur", C, LONGUEUR_MAX)?,
         modele: texte_optionnel(obj, "modele", C, LONGUEUR_MAX)?,
         duree_s,
+        son,
         format,
         voix,
         images,
@@ -372,14 +398,20 @@ pub fn texte_bloque(message: &str) -> String {
 }
 
 /// La génération a réussi : le fichier est rangé dans le projet.
-pub fn texte_reussite(chemin: &str, montant: Montant, modele: &str) -> String {
+/// `son` : `Some` pour une vidéo (avec ou sans le son du modèle), `None` sinon.
+pub fn texte_reussite(chemin: &str, montant: Montant, modele: &str, son: Option<bool>) -> String {
     let prix = if montant == Montant::ZERO {
         "gratuit".to_string()
     } else {
         format!("{} dépensés", montant.texte())
     };
+    let son = match son {
+        Some(true) => ", avec son",
+        Some(false) => ", sans son",
+        None => "",
+    };
     format!(
-        "Génération terminée avec {modele} ({prix}). Le fichier est dans le projet : {chemin}. \
+        "Génération terminée avec {modele} ({prix}{son}). Le fichier est dans le projet : {chemin}. \
          Utilise ce chemin dans la composition."
     )
 }
@@ -412,6 +444,7 @@ mod tests {
             "fournisseur": "fal",
             "modele": "veo-3",
             "duree_s": 8,
+            "son": true,
             "format": "9:16",
             "images": ["sources/phare.png", "sources/phare.png", "refs/mer.jpg"],
             "nom": "phare_tempete-01",
@@ -461,6 +494,7 @@ mod tests {
         };
         assert_eq!(d.usage, UsageGeneration::Video);
         assert_eq!(d.duree_s, Some(8.0));
+        assert_eq!(d.son, Some(true));
         assert_eq!(d.format, Some(Format::Vertical));
         assert_eq!(d.images, ["sources/phare.png", "refs/mer.jpg"]);
         assert_eq!(d.nom.as_deref(), Some("phare_tempete-01"));
@@ -605,6 +639,12 @@ mod tests {
         let mut a = valide();
         a["voix"] = json!("Ash");
         assert!(erreur(a).contains("« voix » ne sert que pour une voix"));
+        for usage in ["image", "voix"] {
+            let a = json!({"usage": usage, "texte": "t", "son": true});
+            assert!(erreur(a).contains("« son » ne sert que pour une vidéo"));
+        }
+        let a = json!({"usage": "video", "texte": "t", "son": "oui"});
+        assert!(erreur(a).contains("« son » doit être un booléen"));
         let a = json!({"usage": "voix", "texte": "t", "format": "16:9"});
         assert!(erreur(a).contains("« format »"));
         let a = json!({"usage": "voix", "texte": "t", "images": ["a.png"]});
@@ -625,12 +665,16 @@ mod tests {
         let t = texte_bloque("le plafond du mois (20 $) est atteint. ");
         assert!(t.starts_with("Génération bloquée : le plafond du mois (20 $) est atteint."));
         assert!(t.contains("Seule la personne peut relever le plafond"));
-        let t = texte_reussite("sources/genere/phare.mp4", prix, "veo-3");
+        let t = texte_reussite("sources/genere/phare.mp4", prix, "veo-3", Some(true));
+        assert!(t.contains("avec son"), "{t}");
+        let t = texte_reussite("sources/genere/phare.mp4", prix, "veo-3", Some(false));
+        assert!(t.contains("sans son"), "{t}");
         assert!(
             t.contains("sources/genere/phare.mp4") && t.contains("0,64 $") && t.contains("veo-3")
         );
         assert!(
-            texte_reussite("sources/genere/a.wav", Montant::ZERO, "gemini-tts").contains("gratuit")
+            texte_reussite("sources/genere/a.wav", Montant::ZERO, "gemini-tts", None)
+                .contains("gratuit")
         );
         let t = texte_annulee();
         assert!(t.contains("arrêté") && t.contains("Ne la relance pas"));
