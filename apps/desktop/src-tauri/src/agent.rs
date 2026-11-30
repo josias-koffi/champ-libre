@@ -94,6 +94,55 @@ fn probleme(
     None
 }
 
+/// Entrée du coffre pour la clé API de l'agent (Claude Code), à la place d'une connexion.
+pub const COFFRE_CLE_AGENT: &str = "agent/anthropic";
+
+/// Variable d'environnement lue par l'adaptateur de Claude Code.
+pub const VARIABLE_CLE_AGENT: &str = "ANTHROPIC_API_KEY";
+
+/// Range la clé API de l'agent au coffre du système. Jamais dans un fichier, jamais journalisée.
+pub fn cle_agent_enregistrer(cle: &str) -> Result<(), String> {
+    champ_secrets::enregistrer(COFFRE_CLE_AGENT, cle).map_err(|e| e.to_string())
+}
+
+/// Y a-t-il une clé API de l'agent au coffre ?
+pub fn cle_agent_presente() -> Result<bool, String> {
+    champ_secrets::presente(COFFRE_CLE_AGENT).map_err(|e| e.to_string())
+}
+
+/// Retire la clé API de l'agent du coffre (sans erreur si elle n'y était pas).
+pub fn cle_agent_retirer() -> Result<(), String> {
+    champ_secrets::retirer(COFFRE_CLE_AGENT).map_err(|e| e.to_string())
+}
+
+/// La variable d'environnement à passer au lancement de `genre` : la clé du coffre pour Claude Code, s'il y
+/// en a une. Un coffre illisible n'empêche pas de lancer l'agent (il se connectera comme d'habitude).
+pub fn variable_cle_agent(genre: GenreAgent) -> Option<(String, String)> {
+    if genre != GenreAgent::ClaudeCode {
+        return None;
+    }
+    let cle = champ_secrets::lire(COFFRE_CLE_AGENT).ok().flatten()?;
+    Some((VARIABLE_CLE_AGENT.to_string(), cle.exposer().to_string()))
+}
+
+/// Range la clé API de l'agent (saisie masquée dans l'onboarding).
+#[tauri::command]
+pub(crate) async fn agent_cle_enregistrer(cle: String) -> Result<(), String> {
+    cle_agent_enregistrer(&cle)
+}
+
+/// Une clé API est-elle au coffre ? (Jamais la clé elle-même.)
+#[tauri::command]
+pub(crate) async fn agent_cle_presente() -> Result<bool, String> {
+    cle_agent_presente()
+}
+
+/// Retire la clé API de l'agent.
+#[tauri::command]
+pub(crate) async fn agent_cle_retirer() -> Result<(), String> {
+    cle_agent_retirer()
+}
+
 /// Le dossier d'une marque du dossier de travail (`dossier` : son nom de dossier) et la clé de sa session
 /// (`marques/<dossier>`, comme le chemin relatif d'un projet).
 ///
@@ -330,6 +379,28 @@ mod tests {
         assert_eq!(chemin, dossier);
         assert!(dossier_de_session_marque(t.path(), "../x").is_err());
         assert!(dossier_de_session_marque(t.path(), "autre").is_err());
+    }
+
+    #[test]
+    fn la_cle_de_l_agent_va_au_coffre_et_seulement_a_claude_code() {
+        champ_secrets::utiliser_faux_coffre();
+        assert_eq!(cle_agent_presente(), Ok(false));
+        assert_eq!(variable_cle_agent(GenreAgent::ClaudeCode), None);
+        assert!(cle_agent_enregistrer("  ").is_err());
+        cle_agent_enregistrer(" sk-ant-test-1234 ").unwrap();
+        assert_eq!(cle_agent_presente(), Ok(true));
+        assert_eq!(
+            variable_cle_agent(GenreAgent::ClaudeCode),
+            Some((
+                "ANTHROPIC_API_KEY".to_string(),
+                "sk-ant-test-1234".to_string()
+            ))
+        );
+        assert_eq!(variable_cle_agent(GenreAgent::Codex), None);
+        assert_eq!(variable_cle_agent(GenreAgent::Gemini), None);
+        cle_agent_retirer().unwrap();
+        assert_eq!(cle_agent_presente(), Ok(false));
+        assert_eq!(variable_cle_agent(GenreAgent::ClaudeCode), None);
     }
 
     fn trouve(genre: GenreAgent) -> AgentTrouve {

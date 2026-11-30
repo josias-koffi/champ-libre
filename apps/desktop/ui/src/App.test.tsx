@@ -40,11 +40,13 @@ const PROPOSE = '/home/a/Documents/Champ Libre'
 function simuler(
   actuel: string | null,
   choisir?: (chemin: string) => Promise<string>,
-  extra: { propose?: string; avertissement?: string } = {},
+  extra: { propose?: string; avertissement?: string; onboardingFait?: boolean } = {},
 ) {
+  const { onboardingFait = true, ...dossierExtra } = extra
   vi.mocked(invoke).mockImplementation(async (commande: string, args?: unknown) => {
     if (commande === 'version') return '0.1.0'
-    if (commande === 'dossier_travail_lire') return { actuel, propose: PROPOSE, avertissement: null, ...extra }
+    if (commande === 'dossier_travail_lire') return { actuel, propose: PROPOSE, avertissement: null, ...dossierExtra }
+    if (commande === 'onboarding_etat') return onboardingFait
     if (commande === 'dossier_travail_choisir') {
       const { chemin } = args as { chemin: string }
       return choisir ? choisir(chemin) : chemin

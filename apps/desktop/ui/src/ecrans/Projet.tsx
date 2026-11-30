@@ -49,6 +49,8 @@ export type PropsProjet = {
   onOuvrirTemplates?: () => void
   /** Invite de la discussion tant qu'elle est vide (point de départ choisi à la création). */
   invite?: string
+  /** Texte déjà écrit dans le champ de la discussion (tapé dans l'onboarding), envoyé par la personne. */
+  texte?: string
 }
 
 /** Format que remplit l'écran en plein fond : un autre format s'affiche en guide pointillé. */
@@ -62,7 +64,7 @@ function dernierSegment(chemin: string): string {
   return chemin.split('/').filter(Boolean).pop() ?? chemin
 }
 
-export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques, onOuvrirReglages, onOuvrirTemplates, invite }: PropsProjet) {
+export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques, onOuvrirReglages, onOuvrirTemplates, invite, texte }: PropsProjet) {
   const [projet, setProjet] = useState<DonneesProjet | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [format, setFormat] = useState<Format | null>(null)
@@ -480,6 +482,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     <Discussion
       projet={chemin}
       placeholder={invite}
+      texteInitial={texte}
       className={styles.discussion}
       onAjouter={() => void sources.ajouter()}
       jointes={sources.jointes}

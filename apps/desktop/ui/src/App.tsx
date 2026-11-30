@@ -4,6 +4,9 @@ import { BarreFenetre } from './composants/BarreFenetre'
 import Bienvenue from './ecrans/Bienvenue'
 import Projets, { type MemoireProjets } from './ecrans/Projets'
 import { Projet } from './ecrans/Projet'
+import { EtapeAgent } from './ecrans/onboarding/EtapeAgent'
+import { EtapeMarque } from './ecrans/onboarding/EtapeMarque'
+import { EtapePremiereVideo, type ProjetOuvert } from './ecrans/onboarding/EtapePremiereVideo'
 import Marques from './ecrans/marques/Marques'
 import Reglages from './ecrans/reglages/Reglages'
 import Templates from './ecrans/templates/Templates'
@@ -16,7 +19,7 @@ type Navigation =
   | { ecran: 'templates' }
   | { ecran: 'reglages' }
   // `invite` : l'invite de la discussion d'un projet qu'on vient de créer à partir d'un point de départ.
-  | { ecran: 'projet'; chemin: string; invite?: string }
+  | { ecran: 'projet'; chemin: string; invite?: string; texte?: string }
 
 /** La bande de titre est rendue une seule fois, au-dessus de tous les écrans ; l'écran occupe le reste. */
 export default function App() {
@@ -40,6 +43,9 @@ function Ecrans() {
   const [memoire, setMemoire] = useState<MemoireProjets>({ selection: '', ouverts: {} })
   // Message laissé par l'écran Projet quand le projet ouvert a disparu du disque.
   const [avis, setAvis] = useState<string | null>(null)
+  // Onboarding du premier lancement : `null` tant qu'on ne sait pas, étape de 1 à 4.
+  const [onboardingFait, setOnboardingFait] = useState<boolean | null>(null)
+  const [etape, setEtape] = useState(1)
 
   useEffect(() => {
     invoke<string>('version')
@@ -48,21 +54,68 @@ function Ecrans() {
     invoke<EtatDossier>('dossier_travail_lire')
       .then(setDossier)
       .catch((e: unknown) => setErreurDossier(String(e)))
+    // Si l'état est illisible, on n'impose rien : l'onboarding est considéré comme fait.
+    invoke<boolean>('onboarding_etat')
+      .then(setOnboardingFait)
+      .catch(() => setOnboardingFait(true))
   }, [])
+
+  /** Fin (ou abandon) de l'onboarding : on le note, puis on ouvre le projet créé, Marques, ou Projets. */
+  function terminerOnboarding(cible?: ProjetOuvert | 'marques') {
+    setOnboardingFait(true)
+    invoke('onboarding_terminer').catch(() => {})
+    if (cible === 'marques') setNavigation({ ecran: 'marques' })
+    else if (cible) setNavigation({ ecran: 'projet', chemin: cible.chemin, invite: cible.invite, texte: cible.texte })
+    else setNavigation({ ecran: 'projets' })
+  }
+
+  async function ouvrirExemple() {
+    const chemin = await invoke<string>('exemple_ouvrir')
+    terminerOnboarding({ chemin })
+  }
 
   if (erreurDossier) {
     return <p role="alert" style={{ margin: 0, padding: 24 }}>{erreurDossier}</p>
   }
   // Chargement : le fond graphite du <body> reste seul, rien ne clignote.
-  if (!dossier) return null
+  if (!dossier || onboardingFait === null) return null
 
   const actuel = choisi ?? dossier.actuel
-  if (!actuel) return <Bienvenue propose={dossier.propose} avertissement={dossier.avertissement} onTermine={setChoisi} />
+  const enOnboarding = !onboardingFait
+  if (!actuel || (enOnboarding && etape === 1)) {
+    return (
+      <Bienvenue
+        propose={actuel ?? dossier.propose}
+        avertissement={dossier.avertissement}
+        onboarding={enOnboarding}
+        onTermine={(chemin) => {
+          setChoisi(chemin)
+          setEtape(2)
+        }}
+      />
+    )
+  }
+  if (enOnboarding) {
+    if (etape === 2) {
+      return <EtapeAgent onRetour={() => setEtape(1)} onSuivant={() => setEtape(3)} onPasser={() => setEtape(3)} onExemple={ouvrirExemple} />
+    }
+    if (etape === 3) {
+      return (
+        <EtapeMarque
+          onRetour={() => setEtape(2)}
+          onSuivant={() => setEtape(4)}
+          onSuivreImport={() => terminerOnboarding('marques')}
+        />
+      )
+    }
+    return <EtapePremiereVideo onRetour={() => setEtape(3)} onOuvrir={terminerOnboarding} onExemple={ouvrirExemple} />
+  }
   if (navigation.ecran === 'projet') {
     return (
       <Projet
         chemin={navigation.chemin}
         invite={navigation.invite}
+        texte={navigation.texte}
         dossierTravail={actuel}
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}

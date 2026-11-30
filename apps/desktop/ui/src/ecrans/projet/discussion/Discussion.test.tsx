@@ -87,6 +87,12 @@ async function monter() {
 }
 
 describe('Discussion', () => {
+  it('garde le texte donné à l’ouverture dans le champ, sans l’envoyer', async () => {
+    render(<Discussion projet={PROJET} texteInitial="Une vidéo de bienvenue" />)
+    expect(await screen.findByLabelText("Message à l'agent")).toHaveValue('Une vidéo de bienvenue')
+    expect(vi.mocked(invoke).mock.calls.some(([c]) => c === 'agent_envoyer')).toBe(false)
+  })
+
   it("montre l'historique, avec la carte sans réponse expirée et celle en attente active", async () => {
     historique = [
       { quand: 'x', contenu: { type: 'personne', texte: 'Fais un résumé' } },

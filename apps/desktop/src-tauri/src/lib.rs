@@ -5,8 +5,10 @@ pub mod apercu;
 pub mod cartes;
 pub mod discussion;
 mod espace;
+mod exemple;
 pub mod fournisseurs;
 pub mod generation;
+pub mod licences;
 pub mod marques;
 pub mod moteur;
 pub mod outils_generation;
@@ -341,6 +343,39 @@ fn dossier_travail_choisir(
         .ouvrir(Path::new(&retenu), emetteur(&app))
         .map_err(|e| format!("Le dossier est retenu, mais impossible de l'ouvrir : {e}"))?;
     Ok(retenu)
+}
+
+/// L'onboarding du premier lancement est-il fait (ou inutile) ? Une installation qui a déjà un dossier
+/// de travail compte comme faite.
+#[tauri::command]
+fn onboarding_etat(etat: State<'_, EtatReglages>) -> Result<bool, String> {
+    onboarding_lire(&etat)
+}
+
+fn onboarding_lire(etat: &EtatReglages) -> Result<bool, String> {
+    etat.reglages
+        .lock()
+        .map(|r| r.onboarding_fait())
+        .map_err(|_| "les réglages sont inaccessibles".to_string())
+}
+
+/// Note que l'onboarding est terminé (ou passé) : on ne le montre plus.
+#[tauri::command]
+fn onboarding_terminer(etat: State<'_, EtatReglages>) -> Result<(), String> {
+    onboarding_ecrire(&etat)
+}
+
+fn onboarding_ecrire(etat: &EtatReglages) -> Result<(), String> {
+    reglages::mettre_de_cote_si_illisible(&etat.dossier_config).map_err(|e| e.to_string())?;
+    let mut garde = etat
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?;
+    let mut nouveaux = garde.clone();
+    nouveaux.onboarding_termine = true;
+    reglages::ecrire(&etat.dossier_config, &nouveaux).map_err(|e| e.to_string())?;
+    *garde = nouveaux;
+    Ok(())
 }
 
 /// Les agents trouvés, celui qui sera lancé, et ce qui empêche de travailler s'il y a un problème.
@@ -761,6 +796,12 @@ pub fn run() {
                 avertissement_lecture: Mutex::new(avertissement),
             });
             // Les agents : détectés en tâche de fond, sans retarder l'interface.
+            // HyperFrames et les adaptateurs ACP livrés avec l'installeur (absents en développement) : à fixer
+            // avant la première détection des agents.
+            let embarques = app.path().resource_dir().ok().map(|d| d.join("embarques"));
+            if let Some(e) = &embarques {
+                champ_core::agents::definir_adaptateurs_embarques(e.join("adaptateurs"));
+            }
             let agents = EtatAgents::nouveau(
                 ConfigAgents {
                     programme_mcp: std::env::current_exe()?,
@@ -768,9 +809,10 @@ pub fn run() {
                 },
                 emetteur_agents(app.handle()),
             );
-            // Le pack d'exécution (Node, FFmpeg, Chrome) et HyperFrames vivent dans le dossier de données.
+            // Le pack d'exécution (Node, FFmpeg, Chrome) vit dans le dossier de données ; HyperFrames aussi,
+            // sauf s'il est livré avec l'installeur.
             let fournisseur: Arc<dyn moteur::Fournisseur> =
-                Arc::new(Reel::nouveau(app.path().app_data_dir()?));
+                Arc::new(Reel::nouveau(app.path().app_data_dir()?).avec_embarques(embarques));
             agents.fixer_fournisseur(fournisseur.clone());
             agents.definir_prefere(agent_choisi);
             // Développement : `CHAMP_FAUX_AGENT=<scénario>` remplace la détection par le faux agent.
@@ -884,6 +926,14 @@ pub fn run() {
             agent_etat,
             agent_choisir,
             agent_redetecter,
+            agent::agent_cle_enregistrer,
+            agent::agent_cle_presente,
+            agent::agent_cle_retirer,
+            onboarding_etat,
+            onboarding_terminer,
+            exemple::exemple_ouvrir,
+            licences::licences_lire,
+            licences::licence_texte,
             agent_envoyer,
             agent_annuler,
             agent_fermer,
@@ -1009,6 +1059,25 @@ mod tests {
             e.propose,
             texte(&Path::new("/home/a/Documents").join("Champ Libre"))
         );
+    }
+
+    #[test]
+    fn onboarding_neuf_puis_termine_et_installation_existante() {
+        let t = tempfile::tempdir().unwrap();
+        let e = etat(t.path(), Reglages::default());
+        assert!(!onboarding_lire(&e).unwrap());
+        onboarding_ecrire(&e).unwrap();
+        assert!(onboarding_lire(&e).unwrap());
+        assert!(reglages::lire(t.path()).unwrap().onboarding_termine);
+        // Installation existante : un dossier de travail suffit, sans rien écrire.
+        let ancien = etat(
+            Path::new("/c"),
+            Reglages {
+                dossier_travail: Some(t.path().to_path_buf()),
+                ..Reglages::default()
+            },
+        );
+        assert!(onboarding_lire(&ancien).unwrap());
     }
 
     #[test]

@@ -1974,10 +1974,13 @@ impl ProjetEtat {
             autre => autre,
         };
         let c = commande.map_err(|e| e.to_string())?;
+        // Clé API de Claude Code rangée au coffre : passée à l'adaptateur par l'environnement, nulle part ailleurs.
+        let mut env = c.env;
+        env.extend(crate::agent::variable_cle_agent(agent.genre));
         Ok(CommandeAgent {
             programme: c.programme,
             args: c.args,
-            env: c.env,
+            env,
         })
     }
 

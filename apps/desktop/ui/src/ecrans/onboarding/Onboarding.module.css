@@ -1,0 +1,461 @@
+.page {
+  position: relative;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espace-5);
+  overflow: hidden;
+  background: #100c0a;
+  box-sizing: border-box;
+}
+
+.ambiance {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(50% 60% at 72% 42%, rgba(233, 162, 59, 0.3), transparent 62%),
+    linear-gradient(180deg, #2e241d, #0f0b09);
+}
+
+.cadre {
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  box-sizing: border-box;
+}
+
+.carte {
+  padding: var(--espace-6);
+  border-radius: 16px;
+  background: rgba(28, 23, 20, 0.78);
+  border: 1px solid var(--bordure);
+  backdrop-filter: blur(18px);
+}
+
+.entete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font: 400 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.retour {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texte-doux);
+  font: inherit;
+  cursor: pointer;
+}
+
+.retour:hover {
+  color: var(--accent);
+}
+
+.titres {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.titre {
+  margin: 0;
+  font: 800 40px / 1 var(--police-titre);
+  text-transform: uppercase;
+}
+
+.grandTitre {
+  composes: titre;
+  font-size: 64px;
+  line-height: 0.95;
+}
+
+.phrase {
+  margin: 0;
+  color: var(--texte-doux);
+}
+
+.lien {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--info);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lien:hover:not(:disabled) {
+  color: var(--accent);
+}
+
+.liens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  font-size: 14px;
+}
+
+.bas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.erreur {
+  margin: 0;
+  padding: var(--espace-3) var(--espace-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-l);
+  background: rgba(20, 17, 16, 0.8);
+  line-height: 1.45;
+}
+
+.note {
+  margin: 0;
+  padding: var(--espace-3) 14px;
+  border-radius: var(--rayon-l);
+  background: rgba(127, 182, 201, 0.1);
+  font-size: 14px;
+}
+
+.champ {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--rayon-l);
+  border: 1px solid var(--bordure-champ);
+  background: rgba(14, 10, 8, 0.5);
+  color: var(--texte);
+  font: 400 14px var(--police-texte);
+  box-sizing: border-box;
+}
+
+.etiquette {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font: 400 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+/* Étape 2 : les agents */
+
+.agents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+}
+
+.agent {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: var(--espace-3) var(--espace-4);
+  border-radius: var(--rayon-xl);
+  border: 1.5px solid var(--bordure);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agent:hover {
+  border-color: var(--texte-discret);
+}
+
+.agentChoisi {
+  border-color: var(--accent);
+  background: rgba(233, 162, 59, 0.1);
+}
+
+.rond {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--texte-discret);
+}
+
+.agentChoisi .rond {
+  border-color: var(--accent);
+}
+
+.point {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.agentChoisi .point {
+  background: var(--accent);
+}
+
+.agentTexte {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.agentNom {
+  font-weight: 600;
+}
+
+.agentDesc {
+  font-size: 13px;
+  color: var(--texte-doux);
+  overflow-wrap: anywhere;
+}
+
+.statut {
+  padding: 5px 8px;
+  border-radius: var(--rayon-s);
+  border: 1px solid var(--texte-doux);
+  color: var(--texte-doux);
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.statutPret {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.cle {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+  padding: var(--espace-4);
+  border-radius: var(--rayon-xl);
+  border: 1px solid var(--bordure);
+  background: rgba(14, 10, 8, 0.4);
+}
+
+.cleLigne {
+  display: flex;
+  gap: var(--espace-2);
+}
+
+.cleLigne .champ {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Étape 3 : la marque */
+
+.depot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 24px;
+  border-radius: 14px;
+  border: 1.5px dashed var(--texte-discret);
+  background: rgba(14, 10, 8, 0.4);
+  color: inherit;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.depot:hover {
+  border-color: var(--accent);
+}
+
+.depotTitre {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.depotSous {
+  color: var(--texte-doux);
+  font-size: 13px;
+}
+
+.site {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.site .champ {
+  flex: 1;
+  min-width: 0;
+}
+
+.fichiers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  font-size: 14px;
+}
+
+.deux {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espace-3);
+}
+
+.grosBouton {
+  height: 48px;
+  justify-content: center;
+  font-weight: 600;
+}
+
+/* Étape 4 : la première vidéo */
+
+.saisie {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 8px 8px 8px 20px;
+  border-radius: 14px;
+  background: rgba(28, 23, 20, 0.8);
+  border: 1.5px solid var(--texte-discret);
+  backdrop-filter: blur(18px);
+  box-sizing: border-box;
+}
+
+.saisie:focus-within {
+  border-color: var(--accent);
+}
+
+.saisieChamp {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--texte);
+  font: 400 17px var(--police-texte);
+}
+
+.saisieChamp::placeholder {
+  color: var(--texte-doux);
+}
+
+.saisieChamp:focus-visible {
+  outline: none;
+}
+
+.petitBouton {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--rayon-m);
+  border: 1px solid var(--bordure-champ);
+  background: transparent;
+  color: var(--texte-doux);
+  font: 400 12px var(--police-mono);
+  cursor: pointer;
+}
+
+.envoyer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 0;
+  border-radius: var(--rayon-l);
+  background: var(--accent);
+  color: var(--accent-texte);
+  cursor: pointer;
+}
+
+.envoyer:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.departs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--espace-3);
+}
+
+.depart {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espace-2);
+  padding: 18px;
+  border-radius: var(--rayon-xl);
+  border: 1px solid var(--bordure-champ);
+  background: rgba(28, 23, 20, 0.7);
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.depart:hover:not(:disabled),
+.exemple:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.departIcone {
+  color: var(--accent);
+}
+
+.departTitre {
+  font-weight: 600;
+}
+
+.departSous {
+  color: var(--texte-doux);
+  font-size: 13px;
+}
+
+.exemple {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: var(--espace-3);
+  border-radius: var(--rayon-xl);
+  border: 1px solid var(--bordure-champ);
+  background: rgba(20, 17, 16, 0.7);
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vignette {
+  flex: 0 0 160px;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--rayon-m);
+  background:
+    radial-gradient(60% 70% at 60% 40%, rgba(233, 162, 59, 0.5), transparent 60%),
+    linear-gradient(180deg, #3a2c22, #100c0a);
+}
+
+.exempleTexte {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.duree {
+  padding-right: var(--espace-2);
+  font: 400 12px/1 var(--police-mono);
+  color: var(--info);
+}
