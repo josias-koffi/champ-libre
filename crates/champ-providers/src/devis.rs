@@ -187,6 +187,8 @@ mod tests {
             prix,
             gratuit_jusqu_a: None,
             parametres: Parametres::default(),
+            entrees: Default::default(),
+            sortie: None,
         }
     }
 

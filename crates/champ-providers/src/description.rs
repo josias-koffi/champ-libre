@@ -24,6 +24,71 @@
 //! parametres = { duree_min_s = 2.0, duree_max_s = 10.0, formats = ["16:9", "9:16"] }
 //! ```
 //!
+//! # Remplir la requête : `entrees` et `sortie` (protocole `fal`)
+//!
+//! Chaque modèle fal a ses propres noms d'entrée. La table facultative `[modeles.entrees]` dit comment
+//! remplir la requête ; `sortie` dit où trouver le fichier dans la réponse. Gemini et OpenRouter ont un
+//! format fixe : ces deux champs y sont ignorés.
+//!
+//! - `prompt` : nom du champ qui reçoit le texte (le prompt, ou le texte à dire).
+//! - `duree` : nom du champ de la durée, ou `{ nom = "duration", forme = "..." }` avec `forme` =
+//!   `nombre` (5), `texte_secondes` (« 5 », par défaut) ou `texte_avec_s` (« 5s »).
+//! - `format` : champ du format d'image (`16:9`…).
+//! - `image` : champ qui reçoit **une** image de référence ; `images` : champ liste qui les reçoit toutes.
+//!   Les images locales partent en URL de données (`data:image/png;base64,…`).
+//! - `voix` : champ de la voix. `nb_images` : champ du nombre d'images.
+//! - `fixes` : valeurs toujours envoyées (`{ resolution = "1080p", generate_audio = false }`) ; la demande
+//!   les remplace si elle renseigne le même champ.
+//! - `sortie` : chemin dans la réponse, segments séparés par des points, nombres pour les listes :
+//!   `video.url`, `images.0.url`, `audio.url`.
+//!
+//! Un champ n'est envoyé que si la demande le renseigne. Défauts par usage, quand `entrees` ne dit rien :
+//!
+//! | usage | prompt | duree | format | image(s) | autres | sortie |
+//! |---|---|---|---|---|---|---|
+//! | video | `prompt` | `duration` (texte_secondes) | `aspect_ratio` | `image_url` | | `video.url` |
+//! | image | `prompt` | | `aspect_ratio` | `image_urls` (liste) | `num_images` | `images.0.url` |
+//! | voix | `text` | | | | `voice` | `audio.url` |
+//!
+//! Fichier fal complet (le champ `adresse_base` d'un fournisseur fal est `https://queue.fal.run` ; l'`id` du
+//! modèle est son chemin chez fal) :
+//!
+//! ```toml
+//! nom = "fal"
+//! description = "Vidéo, image et voix par la file d'attente fal."
+//! site = "https://fal.ai"
+//! protocole = "fal"
+//! adresse_base = "https://queue.fal.run"
+//! prix_verifies_le = "2026-11-30"
+//!
+//! [cle]
+//! libelle = "Clé API fal"
+//! lien = "https://fal.ai/dashboard/keys"
+//!
+//! [[modeles]]
+//! id = "fal-ai/veo3/fast"
+//! nom = "Veo 3 Fast"
+//! usage = "video"
+//! prix = { regle = "par_seconde", dollars = 0.15 }
+//! parametres = { duree_min_s = 4.0, duree_max_s = 8.0, formats = ["16:9", "9:16"] }
+//! sortie = "video.url"
+//! [modeles.entrees]
+//! prompt = "prompt"
+//! duree = { nom = "duration", forme = "texte_avec_s" }   # « 8s »
+//! format = "aspect_ratio"
+//! image = "image_url"
+//! fixes = { resolution = "1080p", generate_audio = false }
+//!
+//! [[modeles]]
+//! id = "fal-ai/flux/dev"
+//! nom = "Flux dev"
+//! usage = "image"
+//! prix = { regle = "par_image", dollars = 0.025 }
+//! sortie = "images.0.url"
+//! [modeles.entrees]
+//! format = "image_size"      # les autres champs gardent leur défaut
+//! ```
+//!
 //! Règles de prix : `par_seconde`, `par_image`, `par_millier_caracteres`, `fixe` (par appel), toutes avec
 //! `dollars`, et `gratuit`. Combinaisons admises : vidéo et transcription en `par_seconde`, image en
 //! `par_image`, voix en `par_millier_caracteres` ou `par_seconde` ; `fixe` et `gratuit` partout. Les autres
@@ -31,6 +96,8 @@
 //!
 //! **Pas de prix connu, pas d'appel** : un modèle sans `prix` rend tout le fichier invalide (il est listé
 //! dans les avertissements du catalogue et le fournisseur n'est pas utilisable).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
@@ -158,6 +225,145 @@ pub struct Modele {
     /// Texte libre, ex. « offre gratuite, limitée par jour ».
     pub gratuit_jusqu_a: Option<String>,
     pub parametres: Parametres,
+    /// Comment remplir la requête (fal). Défauts par usage : voir `Entrees::pour`.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub entrees: Entrees,
+    /// Où trouver le fichier dans la réponse (fal), ex. `video.url`. `None` : défaut de l'usage.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub sortie: Option<String>,
+}
+
+/// Forme de la durée dans la requête.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormeDuree {
+    /// `5` (nombre JSON).
+    Nombre,
+    /// `"5"`.
+    #[default]
+    TexteSecondes,
+    /// `"5s"`.
+    TexteAvecS,
+}
+
+impl FormeDuree {
+    pub fn valeur(self, secondes: f64) -> serde_json::Value {
+        let nombre = if secondes.fract() == 0.0 && secondes.abs() < 1e9 {
+            serde_json::Value::from(secondes as i64)
+        } else {
+            serde_json::Value::from(secondes)
+        };
+        match self {
+            FormeDuree::Nombre => nombre,
+            FormeDuree::TexteSecondes => serde_json::Value::String(nombre.to_string()),
+            FormeDuree::TexteAvecS => serde_json::Value::String(format!("{nombre}s")),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DureeBrute {
+    Nom(String),
+    Complet {
+        nom: String,
+        #[serde(default)]
+        forme: FormeDuree,
+    },
+}
+
+/// Champ de la durée et sa forme.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(from = "DureeBrute")]
+pub struct EntreeDuree {
+    pub nom: String,
+    pub forme: FormeDuree,
+}
+
+impl From<DureeBrute> for EntreeDuree {
+    fn from(b: DureeBrute) -> Self {
+        match b {
+            DureeBrute::Nom(nom) => EntreeDuree {
+                nom,
+                forme: FormeDuree::default(),
+            },
+            DureeBrute::Complet { nom, forme } => EntreeDuree { nom, forme },
+        }
+    }
+}
+
+/// Table `[modeles.entrees]` : noms des champs de la requête (voir la doc du module).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entrees {
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub duree: Option<EntreeDuree>,
+    #[serde(default)]
+    pub format: Option<String>,
+    /// Champ d'**une** image de référence.
+    #[serde(default)]
+    pub image: Option<String>,
+    /// Champ liste qui reçoit toutes les images de référence.
+    #[serde(default)]
+    pub images: Option<String>,
+    #[serde(default)]
+    pub voix: Option<String>,
+    #[serde(default)]
+    pub nb_images: Option<String>,
+    /// Valeurs toujours envoyées.
+    #[serde(default)]
+    pub fixes: BTreeMap<String, serde_json::Value>,
+}
+
+impl Entrees {
+    /// Les entrées complétées par les défauts de l'usage.
+    pub fn pour(&self, usage: Usage) -> Entrees {
+        let mut e = self.clone();
+        let texte = |s: &str| Some(s.to_string());
+        let pas_d_image = e.image.is_none() && e.images.is_none();
+        match usage {
+            Usage::Video => {
+                e.prompt = e.prompt.or_else(|| texte("prompt"));
+                e.duree = e.duree.or_else(|| {
+                    Some(EntreeDuree {
+                        nom: "duration".into(),
+                        forme: FormeDuree::TexteSecondes,
+                    })
+                });
+                e.format = e.format.or_else(|| texte("aspect_ratio"));
+                if pas_d_image {
+                    e.image = texte("image_url");
+                }
+            }
+            Usage::Image => {
+                e.prompt = e.prompt.or_else(|| texte("prompt"));
+                e.format = e.format.or_else(|| texte("aspect_ratio"));
+                e.nb_images = e.nb_images.or_else(|| texte("num_images"));
+                if pas_d_image {
+                    e.images = texte("image_urls");
+                }
+            }
+            Usage::Voix => {
+                e.prompt = e.prompt.or_else(|| texte("text"));
+                e.voix = e.voix.or_else(|| texte("voice"));
+            }
+            Usage::Transcription => {}
+        }
+        e
+    }
+}
+
+/// Chemin de sortie par défaut d'un usage.
+pub fn sortie_par_defaut(usage: Usage) -> &'static str {
+    match usage {
+        Usage::Video => "video.url",
+        Usage::Image => "images.0.url",
+        Usage::Voix | Usage::Transcription => "audio.url",
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -226,6 +432,10 @@ struct ModeleBrut {
     gratuit_jusqu_a: Option<String>,
     #[serde(default)]
     parametres: Parametres,
+    #[serde(default)]
+    entrees: Entrees,
+    #[serde(default)]
+    sortie: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -357,6 +567,34 @@ pub fn lire_fournisseur(
             ));
         }
         verifier_parametres(&m.parametres).map_err(|(c, msg)| err(&champ(&c), msg))?;
+        for (n, v) in [
+            ("prompt", &m.entrees.prompt),
+            ("format", &m.entrees.format),
+            ("image", &m.entrees.image),
+            ("images", &m.entrees.images),
+            ("voix", &m.entrees.voix),
+            ("nb_images", &m.entrees.nb_images),
+        ] {
+            if v.as_deref().is_some_and(|s| s.trim().is_empty()) {
+                return Err(err(
+                    &champ(&format!("entrees.{n}")),
+                    "nom de champ vide".to_string(),
+                ));
+            }
+        }
+        if m.entrees
+            .duree
+            .as_ref()
+            .is_some_and(|d| d.nom.trim().is_empty())
+        {
+            return Err(err(
+                &champ("entrees.duree"),
+                "nom de champ vide".to_string(),
+            ));
+        }
+        if m.sortie.as_deref().is_some_and(|s| s.trim().is_empty()) {
+            return Err(err(&champ("sortie"), "chemin vide".to_string()));
+        }
         modeles.push(Modele {
             id: id_modele,
             nom: nom_modele,
@@ -365,6 +603,8 @@ pub fn lire_fournisseur(
             prix,
             gratuit_jusqu_a: m.gratuit_jusqu_a,
             parametres: m.parametres,
+            entrees: m.entrees,
+            sortie: m.sortie,
         });
     }
 
@@ -575,6 +815,60 @@ mod tests {
         assert!(erreur("nom = \"x\"\nmodeles = []").contains("site"));
         let sans_modeles = EXEMPLE.split("[[modeles]]").next().unwrap();
         assert!(erreur(sans_modeles).contains("au moins un modèle"));
+    }
+
+    #[test]
+    fn entrees_et_sortie_facultatives_avec_defauts() {
+        let f = lire_fournisseur("exemple", "exemple.toml", EXEMPLE).unwrap();
+        let v = f.modele("ex/video-1").unwrap();
+        assert_eq!(v.entrees, Entrees::default());
+        assert_eq!(v.sortie, None);
+        let e = v.entrees.pour(Usage::Video);
+        assert_eq!(e.prompt.as_deref(), Some("prompt"));
+        assert_eq!(e.duree.unwrap().nom, "duration");
+        assert_eq!(e.image.as_deref(), Some("image_url"));
+        let e = Entrees::default().pour(Usage::Image);
+        assert_eq!(e.images.as_deref(), Some("image_urls"));
+        let e = Entrees {
+            image: Some("input_image".into()),
+            ..Default::default()
+        }
+        .pour(Usage::Image);
+        assert_eq!(e.images, None);
+    }
+
+    #[test]
+    fn lit_entrees_et_sortie() {
+        let texte = EXEMPLE.replace(
+            "parametres = { duree_min_s = 2.0, duree_max_s = 10.0, formats = [\"16:9\", \"9:16\"] }",
+            "sortie = \"data.video.url\"\n[modeles.entrees]\nprompt = \"text\"\nduree = { nom = \"length\", forme = \"texte_avec_s\" }\nformat = \"ratio\"\nfixes = { resolution = \"1080p\", audio = false }\n[[modeles]]\nid = \"ex/autre\"\nnom = \"Autre\"\nusage = \"video\"\nprix = { regle = \"gratuit\" }\n[modeles.entrees]\nduree = \"seconds\"",
+        );
+        let f = lire_fournisseur("exemple", "exemple.toml", &texte).unwrap();
+        let v = f.modele("ex/video-1").unwrap();
+        assert_eq!(v.sortie.as_deref(), Some("data.video.url"));
+        assert_eq!(v.entrees.prompt.as_deref(), Some("text"));
+        let d = v.entrees.duree.clone().unwrap();
+        assert_eq!(
+            (d.nom.as_str(), d.forme),
+            ("length", FormeDuree::TexteAvecS)
+        );
+        assert_eq!(v.entrees.fixes["resolution"], "1080p");
+        assert_eq!(v.entrees.fixes["audio"], false);
+        let a = f.modele("ex/autre").unwrap().entrees.duree.clone().unwrap();
+        assert_eq!(a.forme, FormeDuree::TexteSecondes);
+        let mauvais = texte.replace("texte_avec_s", "en_lettres");
+        assert!(lire_fournisseur("e", "e.toml", &mauvais).is_err());
+    }
+
+    #[test]
+    fn formes_de_duree() {
+        assert_eq!(FormeDuree::Nombre.valeur(5.0), serde_json::json!(5));
+        assert_eq!(
+            FormeDuree::TexteSecondes.valeur(5.0),
+            serde_json::json!("5")
+        );
+        assert_eq!(FormeDuree::TexteAvecS.valeur(5.0), serde_json::json!("5s"));
+        assert_eq!(FormeDuree::Nombre.valeur(2.5), serde_json::json!(2.5));
     }
 
     #[test]

@@ -13,12 +13,18 @@ workspace = true
 [features]
 # Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
 ts = ["dep:ts-rs", "champ-core/ts"]
+# Expose `champ_providers::faux` (faux serveur local des trois protocoles) hors des tests de la crate.
+faux = []
 
 [dependencies]
+base64 = "0.22"
 champ-core = { path = "../champ-core" }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 toml = "1.2.3"
+# Même client HTTP que champ-render : bloquant, rustls.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
 ts-rs = { version = "12", optional = true }
 
 [dev-dependencies]
