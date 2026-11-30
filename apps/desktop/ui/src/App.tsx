@@ -5,10 +5,11 @@ import Bienvenue from './ecrans/Bienvenue'
 import Projets, { type MemoireProjets } from './ecrans/Projets'
 import { Projet } from './ecrans/Projet'
 import Marques from './ecrans/marques/Marques'
+import Reglages from './ecrans/reglages/Reglages'
 import styles from './App.module.css'
 import type { EtatDossier } from './types'
 
-type Navigation = { ecran: 'projets' } | { ecran: 'marques' } | { ecran: 'projet'; chemin: string }
+type Navigation = { ecran: 'projets' } | { ecran: 'marques' } | { ecran: 'reglages' } | { ecran: 'projet'; chemin: string }
 
 /** La bande de titre est rendue une seule fois, au-dessus de tous les écrans ; l'écran occupe le reste. */
 export default function App() {
@@ -57,6 +58,7 @@ function Ecrans() {
         dossierTravail={actuel}
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
+        onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
         onCheminChange={(chemin) => setNavigation({ ecran: 'projet', chemin })}
         onDisparu={(message) => {
           setAvis(message)
@@ -71,6 +73,15 @@ function Ecrans() {
         dossierTravail={actuel}
         onRetour={() => setNavigation({ ecran: 'projets' })}
         onOuvrirProjet={(chemin) => setNavigation({ ecran: 'projet', chemin })}
+        onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
+      />
+    )
+  }
+  if (navigation.ecran === 'reglages') {
+    return (
+      <Reglages
+        onRetour={() => setNavigation({ ecran: 'projets' })}
+        onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
       />
     )
   }
@@ -91,6 +102,7 @@ function Ecrans() {
         memoire={memoire}
         onMemoire={setMemoire}
         onOuvrirMarques={() => setNavigation({ ecran: 'marques' })}
+        onOuvrirReglages={() => setNavigation({ ecran: 'reglages' })}
         onOuvrirProjet={(chemin) => {
           setAvis(null)
           setNavigation({ ecran: 'projet', chemin })

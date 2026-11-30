@@ -1,0 +1,21 @@
+.racine { position: relative; display: inline-flex; }
+.bouton { display: inline-flex; align-items: center; gap: var(--espace-2); height: 32px; padding: 0 var(--espace-3); border: 1px solid var(--bordure); border-radius: var(--rayon-pilule); background: var(--puce-fond); font: 500 12px/1 var(--police-mono); color: var(--texte-doux); cursor: pointer; }
+.bouton:hover, .bouton[aria-expanded='true'] { border-color: var(--accent); color: var(--texte); }
+.bouton:focus-visible { outline: var(--focus); outline-offset: var(--focus-decalage); }
+.chevron { font-size: 10px; }
+.panneau { position: absolute; top: calc(100% + 6px); right: 0; z-index: 50; display: flex; flex-direction: column; gap: var(--espace-3); width: 360px; max-width: calc(100vw - 32px); max-height: 70vh; overflow-y: auto; box-sizing: border-box; padding: var(--espace-3); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-xl); background: var(--fond-carte); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); }
+.ligne { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--espace-1) var(--espace-2); font-size: 13px; }
+.valeur { font: 600 14px/1.3 var(--police-mono); }
+.doux { color: var(--texte-doux); }
+.note { margin: 0; font: 400 12px/1.4 var(--police-mono); color: var(--texte-doux); }
+.erreur { margin: 0; font-size: 12px; color: var(--accent); }
+.lien { border: 0; background: none; padding: 0; color: var(--texte-doux); font: inherit; font-size: 12px; cursor: pointer; text-decoration: underline; }
+.lien:hover { color: var(--accent); }
+.lien:focus-visible, .champ:focus-visible { outline: var(--focus); outline-offset: var(--focus-decalage); }
+.champ { width: 96px; height: 30px; padding: 0 8px; border-radius: var(--rayon-m); border: 1px solid var(--bordure-champ); background: var(--fond); color: var(--texte); font: 400 13px var(--police-texte); box-sizing: border-box; }
+.etiquette { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--texte-doux); }
+.actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--espace-2); }
+.liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--espace-2); }
+.cout { display: flex; flex-direction: column; gap: 2px; padding-top: var(--espace-2); border-top: 1px solid var(--bordure-barre); font-size: 12px; }
+.coutTete { display: flex; justify-content: space-between; gap: var(--espace-2); }
+.titre { margin: 0; font: 500 11px/1 var(--police-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--texte-doux); }
