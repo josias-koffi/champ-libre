@@ -1,0 +1,9 @@
+{
+  "numero": 1,
+  "cree_le": "2026-11-30T09:20:00Z",
+  "origine": "rendu",
+  "note": "Rendu complet de la composition d'exemple, qualité brouillon, 1080p.",
+  "fichiers": [
+    { "format": "16:9", "fichier": "16x9.mp4", "duree_s": 40.0, "taille": 2954813 }
+  ]
+}
