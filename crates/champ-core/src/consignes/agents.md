@@ -60,8 +60,9 @@ résultat dans `transcriptions/` (même chemin que la source, en `.json`). Pas d
 - Propose avant de faire. Pour un résumé, appelle `proposer_plan` : `cible_s` pour la durée visée, et pour chaque
   moment clé `libelle`, `debut_s`, `duree_s` et `source` (`sources/x.mp4`). La personne coche ce qu'elle garde.
 - Compose ensuite avec des clips `<video>` de la source : `data-media-start` pour le point d'entrée, `data-duration`
-  pour la durée. Écris toujours `../../sources/x.mp4`. Une copie légère est servie à l'aperçu sans que tu aies à
-  t'en occuper.
+  pour la durée. Pointe toujours vers l'original dans `sources/` (`../../sources/x.mp4` depuis `scenes/16x9/`,
+  `../../../sources/x.mp4` depuis `scenes/clips/<nom>/`) : une copie légère est servie à l'aperçu sans que tu
+  aies à t'en occuper.
 - Des clips à sortir à part (pour les réseaux, par exemple) : une composition par clip dans
   `scenes/clips/<nom>/index.html`, aux dimensions du format voulu (9:16 par défaut pour les réseaux).
   Champ les rend dans `rendus/vN/clips/<nom>.mp4`.
