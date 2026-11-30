@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type {
@@ -15,6 +15,7 @@ import type {
   ReponseCarte,
   StatutSession,
 } from '../../../types'
+import { cleDeSession, type CibleDiscussion } from './cible'
 import { EVENEMENT_MESSAGE_PERSONNE, type DetailMessagePersonne } from '../export/demandeResume'
 import {
   ajouterAccordeSeul,
@@ -40,8 +41,43 @@ function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-/** Le fil d'un projet, l'état du tour et les actions de la personne. */
-export function useDiscussion(projet: string) {
+type Commandes = {
+  lire: string
+  statut: string
+  envoyer: string
+  annuler: string
+  repondre: string
+}
+
+const COMMANDES_PROJET: Commandes = {
+  lire: 'discussion_lire',
+  statut: 'agent_statut',
+  envoyer: 'agent_envoyer',
+  annuler: 'agent_annuler',
+  repondre: 'agent_repondre',
+}
+
+const COMMANDES_MARQUE: Commandes = {
+  lire: 'marque_discussion_lire',
+  statut: 'marque_agent_statut',
+  envoyer: 'marque_agent_envoyer',
+  annuler: 'marque_agent_annuler',
+  repondre: 'marque_agent_repondre',
+}
+
+/**
+ * Le fil d'une session, l'état du tour et les actions de la personne.
+ * `projet` : chemin du projet (cas courant) ; `cible`, si elle est donnée, l'emporte (session d'une marque).
+ */
+export function useDiscussion(projet: string, cible?: CibleDiscussion) {
+  const marque = cible?.genre === 'marque'
+  // Clé de la session (champ `projet` des événements) et argument des commandes : primitives, stables d'un rendu à l'autre.
+  const cle = cible ? cleDeSession(cible) : projet
+  const dossier = cible?.genre === 'marque' ? cible.dossier : null
+  const commandes = marque ? COMMANDES_MARQUE : COMMANDES_PROJET
+  const chemin = cible?.genre === 'projet' ? cible.chemin : projet
+  const cibleArgs = useMemo(() => (dossier !== null ? { dossier } : { projet: chemin }), [dossier, chemin])
+
   const [etat, setEtat] = useState<Etat>(VIDE)
   const [pret, setPret] = useState(false)
   const [agent, setAgent] = useState<EtatAgent | null>(null)
@@ -49,8 +85,8 @@ export function useDiscussion(projet: string) {
   const [alerte, setAlerte] = useState<string | null>(null)
   const pretRef = useRef(false)
   const attente = useRef<Action[]>([])
-  const projetRef = useRef(projet)
-  projetRef.current = projet
+  const projetRef = useRef(cle)
+  projetRef.current = cle
 
   const agir = useCallback((action: Action) => {
     if (pretRef.current) setEtat(action)
@@ -72,8 +108,8 @@ export function useDiscussion(projet: string) {
     setEtat(VIDE)
     setAlerte(null)
     Promise.all([
-      invoke<EntreeDiscussion[]>('discussion_lire', { projet }),
-      invoke<StatutSession>('agent_statut', { projet }),
+      invoke<EntreeDiscussion[]>(commandes.lire, cibleArgs),
+      invoke<StatutSession>(commandes.statut, cibleArgs),
     ])
       .then(([historique, statut]) => {
         if (fini) return
@@ -96,7 +132,7 @@ export function useDiscussion(projet: string) {
     return () => {
       fini = true
     }
-  }, [projet, lireAgent])
+  }, [cle, commandes, cibleArgs, lireAgent])
 
   // Événements du cœur, filtrés sur le projet.
   useEffect(() => {
@@ -157,7 +193,7 @@ export function useDiscussion(projet: string) {
       setAlerte(null)
       setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte, fichiers), tour: true }))
       try {
-        await invoke('agent_envoyer', fichiers.length > 0 ? { projet, texte, fichiers } : { projet, texte })
+        await invoke(commandes.envoyer, fichiers.length > 0 && !marque ? { ...cibleArgs, texte, fichiers } : { ...cibleArgs, texte })
         return true
       } catch (e) {
         setEtat((s) => {
@@ -169,29 +205,29 @@ export function useDiscussion(projet: string) {
         return false
       }
     },
-    [etat.tour, projet],
+    [etat.tour, commandes, cibleArgs, marque],
   )
 
   const arreter = useCallback(async () => {
     try {
-      await invoke('agent_annuler', { projet })
+      await invoke(commandes.annuler, cibleArgs)
     } catch (e) {
       setAlerte(`Impossible d'arrêter l'agent : ${message(e)}`)
     }
-  }, [projet])
+  }, [commandes, cibleArgs])
 
   const repondre = useCallback(
     async (id: string, reponse: ReponseCarte) => {
       setAlerte(null)
       setEtat((e) => ({ ...e, fil: reponduCarte(e.fil, id, reponse) }))
       try {
-        await invoke('agent_repondre', { projet, id, reponse })
+        await invoke(commandes.repondre, { ...cibleArgs, id, reponse })
       } catch (e) {
         setEtat((s) => ({ ...s, fil: annulerReponse(s.fil, id) }))
         setAlerte(`Ta réponse n'est pas partie : ${message(e)}`)
       }
     },
-    [projet],
+    [commandes, cibleArgs],
   )
 
   const choisir = useCallback(async (genre: GenreAgent) => {

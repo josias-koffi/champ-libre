@@ -133,3 +133,17 @@ describe('regroupement des actions', () => {
     expect(resumeActions(g.lignes.slice(0, 1)).texte).toBe('1 action')
   })
 })
+
+describe('cartes des marques dans le fil', () => {
+  it('garde la réponse à une règle ou à des écarts', () => {
+    const regle: Carte = { id: 'r1', contenu: { type: 'regle', contenu: { texte: 'Jamais de rouge' } } }
+    const ecarts: Carte = { id: 'e1', contenu: { type: 'ecarts', contenu: { ecarts: [], fichiers_controles: [] } } }
+    let fil: Fil = ajouterCarte(ajouterCarte([], regle), ecarts)
+    fil = reponduCarte(fil, 'r1', { type: 'regle', reponse: { retenue: true, texte: null } })
+    fil = reponduCarte(fil, 'e1', { type: 'ecarts', reponse: { rendre_quand_meme: false } })
+    expect(fil).toMatchObject([
+      { sorte: 'carte', etat: 'repondue', reponse: { type: 'regle' } },
+      { sorte: 'carte', etat: 'repondue', reponse: { type: 'ecarts' } },
+    ])
+  })
+})

@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { invoke } from '@tauri-apps/api/core'
+import type { RapportControle } from '../../../types'
 import { Export, type PropsExport } from './Export'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
 
 function props(surcharge: Partial<PropsExport> = {}): PropsExport {
   return {
@@ -236,5 +240,85 @@ describe('Export', () => {
     expect(screen.getByRole('list', { name: 'À savoir' })).toHaveTextContent('sous-titres partiels : sources/x.mp4 n’est pas transcrite')
     expect(screen.getByRole('status')).toHaveTextContent('Pas d’agent en ce moment')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
+describe('Export : contrôle de la charte', () => {
+  const RAPPORT: RapportControle = {
+    fichiers_controles: ['scenes/a.html'],
+    ecarts: [{ genre: 'couleur', valeur: '#f00', valeur_normalisee: '#ff0000', fichier: 'scenes/a.html', ligne: 4, suggestion: 'Tungstène #e9a23b' }],
+  }
+  const DEMANDE = { genre: { type: 'complet' }, formats: ['16:9', '9:16'], qualite: 'hd1080' }
+
+  function repondre(charte: () => Promise<unknown>) {
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockImplementation(async (c: string) => {
+      if (c === 'charte_controler') return charte()
+      return null
+    })
+  }
+
+  it('exporte directement sans marque', async () => {
+    repondre(async () => null)
+    const p = props({ projet: 'Clients/Nova' })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    await waitFor(() => expect(p.onExporter).toHaveBeenCalledWith(DEMANDE))
+    expect(invoke).toHaveBeenCalledWith('charte_controler', { projet: 'Clients/Nova' })
+  })
+
+  it('exporte directement sans écart', async () => {
+    repondre(async () => ({ ecarts: [], fichiers_controles: ['a'] }))
+    const p = props({ projet: 'P' })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    await waitFor(() => expect(p.onExporter).toHaveBeenCalledTimes(1))
+  })
+
+  it('montre les écarts et n’exporte pas avant la décision', async () => {
+    repondre(async () => RAPPORT)
+    const p = props({ projet: 'P' })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    expect(await screen.findByText('scenes/a.html, ligne 4')).toBeInTheDocument()
+    expect(screen.getByText('la plus proche : Tungstène #e9a23b')).toBeInTheDocument()
+    expect(p.onExporter).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter quand même' }))
+    expect(p.onExporter).toHaveBeenCalledWith(DEMANDE)
+  })
+
+  it('« Corriger d’abord » prévient l’agent et n’exporte pas', async () => {
+    repondre(async () => RAPPORT)
+    const p = props({ projet: 'P' })
+    const recu: string[] = []
+    const ecoute = (e: Event) => recu.push((e as CustomEvent<{ texte: string }>).detail.texte)
+    window.addEventListener('champ:message-personne', ecoute)
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Corriger d’abord' }))
+    await waitFor(() => expect(p.onFermer).toHaveBeenCalled())
+    window.removeEventListener('champ:message-personne', ecoute)
+    expect(invoke).toHaveBeenCalledWith('agent_envoyer', { projet: 'P', texte: expect.stringContaining('scenes/a.html, ligne 4') })
+    expect(recu).toHaveLength(1)
+    expect(p.onExporter).not.toHaveBeenCalled()
+  })
+
+  it('une erreur du contrôle n’empêche pas l’export', async () => {
+    repondre(async () => {
+      throw new Error('boom')
+    })
+    const p = props({ projet: 'P' })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    await waitFor(() => expect(p.onExporter).toHaveBeenCalledTimes(1))
+  })
+
+  it('sans chemin de projet, pas de contrôle', () => {
+    vi.mocked(invoke).mockReset()
+    const p = props()
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 2 fichiers' }))
+    expect(p.onExporter).toHaveBeenCalledTimes(1)
+    expect(invoke).not.toHaveBeenCalled()
   })
 })

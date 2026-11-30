@@ -538,6 +538,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
 
   const boiteExport = rendu.exportEtat && (
     <Export
+      projet={chemin}
       nomProjet={nom}
       prochaineVersion={rendu.prochaineVersion}
       dureeS={apercu.dureeComposition}

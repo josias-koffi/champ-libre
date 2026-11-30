@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { EntreePlan, GenreAgent, ReponseCarte, StatutAgent } from '../../../types'
 import { Bouton } from '../../../composants/Bouton'
 import { Icone } from '../../../composants/Icone'
-import { CarteChoix, CartePermission, CartePlan } from '../cartes'
+import { CarteChoix, CarteEcarts, CarteMarque, CartePermission, CartePlan, CarteRegle } from '../cartes'
+import type { CibleDiscussion } from './cible'
 import { PHRASES_FIN, regrouperActions, resumeActions, type GroupeActions, type Ligne, type LigneAction } from './fil'
 import { Markdown } from './Markdown'
 import { useDiscussion } from './useDiscussion'
@@ -181,6 +182,36 @@ function LigneFil({
           />
         )
       }
+      if (c.type === 'marque') {
+        return (
+          <CarteMarque
+            proposition={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'marque' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'marque', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'regle') {
+        return (
+          <CarteRegle
+            demande={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'regle' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'regle', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'ecarts') {
+        return (
+          <CarteEcarts
+            rapport={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'ecarts' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'ecarts', reponse: r })}
+          />
+        )
+      }
       return (
         <CarteChoix
           demande={c.contenu}
@@ -206,6 +237,10 @@ function annonceDe(fil: Ligne[], tour: boolean): string {
 
 type PropsDiscussion = {
   projet: string
+  /** Avec qui parler ; s'il est donné, il l'emporte sur `projet` (ex. la session d'une marque). */
+  cible?: CibleDiscussion
+  /** Texte du champ de saisie quand rien n'est écrit ; sans lui, des exemples défilent. */
+  placeholder?: string
   className?: string
   /** Ligne d'avancement des sources, au-dessus du champ de saisie. */
   barre?: ReactNode
@@ -249,6 +284,8 @@ function Puce({ j, onRetirer }: { j: JointeVue; onRetirer: () => void }) {
 
 export function Discussion({
   projet,
+  cible,
+  placeholder: placeholderFixe,
   className,
   barre,
   onAjouter,
@@ -257,10 +294,13 @@ export function Discussion({
   onRetirerJointe,
   onJointesEnvoyees,
 }: PropsDiscussion) {
-  const d = useDiscussion(projet)
+  const d = useDiscussion(projet, cible)
+  // Une session de marque n'a pas de fichiers joints : pas de « + » ni de puces.
+  const sansFichiers = cible?.genre === 'marque'
   const [brouillon, setBrouillon] = useState('')
   // Les exemples ne défilent que dans une discussion vide, tant que rien n'est écrit.
-  const placeholder = useExemples(d.pret && d.fil.length === 0 && brouillon === '', 'Dis ce que tu veux…')
+  const exemple = useExemples(!placeholderFixe && d.pret && d.fil.length === 0 && brouillon === '', 'Dis ce que tu veux…')
+  const placeholder = placeholderFixe ?? exemple
   const filRef = useRef<HTMLDivElement>(null)
   const champRef = useRef<HTMLTextAreaElement>(null)
   const colle = useRef(true)
@@ -286,8 +326,8 @@ export function Discussion({
     el.style.height = `${Math.min(el.scrollHeight, HAUTEUR_CHAMP_MAX)}px`
   }, [brouillon])
 
-  const pretes = jointes.filter((j) => j.etat === 'prete')
-  const enCopie = jointes.some((j) => j.etat === 'copie')
+  const pretes = (sansFichiers ? AUCUNE : jointes).filter((j) => j.etat === 'prete')
+  const enCopie = !sansFichiers && jointes.some((j) => j.etat === 'copie')
   const peutEnvoyer = (brouillon.trim() !== '' || pretes.length > 0) && !enCopie
 
   async function envoyer() {
@@ -332,7 +372,7 @@ export function Discussion({
         onScroll={surDefilement}
       >
         {d.pret && d.fil.length === 0 && (
-          <p className={styles.accueil}>Dis à l’agent ce que tu veux faire de tes fichiers.</p>
+          <p className={styles.accueil}>{sansFichiers ? 'Dis à l’agent ce que tu veux changer dans cette marque.' : 'Dis à l’agent ce que tu veux faire de tes fichiers.'}</p>
         )}
         {elements.map((e) =>
           e.sorte === 'actions' ? (
@@ -364,7 +404,7 @@ export function Discussion({
         </div>
       ) : (
         <>
-        {jointes.length > 0 && (
+        {!sansFichiers && jointes.length > 0 && (
           <ul className={styles.jointes} aria-label="Fichiers à envoyer avec le message">
             {jointes.map((j) => (
               <Puce key={j.id} j={j} onRetirer={() => onRetirerJointe?.(j.id)} />
@@ -372,7 +412,7 @@ export function Discussion({
           </ul>
         )}
         <div className={styles.saisie}>
-          {onAjouter && (
+          {onAjouter && !sansFichiers && (
             <button
               type="button"
               className={styles.ajouter}
