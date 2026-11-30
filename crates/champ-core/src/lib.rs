@@ -5,4 +5,5 @@ pub mod autonomie;
 pub mod consignes;
 pub mod projet;
 pub mod reglages;
+pub mod sous_titres;
 pub mod versions;

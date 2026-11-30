@@ -1,0 +1,19 @@
+[package]
+name = "champ-transcribe"
+description = "Transcription locale des vidéos sources (whisper.cpp), par morceaux, avec reprise et garde-fous."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -3,3 +3,4 @@
 pub mod hyperframes;
 pub mod pack;
 pub mod rendu;
+pub mod sonde;

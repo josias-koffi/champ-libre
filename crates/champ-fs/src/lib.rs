@@ -16,6 +16,7 @@
 //! les trois systèmes. La racine elle-même s'écrit `""`.
 
 pub mod arbre;
+pub mod import;
 pub mod erreur;
 pub mod nom;
 pub mod operations;
