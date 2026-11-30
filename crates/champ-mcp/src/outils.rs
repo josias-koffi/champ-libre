@@ -22,6 +22,8 @@ pub const PROPOSER_PLAN: &str = "proposer_plan";
 pub const DEMANDER_CHOIX: &str = "demander_choix";
 pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
+pub const TRANSCRIRE: &str = "transcrire";
+pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
 
 /// Durée d'un essai par défaut, en secondes.
 pub const ESSAI_DEFAUT_S: u32 = 10;
@@ -152,6 +154,36 @@ pub struct DemandeRendre {
     pub note: Option<String>,
 }
 
+/// Ce que l'agent demande à `transcrire`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeTranscrire {
+    /// Chemin relatif de la source, sous `sources/`.
+    pub source: String,
+}
+
+/// Forme de la réponse de `transcription_lire`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FormatLecture {
+    /// Des lignes « [mm:ss] texte » d'environ 10 à 15 s.
+    #[default]
+    Lignes,
+    /// Les mots horodatés, en JSON.
+    Mots,
+}
+
+/// Ce que l'agent demande à `transcription_lire`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DemandeLecture {
+    /// Chemin relatif de la source, sous `sources/`.
+    pub source: String,
+    /// Début de la plage, en secondes (0 par défaut).
+    pub debut_s: Option<f64>,
+    /// Fin de la plage, en secondes (la fin de la source par défaut).
+    pub fin_s: Option<f64>,
+    pub format: FormatLecture,
+}
+
 /// Un appel d'outil décodé et validé.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AppelOutil {
@@ -160,6 +192,8 @@ pub enum AppelOutil {
     DemanderChoix(DemandeChoix),
     ApercuAfficher(DemandeApercu),
     Rendre(DemandeRendre),
+    Transcrire(DemandeTranscrire),
+    TranscriptionLire(DemandeLecture),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -278,6 +312,42 @@ pub fn definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
+        json!({
+            "name": TRANSCRIRE,
+            "description": "Demande la transcription d'une vidéo ou d'un son déposé dans sources/, \
+                puis attend qu'elle soit finie. D'habitude elle est déjà lancée toute seule au dépôt : \
+                appelle d'abord transcription_lire, et ne te sers de cet outil que si elle manque ou \
+                si elle n'est pas finie. Rend un court résumé (durée, langue, nombre de mots). \
+                Tout se passe sur l'ordinateur de la personne, sans fournisseur ni coût.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source, sous sources/ (ex. « sources/formation.mp4 »)."}
+                },
+                "required": ["source"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": TRANSCRIPTION_LIRE,
+            "description": "Lit la transcription d'une source, par plage de temps. Par défaut (format « lignes »), \
+                rend des lignes « [mm:ss] texte » d'environ 10 à 15 secondes. Le format « mots » rend les mots \
+                horodatés en JSON (pour caler une coupe au mot près). Chaque appel est limité à 20 minutes \
+                ou 6000 mots : pour une longue source, pagine avec debut_s et fin_s ; la réponse finit par \
+                « Suite : rappelle avec debut_s = … » quand il reste du texte. Lis par morceaux plutôt que \
+                tout d'un coup.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source, sous sources/ (ex. « sources/formation.mp4 »)."},
+                    "debut_s": {"type": "number", "minimum": 0, "description": "Début de la plage, en secondes. 0 par défaut."},
+                    "fin_s": {"type": "number", "minimum": 0, "description": "Fin de la plage, en secondes. Par défaut : la fin de la source, dans la limite de 20 minutes."},
+                    "format": {"type": "string", "enum": ["lignes", "mots"], "default": "lignes"}
+                },
+                "required": ["source"],
+                "additionalProperties": false
+            }
+        }),
     ]
 }
 
@@ -290,6 +360,8 @@ fn noms() -> String {
         DEMANDER_CHOIX,
         APERCU_AFFICHER,
         RENDRE,
+        TRANSCRIRE,
+        TRANSCRIPTION_LIRE,
     ]
     .join(", ")
 }
@@ -303,6 +375,8 @@ impl AppelOutil {
             Self::DemanderChoix(_) => DEMANDER_CHOIX,
             Self::ApercuAfficher(_) => APERCU_AFFICHER,
             Self::Rendre(_) => RENDRE,
+            Self::Transcrire(_) => TRANSCRIRE,
+            Self::TranscriptionLire(_) => TRANSCRIPTION_LIRE,
         }
     }
 
@@ -319,6 +393,8 @@ impl AppelOutil {
             DEMANDER_CHOIX => decoder_choix(arguments).map(Self::DemanderChoix),
             APERCU_AFFICHER => decoder_apercu(arguments).map(Self::ApercuAfficher),
             RENDRE => decoder_rendre(arguments).map(Self::Rendre),
+            TRANSCRIRE => decoder_transcrire(arguments).map(Self::Transcrire),
+            TRANSCRIPTION_LIRE => decoder_lecture(arguments).map(Self::TranscriptionLire),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -334,6 +410,8 @@ impl AppelOutil {
             Self::DemanderChoix(d) => serde_json::to_value(d).unwrap_or(Value::Null),
             Self::ApercuAfficher(a) => serde_json::to_value(a).unwrap_or(Value::Null),
             Self::Rendre(r) => r.arguments(),
+            Self::Transcrire(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::TranscriptionLire(d) => d.arguments(),
         }
     }
 }
@@ -667,6 +745,101 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     })
 }
 
+/// Un chemin sous `sources/`, relatif, sans `..` : on ne sort jamais du dossier du projet.
+fn chemin_source(obj: &Map<String, Value>, contexte: &str) -> Result<String, String> {
+    let chemin = texte_requis(obj, "source", contexte, LONGUEUR_MAX)?;
+    let ok = chemin.starts_with("sources/")
+        && chemin.len() > "sources/".len()
+        && !chemin.contains(['\\', '\0'])
+        && !chemin.ends_with('/')
+        && chemin
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..");
+    if ok {
+        Ok(chemin)
+    } else {
+        Err(format!(
+            "{contexte} : « source » doit être un chemin relatif sous sources/, sans « .. » \
+             (ex. « sources/formation.mp4 »). Reçu : « {chemin} »."
+        ))
+    }
+}
+
+fn decoder_transcrire(arguments: &Value) -> Result<DemandeTranscrire, String> {
+    const C: &str = "transcrire";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["source"], C)?;
+    Ok(DemandeTranscrire {
+        source: chemin_source(obj, C)?,
+    })
+}
+
+fn secondes_optionnelles(
+    obj: &Map<String, Value>,
+    champ: &str,
+    contexte: &str,
+) -> Result<Option<f64>, String> {
+    match obj.get(champ) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v
+            .as_f64()
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map(Some)
+            .ok_or_else(|| {
+                format!("{contexte} : « {champ} » doit être un nombre de secondes, 0 ou plus.")
+            }),
+    }
+}
+
+fn decoder_lecture(arguments: &Value) -> Result<DemandeLecture, String> {
+    const C: &str = "transcription_lire";
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["source", "debut_s", "fin_s", "format"], C)?;
+    let source = chemin_source(obj, C)?;
+    let debut_s = secondes_optionnelles(obj, "debut_s", C)?;
+    let fin_s = secondes_optionnelles(obj, "fin_s", C)?;
+    if let Some(fin) = fin_s {
+        if fin <= debut_s.unwrap_or(0.0) {
+            return Err(format!("{C} : « fin_s » doit être après « debut_s »."));
+        }
+    }
+    let format = match obj.get("format") {
+        None | Some(Value::Null) => FormatLecture::Lignes,
+        Some(Value::String(f)) if f == "lignes" => FormatLecture::Lignes,
+        Some(Value::String(f)) if f == "mots" => FormatLecture::Mots,
+        Some(_) => {
+            return Err(format!(
+                "{C} : « format » doit être « lignes » ou « mots »."
+            ))
+        }
+    };
+    Ok(DemandeLecture {
+        source,
+        debut_s,
+        fin_s,
+        format,
+    })
+}
+
+impl DemandeLecture {
+    /// Les arguments tels que l'agent les écrit (inverse de [`AppelOutil::decoder`]).
+    fn arguments(&self) -> Value {
+        let mut o = Map::new();
+        o.insert("source".into(), json!(self.source));
+        if let Some(d) = self.debut_s {
+            o.insert("debut_s".into(), json!(d));
+        }
+        if let Some(f) = self.fin_s {
+            o.insert("fin_s".into(), json!(f));
+        }
+        o.insert(
+            "format".into(),
+            serde_json::to_value(self.format).unwrap_or(Value::Null),
+        );
+        Value::Object(o)
+    }
+}
+
 impl DemandeRendre {
     /// Les arguments tels que l'agent les écrit (inverse de [`AppelOutil::decoder`]).
     fn arguments(&self) -> Value {
@@ -766,7 +939,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_cinq_outils() {
+    fn definitions_contiennent_les_sept_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -776,10 +949,103 @@ mod tests {
                 PROPOSER_PLAN,
                 DEMANDER_CHOIX,
                 APERCU_AFFICHER,
-                RENDRE
+                RENDRE,
+                TRANSCRIRE,
+                TRANSCRIPTION_LIRE
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
+    }
+
+    #[test]
+    fn transcrire_valide() {
+        let a = AppelOutil::decoder(TRANSCRIRE, &json!({"source": "sources/a/b.mp4"})).unwrap();
+        assert_eq!(
+            a,
+            AppelOutil::Transcrire(DemandeTranscrire {
+                source: "sources/a/b.mp4".into()
+            })
+        );
+        assert_eq!(AppelOutil::decoder(TRANSCRIRE, &a.arguments()).unwrap(), a);
+        assert_eq!(a.nom(), TRANSCRIRE);
+    }
+
+    #[test]
+    fn transcrire_refuse_champs_inconnus_et_chemins_hors_sources() {
+        let e = AppelOutil::decoder(TRANSCRIRE, &json!({"source": "sources/a.mp4", "x": 1}))
+            .unwrap_err();
+        assert!(e.contains("champ inconnu « x »"), "{e}");
+        assert!(AppelOutil::decoder(TRANSCRIRE, &json!({}))
+            .unwrap_err()
+            .contains("obligatoire"));
+        for mauvais in [
+            "a.mp4",
+            "/sources/a.mp4",
+            "sources/../projet.json",
+            "sources/a/../../x",
+            "../sources/a.mp4",
+            "sources/",
+            "sources",
+            "sources//a.mp4",
+            "sources/./a.mp4",
+            "sources\\a.mp4",
+            "proxys/a.mp4",
+            "scenes/index.html",
+            "C:/sources/a.mp4",
+        ] {
+            let e = AppelOutil::decoder(TRANSCRIRE, &json!({ "source": mauvais })).unwrap_err();
+            assert!(e.contains("sous sources/"), "{mauvais} : {e}");
+        }
+    }
+
+    #[test]
+    fn lecture_valide_avec_defauts() {
+        let a =
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &json!({"source": "sources/a.mp4"})).unwrap();
+        let AppelOutil::TranscriptionLire(d) = &a else {
+            panic!()
+        };
+        assert_eq!(d.format, FormatLecture::Lignes);
+        assert_eq!((d.debut_s, d.fin_s), (None, None));
+        let b = AppelOutil::decoder(
+            TRANSCRIPTION_LIRE,
+            &json!({"source": "sources/a.mp4", "debut_s": 60, "fin_s": 120.5, "format": "mots"}),
+        )
+        .unwrap();
+        assert_eq!(
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &b.arguments()).unwrap(),
+            b
+        );
+        assert_eq!(
+            AppelOutil::decoder(TRANSCRIPTION_LIRE, &a.arguments()).unwrap(),
+            a
+        );
+    }
+
+    #[test]
+    fn lecture_refuse_le_mauvais() {
+        let ok = json!({"source": "sources/a.mp4"});
+        let essais = [
+            (json!({"source": "sources/a.mp4", "x": 1}), "champ inconnu"),
+            (json!({"source": "sources/../a.mp4"}), "sous sources/"),
+            (json!({"source": "a.mp4"}), "sous sources/"),
+            (json!({"source": "sources/a.mp4", "debut_s": -1}), "debut_s"),
+            (json!({"source": "sources/a.mp4", "fin_s": "x"}), "fin_s"),
+            (
+                json!({"source": "sources/a.mp4", "debut_s": 10, "fin_s": 10}),
+                "après",
+            ),
+            (json!({"source": "sources/a.mp4", "fin_s": 0}), "après"),
+            (
+                json!({"source": "sources/a.mp4", "format": "srt"}),
+                "format",
+            ),
+        ];
+        assert!(AppelOutil::decoder(TRANSCRIPTION_LIRE, &ok).is_ok());
+        for (args, attendu) in essais {
+            let e = AppelOutil::decoder(TRANSCRIPTION_LIRE, &args).unwrap_err();
+            assert!(e.contains(attendu), "{args} : {e}");
+        }
     }
 
     #[test]

@@ -32,6 +32,8 @@ Un dossier est un projet s'il contient `projet.json`. Un projet a cette forme :
 - `apercu_afficher` : recharge l'aperçu, place la tête de lecture (`temps_s`), montre un format.
 - `rendre` : `essai` (10 s, part tout de suite) ou `complet` (la personne peut être consultée d'abord ; si elle
   préfère attendre, ne relance pas). L'appel attend la fin du rendu et rend les fichiers.
+- `transcription_lire` : lit la transcription d'une source par plage (`debut_s`, `fin_s`), en lignes
+  « [mm:ss] texte » ou en mots horodatés. `transcrire` la demande si elle manque.
 - D'autres outils arriveront (génération). Utilise ceux que le serveur te liste.
 
 ## Composer une vidéo
@@ -47,6 +49,27 @@ Le guide détaillé est dans `.champ-libre/hyperframes.md` (lis-le avant d'écri
   `scenes/16x9/`). Ne les copie jamais dans `scenes/` : les versions copient `scenes/`.
 - Après chaque changement, appelle `apercu_afficher`. Fais un `rendre` en `essai` avant le rendu `complet`.
 - Un template ou un bloc se propose ; une mise en page libre reste toujours possible.
+
+## Partir d'une vidéo
+
+La personne dépose une vidéo dans `sources/`. Champ la transcrit tout seul, sur l'ordinateur, et garde le
+résultat dans `transcriptions/` (même chemin que la source, en `.json`). Pas de coût.
+
+- Lis la transcription avec `transcription_lire`, par morceaux : chaque appel est limité (20 minutes ou
+  6000 mots), la réponse te dit où reprendre (`debut_s`). Si elle manque, appelle `transcrire`.
+- Propose avant de faire. Pour un résumé, appelle `proposer_plan` : `cible_s` pour la durée visée, et pour chaque
+  moment clé `libelle`, `debut_s`, `duree_s` et `source` (`sources/x.mp4`). La personne coche ce qu'elle garde.
+- Compose ensuite avec des clips `<video>` de la source : `data-media-start` pour le point d'entrée, `data-duration`
+  pour la durée. Écris toujours `../../sources/x.mp4`. Une copie légère est servie à l'aperçu sans que tu aies à
+  t'en occuper.
+- Des clips à sortir à part (pour les réseaux, par exemple) : une composition par clip dans
+  `scenes/clips/<nom>/index.html`, aux dimensions du format voulu (9:16 par défaut pour les réseaux).
+  Champ les rend dans `rendus/vN/clips/<nom>.mp4`.
+- Sous-titres : laisse-les à Champ. Il les calcule à l'export à partir de la transcription, en suivant tes
+  coupes, pour le `.srt` comme pour les sous-titres incrustés. N'en écris dans la composition que si la personne
+  veut des sous-titres animés ou stylés.
+- À l'export, Champ peut te demander un résumé écrit : `rendus/vN/resume.md`.
+- Reste dans le dossier du projet.
 
 ## Le niveau d'autonomie
 

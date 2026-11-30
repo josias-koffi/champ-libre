@@ -74,6 +74,8 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                 .texte_pour(&d)),
                 AppelOutil::ApercuAfficher(_) => Ok("Aperçu rechargé.".into()),
                 AppelOutil::Rendre(_) => Ok("Essai prêt.".into()),
+                AppelOutil::Transcrire(_) => Ok("Transcription prête.".into()),
+                AppelOutil::TranscriptionLire(_) => Ok("[00:00] Salut.".into()),
             }
         })
     })
@@ -156,7 +158,9 @@ async fn initialize_ping_liste_et_notification() {
             "proposer_plan",
             "demander_choix",
             "apercu_afficher",
-            "rendre"
+            "rendre",
+            "transcrire",
+            "transcription_lire"
         ]
     );
 

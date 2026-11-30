@@ -543,6 +543,11 @@ impl ProjetEtat {
             }
             AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
             AppelOutil::Rendre(demande) => self.rendre(demande).await,
+            AppelOutil::Transcrire(d) => {
+                lire_transcription(&self.dossier, &d.source).map(|t| t.resume(&d.source))
+            }
+            AppelOutil::TranscriptionLire(d) => lire_transcription(&self.dossier, &d.source)
+                .map(|t| champ_mcp::formater_lecture(&d.source, &t, &d)),
         }
     }
 
@@ -1234,6 +1239,23 @@ fn horloge(secondes: f64) -> String {
 }
 
 /// Ce que `projet_lire` rend à l'agent : nom, formats, autonomie, marque et fichiers du projet.
+/// Lit `transcriptions/<chemin sous sources/>.json` pour la source `sources/…` (chemin déjà validé par
+/// champ-mcp). Message clair pour l'agent si elle n'existe pas encore.
+fn lire_transcription(dossier: &Path, source: &str) -> Result<champ_mcp::Transcription, String> {
+    let sous_sources = source.strip_prefix("sources/").unwrap_or(source);
+    let chemin = dossier
+        .join("transcriptions")
+        .join(format!("{sous_sources}.json"));
+    match std::fs::read_to_string(&chemin) {
+        Ok(json) => champ_mcp::Transcription::depuis_json(&json),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(format!(
+            "La transcription de « {source} » n'est pas encore prête : elle se fait en local, \
+             lancée au dépôt de la vidéo. Réessaie dans un moment."
+        )),
+        Err(e) => Err(format!("Lecture de la transcription de « {source} » impossible : {e}")),
+    }
+}
+
 pub fn texte_projet(dossier: &Path) -> Result<String, String> {
     let p = projet::lire(dossier).map_err(|e| e.to_string())?;
     serde_json::to_string_pretty(&json!({
