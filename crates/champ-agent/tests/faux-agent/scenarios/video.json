@@ -1,0 +1,206 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde ce que tu as déposé. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "extraire": {
+          "regex": "\"sources/(?<source>[^\",]+\\.(?:mp4|mov|m4v|mkv|webm|avi)),(?: (?<mm>\\d+):(?<ss>\\d{2}),)?",
+          "defauts": {
+            "duree": 60
+          }
+        }
+      },
+      {
+        "si": {
+          "present": "source"
+        },
+        "alors": [
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "transcrire",
+              "arguments": {
+                "source": "sources/{{source}}"
+              }
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "transcription_lire",
+              "arguments": {
+                "source": "sources/{{source}}"
+              }
+            }
+          },
+          {
+            "dire": "J'ai lu la transcription. Je peux la résumer, la sous-titrer ou la découper en clips 9:16. "
+          },
+          {
+            "calculer": {
+              "m_duree": "min(10, duree / 3)",
+              "m1_debut": "0",
+              "m1_duree": "m_duree",
+              "m2_debut": "max(0, duree / 2 - m_duree / 2)",
+              "m2_duree": "m_duree",
+              "m3_debut": "max(0, duree - m_duree)",
+              "m3_duree": "m_duree"
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "proposer_plan",
+              "arguments": {
+                "titre": "Résumé de 30 s",
+                "cible_s": 30,
+                "etapes": [
+                  {
+                    "libelle": "Le début",
+                    "debut_s": "{{m1_debut}}",
+                    "duree_s": "{{m1_duree}}",
+                    "source": "sources/{{source}}"
+                  },
+                  {
+                    "libelle": "Le milieu",
+                    "debut_s": "{{m2_debut}}",
+                    "duree_s": "{{m2_duree}}",
+                    "source": "sources/{{source}}"
+                  },
+                  {
+                    "libelle": "La fin",
+                    "debut_s": "{{m3_debut}}",
+                    "duree_s": "{{m3_duree}}",
+                    "source": "sources/{{source}}"
+                  }
+                ],
+                "note": "Trois moments pris au début, au milieu et à la fin."
+              }
+            }
+          },
+          {
+            "si": {
+              "mcp_contient": "valide le plan"
+            },
+            "alors": [
+              {
+                "moments_gardes": {
+                  "prefixe": "m",
+                  "nombre": 3,
+                  "regex": "Étapes gardées : ([\\d, ]+)"
+                }
+              },
+              {
+                "si": {
+                  "present": "total"
+                },
+                "alors": [
+                  {
+                    "ecrire": {
+                      "chemin": "scenes/16x9/index.html",
+                      "contenu": [
+                        "<!doctype html>",
+                        "<html lang=\"fr\">",
+                        "  <head>",
+                        "    <meta charset=\"UTF-8\" />",
+                        "    <title>Résumé de 30 s</title>",
+                        "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                        "    <style>",
+                        "      body { margin: 0; background: #141110; }",
+                        "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                        "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }",
+                        "    </style>",
+                        "  </head>",
+                        "  <body>",
+                        "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"{{total}}\">",
+                        "{{#moments}}      <video id=\"moment-{{n}}\" class=\"clip\" src=\"../../sources/{{source}}\" playsinline data-has-audio=\"true\" data-track-index=\"0\" data-start=\"{{start}}\" data-duration=\"{{duree}}\" data-media-start=\"{{debut}}\"></video>",
+                        "{{/moments}}",
+                        "    </div>",
+                        "    <script>",
+                        "      const tl = gsap.timeline({ paused: true });",
+                        "{{#moments}}      tl.from(\"#moment-{{n}}\", { opacity: 0, duration: 0.3 }, {{start}});",
+                        "{{/moments}}",
+                        "      window.__timelines[\"principal\"] = tl;",
+                        "    </script>",
+                        "  </body>",
+                        "</html>"
+                      ]
+                    }
+                  },
+                  {
+                    "ecrire": {
+                      "chemin": "scenes/clips/moment-1/index.html",
+                      "contenu": [
+                        "<!doctype html>",
+                        "<html lang=\"fr\">",
+                        "  <head>",
+                        "    <meta charset=\"UTF-8\" />",
+                        "    <title>Résumé de 30 s</title>",
+                        "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                        "    <style>",
+                        "      body { margin: 0; background: #141110; }",
+                        "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                        "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }",
+                        "    </style>",
+                        "  </head>",
+                        "  <body>",
+                        "    <div id=\"root\" data-composition-id=\"moment-1\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"{{premier_duree}}\">",
+                        "      <video id=\"clip-1\" class=\"clip\" src=\"../../../sources/{{source}}\" playsinline data-has-audio=\"true\" data-track-index=\"0\" data-start=\"0\" data-duration=\"{{premier_duree}}\" data-media-start=\"{{premier_debut}}\"></video>",
+                        "    </div>",
+                        "    <script>",
+                        "      const tl = gsap.timeline({ paused: true });",
+                        "      tl.from(\"#clip-1\", { opacity: 0, duration: 0.3 }, 0);",
+                        "      window.__timelines[\"moment-1\"] = tl;",
+                        "    </script>",
+                        "  </body>",
+                        "</html>"
+                      ]
+                    }
+                  },
+                  {
+                    "mcp": {
+                      "serveur": "champ",
+                      "outil": "apercu_afficher",
+                      "arguments": {}
+                    }
+                  },
+                  {
+                    "dire": "Voilà, l'aperçu est prêt. J'ai aussi préparé le premier moment en clip 9:16. Dis-moi ce que tu veux changer."
+                  }
+                ],
+                "sinon": [
+                  {
+                    "dire": "Tu n'as gardé aucun moment : dis-moi ce que tu veux garder."
+                  }
+                ]
+              }
+            ],
+            "sinon": [
+              {
+                "dire": "D'accord, je ne touche à rien. Dis-moi ce que tu veux changer dans le plan."
+              }
+            ]
+          }
+        ],
+        "sinon": [
+          {
+            "dire": "Dépose une vidéo avec le bouton + pour commencer."
+          },
+          {
+            "fin": "end_turn"
+          }
+        ]
+      }
+    ]
+  ]
+}

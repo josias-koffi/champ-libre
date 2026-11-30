@@ -1,0 +1,196 @@
+// Tests du mécanisme de gabarits du faux agent (extraire, calculer, si, ecrire, moments_gardes) et du scénario `video`.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ici = dirname(fileURLToPath(import.meta.url));
+const agent = join(ici, 'faux-agent.mjs');
+const mcpVideo = join(ici, 'mcp-video-de-test.mjs');
+
+// Faux client ACP : lance l'agent sur un scénario (fichier), ouvre une session dans `cwd`, joue un prompt.
+async function jouer(fichierScenario, cwd, env = []) {
+  const proc = spawn(process.execPath, [agent, '--scenario', fichierScenario], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const attentes = new Map();
+  const messages = [];
+  createInterface({ input: proc.stdout }).on('line', (l) => {
+    const m = JSON.parse(l);
+    if (m.method) messages.push(m);
+    else attentes.get(m.id)?.(m);
+  });
+  let id = 1;
+  const requete = (method, params) => {
+    const i = id++;
+    const p = new Promise((ok) => attentes.set(i, ok));
+    proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: i, method, params }) + '\n');
+    return p;
+  };
+  await requete('initialize', { protocolVersion: 1, clientCapabilities: {} });
+  const mcpServers = [{ name: 'champ', command: process.execPath, args: [mcpVideo], env }];
+  const { result } = await requete('session/new', { cwd, mcpServers });
+  const r = await requete('session/prompt', { sessionId: result.sessionId, prompt: [{ type: 'text', text: 'go' }] });
+  proc.stdin.end();
+  await new Promise((ok) => (proc.exitCode !== null ? ok() : proc.on('exit', ok)));
+  const updates = messages.filter((m) => m.method === 'session/update').map((m) => m.params.update);
+  return {
+    reponse: r,
+    updates,
+    texte: updates.filter((u) => u.sessionUpdate === 'agent_message_chunk').map((u) => u.content.text).join(''),
+  };
+}
+
+const dossierTemp = () => mkdtempSync(join(tmpdir(), 'faux-video-'));
+const lireJournal = (f) => (existsSync(f) ? readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+const projetAvec = (...lignes) => JSON.stringify({ nom: 'essai', sources: lignes }, null, 2);
+const LIGNE = 'sources/prise/entretien.mp4, 01:30, 1920x1080, audio, transcription faite';
+
+// ---------- Mécanisme ----------
+
+test('mécanisme : extraire, calculer, si, ecrire, moments_gardes', async () => {
+  const d = dossierTemp();
+  try {
+    const scenario = join(d, 's.json');
+    writeFileSync(scenario, JSON.stringify({ tours: [[
+      { mcp: { serveur: 'champ', outil: 'projet_lire', arguments: {} } },
+      { extraire: { regex: '"sources/(?<source>[^",]+),(?: (?<mm>\\d+):(?<ss>\\d{2}),)?', defauts: { duree: 7 } } },
+      { calculer: { demi: 'duree / 2', m1_debut: '1 + 2 * 3', m1_duree: 'min(4, demi)', m2_debut: '(1 + 2) * 3', m2_duree: 'max(2, 1)' } },
+      { mcp: { serveur: 'champ', outil: 'proposer_plan', arguments: { cible_s: '{{demi}}', texte: 'src={{source}}', inconnu: '{{rien}}' } } },
+      { moments_gardes: { prefixe: 'm', nombre: 2, regex: 'gardées : ([\\d, ]+)' } },
+      { ecrire: { chemin: 'a/b/c.txt', contenu: ['{{source}}|{{duree}}|{{total}}', '{{#moments}}[{{n}}:{{debut}}+{{duree}}@{{start}}:{{source}}]{{/moments}}'] } },
+      { ecrire: { chemin: '../dehors.txt', contenu: 'non' } },
+      { si: { present: 'total' }, alors: [{ dire: 'avec total ' }], sinon: [{ dire: 'sans total' }] },
+      { si: { present: 'absent' }, alors: [{ dire: 'ne doit pas sortir' }, { fin: 'refusal' }] },
+      { dire: 'fin' },
+    ]] }));
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: projetAvec(LIGNE) },
+      { name: 'FAUX_MCP_PLAN', value: 'La personne valide le plan. Étapes gardées : 2' },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(scenario, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.equal(r.texte, 'avec total fin');
+    // La durée vient de la regex (90 s), les nombres gardent leur type dans les arguments, l'inconnu reste tel quel.
+    const plan = lireJournal(journal).find((x) => x.outil === 'proposer_plan');
+    assert.deepEqual(plan.arguments, { cible_s: 45, texte: 'src=prise/entretien.mp4', inconnu: '{{rien}}' });
+    // Seul le moment 2 est gardé : (1+2)*3 = 9, durée 2, cumulé 0, total 2.
+    assert.equal(readFileSync(join(d, 'a/b/c.txt'), 'utf8'), 'prise/entretien.mp4|90|2\n[1:9+2@0:prise/entretien.mp4]\n');
+    assert.equal(existsSync(join(d, '..', 'dehors.txt')), false);
+    const ecritures = r.updates.filter((u) => u.sessionUpdate === 'tool_call' && u.kind === 'edit');
+    assert.equal(ecritures.length, 2);
+    assert.equal(r.updates.filter((u) => u.sessionUpdate === 'tool_call_update' && u.status === 'failed').length, 1);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('mécanisme : durée par défaut si la source n’a pas été sondée', async () => {
+  const d = dossierTemp();
+  try {
+    const scenario = join(d, 's.json');
+    writeFileSync(scenario, JSON.stringify({ tours: [[
+      { mcp: { serveur: 'champ', outil: 'projet_lire', arguments: {} } },
+      { extraire: { regex: '"sources/(?<source>[^",]+\\.mp4),(?: (?<mm>\\d+):(?<ss>\\d{2}),)?', defauts: { duree: 60 } } },
+      { dire: '{{source}}={{duree}}' },
+    ]] }));
+    const r = await jouer(scenario, d, [{ name: 'FAUX_MCP_PROJET', value: projetAvec('sources/x.mp4, transcription en attente') }]);
+    assert.equal(r.texte, 'x.mp4=60');
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+// ---------- Scénario video ----------
+
+const VIDEO = join(ici, 'scenarios', 'video.json');
+
+test('video : sans source, invite à déposer une vidéo et s’arrête', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: JSON.stringify({ nom: 'essai', fichiers: ['sources/', 'sources/notes.txt'], sources: ['sources/notes.txt, rien à transcrire'] }) },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(VIDEO, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.ok(r.texte.endsWith('Dépose une vidéo avec le bouton + pour commencer.'));
+    assert.deepEqual(lireJournal(journal).map((x) => x.outil), ['projet_lire']);
+    assert.equal(existsSync(join(d, 'scenes')), false);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('video : parcours complet, plan validé, compositions écrites', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      // `fichiers` cite aussi la source (sans durée) : seule la ligne de `sources` compte.
+      { name: 'FAUX_MCP_PROJET', value: JSON.stringify({ nom: 'essai', fichiers: ['sources/', 'sources/prise/'], sources: [LIGNE] }, null, 2) },
+      { name: 'FAUX_MCP_PLAN', value: 'La personne valide le plan. Étapes gardées : 1, 3' },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(VIDEO, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'transcrire', 'transcription_lire', 'proposer_plan', 'apercu_afficher']);
+    assert.deepEqual(appels[1].arguments, { source: 'sources/prise/entretien.mp4' });
+    assert.deepEqual(appels[2].arguments, { source: 'sources/prise/entretien.mp4' });
+    assert.match(r.texte, /J'ai lu la transcription\. Je peux la résumer, la sous-titrer ou la découper en clips 9:16\./);
+
+    const plan = appels[3].arguments;
+    assert.equal(plan.titre, 'Résumé de 30 s');
+    assert.equal(plan.cible_s, 30);
+    // Durée 90 s : trois moments de 10 s au début, au milieu et à la fin.
+    assert.deepEqual(plan.etapes.map((e) => [e.debut_s, e.duree_s, e.source]), [
+      [0, 10, 'sources/prise/entretien.mp4'],
+      [40, 10, 'sources/prise/entretien.mp4'],
+      [80, 10, 'sources/prise/entretien.mp4'],
+    ]);
+
+    // Moments 1 et 3 gardés : deux <video> aux départs cumulés 0 et 10.
+    const principal = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+    assert.match(principal, /data-composition-id="principal"[^>]*data-width="1920" data-height="1080" data-duration="20"/);
+    const videos = [...principal.matchAll(/<video [^>]*>/g)].map((m) => m[0]);
+    assert.equal(videos.length, 2);
+    assert.match(videos[0], /src="\.\.\/\.\.\/sources\/prise\/entretien\.mp4"[^>]*data-start="0" data-duration="10" data-media-start="0"/);
+    assert.match(videos[1], /data-start="10" data-duration="10" data-media-start="80"/);
+    assert.doesNotMatch(principal, /\{\{|\}\}/);
+    assert.match(principal, /window\.__timelines\["principal"\] = tl;/);
+
+    const clip = readFileSync(join(d, 'scenes/clips/moment-1/index.html'), 'utf8');
+    assert.match(clip, /data-composition-id="moment-1"[^>]*data-width="1080" data-height="1920" data-duration="10"/);
+    assert.match(clip, /src="\.\.\/\.\.\/\.\.\/sources\/prise\/entretien\.mp4"[^>]*data-media-start="0"/);
+    assert.doesNotMatch(clip, /\{\{|\}\}/);
+    assert.match(r.texte, /l'aperçu est prêt/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('video : plan refusé, rien n’est écrit', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: projetAvec(LIGNE) },
+      { name: 'FAUX_MCP_PLAN', value: 'La personne refuse ce plan : propose autre chose.' },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(VIDEO, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.equal(existsSync(join(d, 'scenes')), false);
+    assert.equal(lireJournal(journal).some((x) => x.outil === 'apercu_afficher'), false);
+    assert.match(r.texte, /je ne touche à rien/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
