@@ -3,3 +3,19 @@
 TS_RS_EXPORT_DIR = { value = "apps/desktop/ui/src/types", relative = true }
 # Tailles et dates sont des entiers JSON : `number` suffit (pas de `bigint`).
 TS_RS_LARGE_INT = "number"
+
+# --- whisper.cpp (crate `whisper-rs-sys`, feature `whisper` de champ-transcribe) -----------------------
+# Le `build.rs` de `whisper-rs-sys` transmet à CMake toutes les variables d'environnement `GGML_*`.
+# Par défaut ggml se compile pour le processeur de la machine de build (`GGML_NATIVE=ON`, AVX-512 inclus
+# sur certains) : un binaire livré planterait (instruction illégale) sur un processeur plus ancien.
+# On compile donc pour un socle commun : AVX2 + FMA + F16C sur x86_64 (processeurs depuis 2013 ; sans effet
+# sur ARM, où ggml garde ses réglages ARM de base). Coût en vitesse non mesuré (essai E4).
+# Changer ces valeurs ne relance pas la compilation de whisper.cpp tout seul :
+# `cargo clean -p whisper-rs-sys` d'abord.
+GGML_NATIVE = "OFF"
+GGML_AVX = "ON"
+GGML_AVX2 = "ON"
+GGML_FMA = "ON"
+GGML_F16C = "ON"
+# On utilise les liaisons Rust fournies dans la crate : pas besoin de libclang pour compiler.
+WHISPER_DONT_GENERATE_BINDINGS = "1"
