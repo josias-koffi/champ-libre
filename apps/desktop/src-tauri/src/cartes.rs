@@ -40,6 +40,8 @@ pub enum ContenuCarte {
     Marque(PropositionMarque),
     /// L'agent propose une règle à ajouter à la marque.
     Regle(DemandeRegle),
+    /// L'agent propose d'enregistrer le projet comme template.
+    Template(champ_mcp::PropositionTemplate),
     /// Couleurs et polices hors charte, avant un rendu complet.
     Ecarts(RapportControle),
     /// Le prix d'une génération, avant l'appel.
@@ -48,6 +50,10 @@ pub enum ContenuCarte {
     CleManquante(CarteCleManquante),
     /// Plafond du projet ou du mois dépassé : le relever ou faire sans.
     Plafond(CartePlafond),
+    /// Le prix d'un lot d'images (storyboard), avant l'appel : la personne décoche ce qu'elle ne veut pas.
+    CoutLot(CarteCoutLot),
+    /// Des voix à écouter et à choisir.
+    ChoixVoix(CarteChoixVoix),
 }
 
 /// Ce que la personne voit avant qu'une génération parte : le prix, et ce qu'il reste après.
@@ -91,6 +97,86 @@ pub struct CarteCout {
     pub devis_autre: Option<Montant>,
     /// Le calcul en clair de l'autre choix.
     pub detail_autre: Option<String>,
+}
+
+/// Une image d'un lot sur la carte de coût.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ImageCoutLot {
+    /// La demande de cette image.
+    pub texte: String,
+    /// Nom du fichier qu'elle aura (« 01.png » sans l'extension : « 01 »).
+    pub fichier: String,
+    /// Nombre d'images de référence.
+    pub references: usize,
+    /// Son prix.
+    pub devis: Montant,
+    /// Le calcul en clair.
+    pub detail: String,
+}
+
+/// Le prix d'un lot d'images (le storyboard d'un script). Un seul modèle pour tout le lot ; l'ordre des
+/// images est celui de l'agent, et `gardees` de la réponse en renvoie les positions (à partir de 0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CarteCoutLot {
+    /// Pourquoi l'agent le propose.
+    pub raison: Option<String>,
+    /// Identifiant du fournisseur.
+    pub fournisseur: String,
+    /// Nom à afficher.
+    pub nom_fournisseur: String,
+    /// Identifiant du modèle.
+    pub modele: String,
+    /// Nom à afficher.
+    pub nom_modele: String,
+    /// Les images, chacune avec son prix.
+    pub images: Vec<ImageCoutLot>,
+    /// Le total de toutes les images (la personne le voit baisser quand elle décoche).
+    pub total: Montant,
+    /// Dépense du projet avant le lot.
+    pub depense_projet: Montant,
+    /// Dépense du mois avant le lot (tous projets).
+    pub depense_mois: Montant,
+    /// Plafond du projet, s'il y en a un.
+    pub plafond_projet: Option<Montant>,
+    /// Plafond mensuel, s'il y en a un.
+    pub plafond_mensuel: Option<Montant>,
+    /// Dossier où arriveront les images (relatif au projet).
+    pub dossier: String,
+}
+
+/// Une voix de la carte « Choisis une voix ».
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct VoixCarte {
+    /// Identifiant du fournisseur si l'app le connaît, sinon le texte donné par l'agent.
+    pub fournisseur: String,
+    /// Nom à afficher.
+    pub nom_fournisseur: String,
+    /// Faux : fournisseur inconnu de l'app, la voix ne peut pas s'écouter.
+    pub connu: bool,
+    /// Nom de la voix chez ce fournisseur.
+    pub voix: String,
+    /// Identifiant du modèle, si l'agent en a donné un.
+    pub modele: Option<String>,
+    /// Nom du modèle à afficher.
+    pub nom_modele: Option<String>,
+    /// Pourquoi l'agent la propose.
+    pub pourquoi: Option<String>,
+    /// C'est la voix de la marque du projet.
+    pub marque: bool,
+}
+
+/// Des voix à écouter. Rien n'est généré par la carte : l'interface appelle `voix_ecouter`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct CarteChoixVoix {
+    pub voix: Vec<VoixCarte>,
+    /// La phrase dite à l'écoute (absente : la phrase par défaut de l'app).
+    pub texte_essai: Option<String>,
+    /// La voix présélectionnée (celle de la marque), s'il y en a une.
+    pub preselection: Option<usize>,
 }
 
 /// Un fournisseur possible quand aucune clé n'est enregistrée.
@@ -188,6 +274,8 @@ pub enum ReponseCarte {
     Marque(ReponseMarque),
     /// Réponse à une règle.
     Regle(ReponseRegle),
+    /// Réponse à un template proposé.
+    Template(champ_mcp::ReponseTemplate),
     /// Réponse aux écarts à la charte.
     Ecarts(ReponseEcarts),
     /// Réponse à une carte de coût.
@@ -196,6 +284,10 @@ pub enum ReponseCarte {
     CleManquante(ReponseCleManquante),
     /// Réponse à une carte de plafond.
     Plafond(ReponsePlafond),
+    /// Réponse à une carte de coût de lot.
+    CoutLot(ReponseCoutLot),
+    /// Réponse à une carte de choix de voix.
+    ChoixVoix(ReponseChoixVoix),
 }
 
 /// La personne a vu le prix.
@@ -208,6 +300,26 @@ pub struct ReponseCout {
     #[serde(default)]
     #[ts(optional)]
     pub son: Option<bool>,
+}
+
+/// La personne a vu le prix du lot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ReponseCoutLot {
+    /// `true` : générer les images gardées. `false` : « Faire sans », rien n'est dépensé.
+    pub generer: bool,
+    /// Positions (à partir de 0) des images gardées, cases restées cochées.
+    pub gardees: Vec<usize>,
+}
+
+/// Ce que la personne a fait d'une carte de choix de voix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ReponseChoixVoix {
+    /// Position (à partir de 0) de la voix choisie.
+    pub choix: Option<usize>,
+    /// « Aucune, propose d'autres voix ».
+    pub autres: bool,
 }
 
 /// Ce que la personne a fait d'une carte de clé manquante.
@@ -244,10 +356,13 @@ impl ContenuCarte {
             Self::Choix(_) => "un choix",
             Self::Marque(_) => "une fiche de marque",
             Self::Regle(_) => "une règle de marque",
+            Self::Template(_) => "un template",
             Self::Ecarts(_) => "des écarts à la charte",
             Self::Cout(_) => "un coût",
             Self::CleManquante(_) => "une clé manquante",
             Self::Plafond(_) => "un plafond dépassé",
+            Self::CoutLot(_) => "un coût de lot",
+            Self::ChoixVoix(_) => "un choix de voix",
         }
     }
 
@@ -260,10 +375,13 @@ impl ContenuCarte {
                 | (Self::Choix(_), ReponseCarte::Choix(_))
                 | (Self::Marque(_), ReponseCarte::Marque(_))
                 | (Self::Regle(_), ReponseCarte::Regle(_))
+                | (Self::Template(_), ReponseCarte::Template(_))
                 | (Self::Ecarts(_), ReponseCarte::Ecarts(_))
                 | (Self::Cout(_), ReponseCarte::Cout(_))
                 | (Self::CleManquante(_), ReponseCarte::CleManquante(_))
                 | (Self::Plafond(_), ReponseCarte::Plafond(_))
+                | (Self::CoutLot(_), ReponseCarte::CoutLot(_))
+                | (Self::ChoixVoix(_), ReponseCarte::ChoixVoix(_))
         )
     }
 }
@@ -294,6 +412,12 @@ mod tests {
                 texte: "Un phare".into(),
                 options: vec![],
             }),
+            ContenuCarte::Template(champ_mcp::PropositionTemplate {
+                nom: "Épisode".into(),
+                description: String::new(),
+                emplacements: vec![],
+                notes: None,
+            }),
         ]
     }
 
@@ -312,6 +436,12 @@ mod tests {
                 rendre_quand_meme: false,
             }),
             ReponseCarte::CleManquante(ReponseCleManquante { fournisseur: None }),
+            ReponseCarte::Template(champ_mcp::ReponseTemplate {
+                enregistre: false,
+                template: None,
+                dossier: None,
+                remarque: None,
+            }),
         ]
     }
 
@@ -331,6 +461,47 @@ mod tests {
             })));
             assert!(!c.accepte(&ReponseCarte::Plafond(ReponsePlafond { releve: true })));
         }
+    }
+
+    #[test]
+    fn les_cartes_de_lot_et_de_voix_n_acceptent_que_leur_reponse() {
+        let lot = ContenuCarte::CoutLot(CarteCoutLot {
+            raison: None,
+            fournisseur: "f".into(),
+            nom_fournisseur: "F".into(),
+            modele: "m".into(),
+            nom_modele: "M".into(),
+            images: vec![],
+            total: Montant::ZERO,
+            depense_projet: Montant::ZERO,
+            depense_mois: Montant::ZERO,
+            plafond_projet: None,
+            plafond_mensuel: None,
+            dossier: "sources/genere/storyboard".into(),
+        });
+        let voix = ContenuCarte::ChoixVoix(CarteChoixVoix {
+            voix: vec![],
+            texte_essai: None,
+            preselection: None,
+        });
+        let r_lot = ReponseCarte::CoutLot(ReponseCoutLot {
+            generer: false,
+            gardees: vec![],
+        });
+        let r_voix = ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: None,
+            autres: true,
+        });
+        assert!(lot.accepte(&r_lot) && !lot.accepte(&r_voix));
+        assert!(voix.accepte(&r_voix) && !voix.accepte(&r_lot));
+        assert!(!lot.accepte(&ReponseCarte::Cout(ReponseCout {
+            generer: true,
+            son: None
+        })));
+        assert_eq!(
+            (lot.genre(), voix.genre()),
+            ("un coût de lot", "un choix de voix")
+        );
     }
 
     #[test]

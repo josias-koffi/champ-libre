@@ -392,6 +392,7 @@ async fn une_reponse_d_un_autre_genre_est_refusee() {
         validee: true,
         etapes_gardees: vec![],
         remarque: None,
+        retouches: vec![],
     });
     let e = c.agents.repondre(CLE, &carte.id, faux).unwrap_err();
     assert!(e.contains("ne correspond pas"), "{e}");
@@ -424,6 +425,7 @@ async fn proposer_plan_passe_par_le_vrai_serveur_mcp() {
         validee: true,
         etapes_gardees: vec![0, 2],
         remarque: Some("Plutôt court".into()),
+        retouches: vec![],
     };
     c.agents
         .repondre(CLE, &carte.id, ReponseCarte::Plan(reponse.clone()))
@@ -487,6 +489,7 @@ async fn le_scenario_demo_montre_toutes_les_cartes() {
         validee: true,
         etapes_gardees: vec![0, 1, 2, 3, 5],
         remarque: None,
+        retouches: vec![],
     };
     c.agents
         .repondre(

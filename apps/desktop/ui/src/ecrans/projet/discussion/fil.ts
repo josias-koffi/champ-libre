@@ -246,6 +246,7 @@ export function avancerGeneration(fil: Fil, p: PayloadGeneration): Fil {
     message: p.message,
     nom_fournisseur: p.nom_fournisseur,
     nom_modele: p.nom_modele,
+    lot: p.lot,
     fin: null,
   }
   const index = derniereGenerationEnCours(fil, p.usage)
@@ -273,6 +274,7 @@ export function finirGeneration(fil: Fil, p: PayloadGenerationFin): Fil {
     message: null,
     nom_fournisseur: p.nom_fournisseur,
     nom_modele: p.nom_modele,
+    lot: p.lot,
     fin,
   })
 }

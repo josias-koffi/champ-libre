@@ -25,7 +25,7 @@ origine: OrigineVersion,
  */
 note?: string, 
 /**
- * Vidéos produites, ajoutées au fur et à mesure du rendu.
+ * Vidéos et images produites, ajoutées au fur et à mesure du rendu.
  */
 fichiers: Array<FichierRendu>, 
 /**

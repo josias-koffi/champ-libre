@@ -50,7 +50,7 @@ describe('réduction du fil', () => {
     let fil = ajouterCarte([], CARTE)
     expect(ajouterCarte(fil, CARTE)).toHaveLength(1)
     expect(retirerCarte(fil, 'c1')[0]).toMatchObject({ etat: 'expiree' })
-    fil = reponduCarte(fil, 'c1', { type: 'plan', reponse: { validee: true, etapes_gardees: [0], remarque: null } })
+    fil = reponduCarte(fil, 'c1', { type: 'plan', reponse: { validee: true, etapes_gardees: [0], remarque: null, retouches: [] } })
     expect(retirerCarte(fil, 'c1')[0]).toMatchObject({ etat: 'repondue' })
   })
 

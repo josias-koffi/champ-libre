@@ -18,6 +18,8 @@ use crate::outils::{
 
 pub const FOURNISSEURS_LIRE: &str = "fournisseurs_lire";
 pub const GENERER: &str = "generer";
+pub const GENERER_LOT: &str = "generer_lot";
+pub const VOIX_PROPOSER: &str = "voix_proposer";
 
 /// Longueur maximale de la demande ou du texte à dire, en caractères.
 pub const TEXTE_GENERER_MAX: usize = 4000;
@@ -29,6 +31,14 @@ pub const IMAGES_REFERENCE_MAX: usize = 4;
 pub const NOM_FICHIER_MAX: usize = 80;
 /// Dossier où arrivent les fichiers générés.
 pub const DOSSIER_GENERE: &str = "sources/genere";
+/// Dossier d'un storyboard : `sources/genere/storyboard/01.png`, `02.png`… (`storyboard-2` si le premier existe).
+pub const DOSSIER_STORYBOARD: &str = "storyboard";
+/// Nombre maximal d'images d'un lot.
+pub const LOT_MAX: usize = 12;
+/// Nombre maximal de voix proposées d'un coup.
+pub const VOIX_PROPOSEES_MAX: usize = 5;
+/// Longueur maximale du texte d'essai d'une voix, en caractères.
+pub const TEXTE_ESSAI_MAX: usize = 300;
 
 const USAGES: [&str; 3] = ["video", "image", "voix"];
 const FORMATS: [&str; 4] = ["16:9", "9:16", "1:1", "4:5"];
@@ -104,7 +114,91 @@ pub struct DemandeGenerer {
     pub raison: Option<String>,
 }
 
-/// Les deux définitions d'outils, à la suite des autres dans `tools/list`.
+/// Une image d'un lot (une scène du storyboard).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ImageLot {
+    /// La demande de cette image.
+    pub texte: String,
+    /// Nom de fichier souhaité, sans extension ; sinon « 01 », « 02 »… selon le rang dans le lot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub nom: Option<String>,
+    /// Images de référence de cette image, chemins relatifs au dossier du projet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
+}
+
+/// Plusieurs images d'un coup : le storyboard d'un script (une carte de coût pour tout le lot).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DemandeLot {
+    pub images: Vec<ImageLot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub format: Option<Format>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub fournisseur: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub modele: Option<String>,
+    /// Pourquoi ce lot : affiché sur la carte de coût.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub raison: Option<String>,
+}
+
+impl DemandeLot {
+    /// La demande de l'image `i` comme une génération d'image seule (pour le choix du modèle, le devis,
+    /// la fiche et le journal).
+    pub fn demande(&self, i: usize) -> DemandeGenerer {
+        let image = &self.images[i];
+        DemandeGenerer {
+            usage: UsageGeneration::Image,
+            texte: image.texte.clone(),
+            fournisseur: self.fournisseur.clone(),
+            modele: self.modele.clone(),
+            duree_s: None,
+            son: None,
+            format: self.format,
+            voix: None,
+            images: image.images.clone(),
+            nom: image.nom.clone(),
+            raison: self.raison.clone(),
+        }
+    }
+}
+
+/// Une voix proposée par l'agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct VoixProposee {
+    /// Fournisseur (identifiant, ou nom : « gemini », « Google Gemini TTS »).
+    pub fournisseur: String,
+    /// Nom de la voix chez ce fournisseur (ex. « Algieba »).
+    pub voix: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub modele: Option<String>,
+    /// Pourquoi cette voix : affiché sous son nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub pourquoi: Option<String>,
+}
+
+/// Des voix à écouter et à choisir (aucune génération côté agent).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct PropositionVoix {
+    pub voix: Vec<VoixProposee>,
+    /// Phrase dite à l'écoute ; sinon une phrase d'essai par défaut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub texte_essai: Option<String>,
+}
+
+/// Les quatre définitions d'outils, à la suite des autres dans `tools/list`.
 pub fn definitions() -> Vec<Value> {
     vec![
         json!({
@@ -160,6 +254,94 @@ pub fn definitions() -> Vec<Value> {
                     "raison": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Pourquoi cette génération : affichée sur la carte de coût."}
                 },
                 "required": ["usage", "texte"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": GENERER_LOT,
+            "description": "Génère plusieurs images d'un coup : le storyboard d'un script (une image par scène), \
+                dans la direction artistique de la marque si le projet en a une. La personne voit UNE seule \
+                carte de coût pour tout le lot : chaque image avec sa demande et son prix, le total ; elle \
+                décoche les images qu'elle ne veut pas, puis valide. Une génération payante attend toujours \
+                son oui, quel que soit son niveau d'autonomie. Même clé et même modèle pour tout le lot \
+                (choisis comme pour « generer »). \
+                Appelle d'abord fournisseurs_lire pour connaître les prix, et propose toujours la voie gratuite \
+                en parallèle (images tirées de ses sources, composition locale). Si elle refuse ou décoche \
+                tout, passe à la voie gratuite sans insister. Si le plafond du projet ou du mois est atteint, \
+                c'est bloqué : seule la personne peut le relever. \
+                Les images sont générées une à une, la personne voit l'avancement (« Image 2 sur 5 ») et peut \
+                arrêter : le reste n'est alors ni généré ni payé. La réponse donne le chemin de chaque image \
+                obtenue (sources/genere/storyboard/01.png, 02.png…, le numéro est le rang de la scène dans ta \
+                liste), ce qui a été décoché, ce qui a échoué ou n'a pas été lancé. Écris dans chaque demande \
+                ce qu'on voit (sujet, cadrage, lumière, ambiance) sans répéter la charte, et garde le même \
+                style d'une image à l'autre. Pas de projet ouvert : pas de storyboard.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "images": {
+                        "type": "array", "minItems": 1, "maxItems": LOT_MAX,
+                        "description": "Une entrée par image, dans l'ordre des scènes (1 à 12).",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "texte": {"type": "string", "maxLength": TEXTE_GENERER_MAX, "description": "La demande de cette image."},
+                                "nom": {"type": "string", "maxLength": NOM_FICHIER_MAX, "description": "Nom de fichier souhaité, sans extension (lettres, chiffres, « - » et « _ »). Sinon « 01 », « 02 »…"},
+                                "images": {
+                                    "type": "array", "maxItems": IMAGES_REFERENCE_MAX,
+                                    "items": {"type": "string", "maxLength": LONGUEUR_MAX},
+                                    "description": "Images de référence de cette image, chemins relatifs au projet, sans « .. » (ex. « sources/visage.png »)."
+                                }
+                            },
+                            "required": ["texte"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "format": {"type": "string", "enum": FORMATS, "description": "Format de toutes les images."},
+                    "fournisseur": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Sinon, l'app choisit selon les préférences du projet et les clés présentes."},
+                    "modele": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Modèle du fournisseur (tel que fournisseurs_lire le donne)."},
+                    "raison": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Pourquoi ce lot : affichée sur la carte de coût."}
+                },
+                "required": ["images"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
+            "name": VOIX_PROPOSER,
+            "description": "Propose à la personne jusqu'à 5 voix à écouter, avant de générer une voix off. \
+                Elle voit une carte « Choisis une voix » : chaque voix avec un bouton « Écouter » (environ \
+                5 secondes ; l'écoute payante montre son prix et demande son accord, la gratuite ou déjà \
+                entendue ne coûte rien), la voix de la marque présélectionnée si le projet en a une, puis \
+                « Choisir cette voix » ou « Aucune, propose d'autres voix ». Rend la voix choisie \
+                (fournisseur, voix, modèle) ou la demande d'autres voix ; attend la personne sans limite de \
+                temps. Rien n'est généré par cet outil : après le choix, génère la voix off avec « generer » \
+                (usage « voix », avec cette voix), qui montrera son propre prix. \
+                Appelle d'abord fournisseurs_lire (usage « voix ») pour connaître les fournisseurs, leurs \
+                voix et leurs prix ; mets une voix gratuite dans la liste quand il y en a une. Donne en \
+                « pourquoi » une phrase courte par voix (ton, rythme). Pour le texte d'essai, prends par défaut \
+                une phrase de ton script, la personne entend ainsi la voix sur ce qu'elle dira. Tu proposes, \
+                la personne décide : si elle demande d'autres voix, propose-en d'autres, sans répéter celles \
+                qu'elle a déjà écoutées.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "voix": {
+                        "type": "array", "minItems": 1, "maxItems": VOIX_PROPOSEES_MAX,
+                        "description": "Les voix à écouter (1 à 5).",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "fournisseur": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Fournisseur de la voix, tel que fournisseurs_lire le donne (ex. « gemini »)."},
+                                "voix": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Nom de la voix chez ce fournisseur (ex. « Algieba »)."},
+                                "modele": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Modèle de voix du fournisseur ; sinon le moins cher."},
+                                "pourquoi": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Pourquoi cette voix, en une phrase."}
+                            },
+                            "required": ["fournisseur", "voix"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "texte_essai": {"type": "string", "maxLength": TEXTE_ESSAI_MAX, "description": "La phrase dite à l'écoute (300 caractères au plus). Par défaut, une phrase de ton script."}
+                },
+                "required": ["voix"],
                 "additionalProperties": false
             }
         }),
@@ -220,6 +402,44 @@ fn nom_portable(nom: &str) -> bool {
         && nom
             .chars()
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Les images de référence (`images`) : chemins relatifs au projet, sans doublon.
+fn chemins_references(obj: &Map<String, Value>, ctx_outil: &str) -> Result<Vec<String>, String> {
+    let mut images: Vec<String> = Vec::new();
+    match obj.get("images") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) if a.len() > IMAGES_REFERENCE_MAX => {
+            return Err(format!(
+            "{ctx_outil} : {} images de référence, c'est trop (au plus {IMAGES_REFERENCE_MAX}).",
+            a.len()
+        ))
+        }
+        Some(Value::Array(a)) => {
+            for (i, v) in a.iter().enumerate() {
+                let ctx = format!("{ctx_outil}, image {}", i + 1);
+                let chemin = v
+                    .as_str()
+                    .map(str::trim)
+                    .filter(|c| !c.is_empty() && c.chars().count() <= LONGUEUR_MAX)
+                    .ok_or_else(|| {
+                        format!(
+                            "{ctx} : doit être un chemin (texte) d'au plus {LONGUEUR_MAX} caractères."
+                        )
+                    })?;
+                valider_chemin(chemin, &ctx)?;
+                if !images.iter().any(|x| x == chemin) {
+                    images.push(chemin.to_string());
+                }
+            }
+        }
+        Some(_) => {
+            return Err(format!(
+                "{ctx_outil} : « images » doit être une liste de chemins."
+            ))
+        }
+    }
+    Ok(images)
 }
 
 fn duree(obj: &Map<String, Value>, ctx: &str) -> Result<Option<f64>, String> {
@@ -311,35 +531,7 @@ pub fn decoder_generer(arguments: &Value) -> Result<DemandeGenerer, String> {
             "{C} : « voix » ne sert que pour une voix, retire-le."
         ));
     }
-    let mut images: Vec<String> = Vec::new();
-    match obj.get("images") {
-        None | Some(Value::Null) => {}
-        Some(Value::Array(a)) if a.len() > IMAGES_REFERENCE_MAX => {
-            return Err(format!(
-                "{C} : {} images de référence, c'est trop (au plus {IMAGES_REFERENCE_MAX}).",
-                a.len()
-            ))
-        }
-        Some(Value::Array(a)) => {
-            for (i, v) in a.iter().enumerate() {
-                let ctx = format!("{C}, image {}", i + 1);
-                let chemin = v
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|c| !c.is_empty() && c.chars().count() <= LONGUEUR_MAX)
-                    .ok_or_else(|| {
-                        format!(
-                            "{ctx} : doit être un chemin (texte) d'au plus {LONGUEUR_MAX} caractères."
-                        )
-                    })?;
-                valider_chemin(chemin, &ctx)?;
-                if !images.iter().any(|x| x == chemin) {
-                    images.push(chemin.to_string());
-                }
-            }
-        }
-        Some(_) => return Err(format!("{C} : « images » doit être une liste de chemins.")),
-    }
+    let images = chemins_references(obj, C)?;
     if !images.is_empty() && usage == UsageGeneration::Voix {
         return Err(format!(
             "{C} : « images » ne sert pas pour une voix, retire-le."
@@ -366,6 +558,129 @@ pub fn decoder_generer(arguments: &Value) -> Result<DemandeGenerer, String> {
         images,
         nom,
         raison: texte_optionnel(obj, "raison", C, LONGUEUR_NOTE_MAX)?,
+    })
+}
+
+/// Décode `generer_lot`.
+pub fn decoder_lot(arguments: &Value) -> Result<DemandeLot, String> {
+    const C: &str = GENERER_LOT;
+    let obj = objet(arguments, C)?;
+    inconnus(
+        obj,
+        &["images", "format", "fournisseur", "modele", "raison"],
+        C,
+    )?;
+    let liste = match obj.get("images") {
+        None | Some(Value::Null) => {
+            return Err(format!(
+                "{C} : le champ « images » est obligatoire (1 à {LOT_MAX} images)."
+            ))
+        }
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(format!("{C} : « images » doit être une liste d'images.")),
+    };
+    if liste.is_empty() || liste.len() > LOT_MAX {
+        return Err(format!(
+            "{C} : {} images, il en faut de 1 à {LOT_MAX}. Pour un plus long storyboard, fais plusieurs lots.",
+            liste.len()
+        ));
+    }
+    let mut images: Vec<ImageLot> = Vec::with_capacity(liste.len());
+    for (i, v) in liste.iter().enumerate() {
+        let ctx = format!("{C}, image {}", i + 1);
+        let o = objet(v, &ctx)?;
+        inconnus(o, &["texte", "nom", "images"], &ctx)?;
+        let texte = texte_requis(o, "texte", &ctx, TEXTE_GENERER_MAX)?;
+        let nom = texte_optionnel(o, "nom", &ctx, NOM_FICHIER_MAX)?;
+        if let Some(n) = &nom {
+            if !nom_portable(n) {
+                return Err(format!(
+                    "{ctx} : « nom » doit être un nom de fichier portable sans extension : lettres, chiffres, \
+                     « - » et « _ » seulement, et pas un nom réservé de Windows (CON, NUL, COM1…). Reçu : « {n} »."
+                ));
+            }
+            if images
+                .iter()
+                .any(|x| x.nom.as_deref().is_some_and(|y| y.eq_ignore_ascii_case(n)))
+            {
+                return Err(format!(
+                    "{ctx} : le nom « {n} » est déjà pris par une autre image du lot."
+                ));
+            }
+        }
+        images.push(ImageLot {
+            texte,
+            nom,
+            images: chemins_references(o, &ctx)?,
+        });
+    }
+    let format = match obj.get("format") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .filter(|t| FORMATS.contains(t))
+                .and_then(|t| serde_json::from_value(Value::String(t.to_string())).ok())
+                .ok_or_else(|| {
+                    format!("{C} : « format » doit être l'un de {}.", FORMATS.join(", "))
+                })?,
+        ),
+    };
+    Ok(DemandeLot {
+        images,
+        format,
+        fournisseur: texte_optionnel(obj, "fournisseur", C, LONGUEUR_MAX)?,
+        modele: texte_optionnel(obj, "modele", C, LONGUEUR_MAX)?,
+        raison: texte_optionnel(obj, "raison", C, LONGUEUR_NOTE_MAX)?,
+    })
+}
+
+/// Décode `voix_proposer`.
+pub fn decoder_voix(arguments: &Value) -> Result<PropositionVoix, String> {
+    const C: &str = VOIX_PROPOSER;
+    let obj = objet(arguments, C)?;
+    inconnus(obj, &["voix", "texte_essai"], C)?;
+    let liste = match obj.get("voix") {
+        None | Some(Value::Null) => {
+            return Err(format!(
+                "{C} : le champ « voix » est obligatoire (1 à {VOIX_PROPOSEES_MAX} voix)."
+            ))
+        }
+        Some(Value::Array(a)) => a,
+        Some(_) => return Err(format!("{C} : « voix » doit être une liste de voix.")),
+    };
+    if liste.is_empty() || liste.len() > VOIX_PROPOSEES_MAX {
+        return Err(format!(
+            "{C} : {} voix, il en faut de 1 à {VOIX_PROPOSEES_MAX}.",
+            liste.len()
+        ));
+    }
+    let mut voix: Vec<VoixProposee> = Vec::with_capacity(liste.len());
+    for (i, v) in liste.iter().enumerate() {
+        let ctx = format!("{C}, voix {}", i + 1);
+        let o = objet(v, &ctx)?;
+        inconnus(o, &["fournisseur", "voix", "modele", "pourquoi"], &ctx)?;
+        let proposee = VoixProposee {
+            fournisseur: texte_requis(o, "fournisseur", &ctx, LONGUEUR_MAX)?,
+            voix: texte_requis(o, "voix", &ctx, LONGUEUR_MAX)?,
+            modele: texte_optionnel(o, "modele", &ctx, LONGUEUR_MAX)?,
+            pourquoi: texte_optionnel(o, "pourquoi", &ctx, LONGUEUR_NOTE_MAX)?,
+        };
+        let doublon = voix.iter().any(|x| {
+            x.fournisseur.eq_ignore_ascii_case(&proposee.fournisseur)
+                && x.voix.eq_ignore_ascii_case(&proposee.voix)
+                && x.modele == proposee.modele
+        });
+        if doublon {
+            return Err(format!(
+                "{ctx} : « {} » ({}) est déjà dans la liste.",
+                proposee.voix, proposee.fournisseur
+            ));
+        }
+        voix.push(proposee);
+    }
+    Ok(PropositionVoix {
+        voix,
+        texte_essai: texte_optionnel(obj, "texte_essai", C, TEXTE_ESSAI_MAX)?,
     })
 }
 
@@ -432,6 +747,122 @@ pub fn texte_echec(message: &str) -> String {
     )
 }
 
+/// Ce qu'un lot d'images a donné, pour la réponse à l'agent. Les rangs sont ceux de la liste de l'agent,
+/// à partir de 1.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BilanLot {
+    /// Rang et chemin (relatif au projet) de chaque image obtenue.
+    pub obtenues: Vec<(usize, String)>,
+    /// Images que la personne a décochées.
+    pub decochees: Vec<usize>,
+    /// Rang et raison de chaque échec.
+    pub echouees: Vec<(usize, String)>,
+    /// Images gardées mais pas lancées parce que la personne a arrêté.
+    pub non_lancees: Vec<usize>,
+    /// La personne a arrêté le lot.
+    pub arrete: bool,
+    /// Nombre d'images de la demande.
+    pub total: usize,
+    /// Ce qui a été compté.
+    pub depense: Montant,
+    /// « Modèle (Fournisseur) ».
+    pub modele: String,
+}
+
+fn rangs(r: &[usize]) -> String {
+    r.iter()
+        .map(usize::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// La réponse de `generer_lot` quand au moins une image a été tentée.
+pub fn texte_lot(b: &BilanLot) -> String {
+    let prix = if b.depense == Montant::ZERO {
+        "gratuit".to_string()
+    } else {
+        format!("{} dépensés", b.depense.texte())
+    };
+    let mut t = format!(
+        "Storyboard : {} image(s) sur {} générée(s) avec {} ({prix}).",
+        b.obtenues.len(),
+        b.total,
+        b.modele
+    );
+    if !b.obtenues.is_empty() {
+        t.push_str(" Fichiers :");
+        for (rang, chemin) in &b.obtenues {
+            t.push_str(&format!(" image {rang} : {chemin} ;"));
+        }
+        t.pop();
+        t.push('.');
+    }
+    if !b.decochees.is_empty() {
+        t.push_str(&format!(
+            " La personne a décoché les images {} : elle ne les veut pas, ne les génère pas à sa place.",
+            rangs(&b.decochees)
+        ));
+    }
+    for (rang, message) in &b.echouees {
+        let raison = message.trim().trim_end_matches('.');
+        t.push_str(&format!(" L'image {rang} a échoué : {raison}."));
+    }
+    if b.arrete {
+        t.push_str(" La personne a arrêté le lot");
+        if b.non_lancees.is_empty() {
+            t.push('.');
+        } else {
+            t.push_str(&format!(
+                " : les images {} n'ont ni été générées ni payées. Ne les relance pas ; demande-lui ce qu'elle préfère.",
+                rangs(&b.non_lancees)
+            ));
+        }
+    }
+    if !b.obtenues.is_empty() {
+        t.push_str(" Utilise ces chemins dans la composition.");
+    }
+    if !b.echouees.is_empty() {
+        t.push_str(
+            " Dis-lui ce qui a échoué et propose la voie gratuite ; ne relance pas de génération payante sans son accord.",
+        );
+    }
+    t
+}
+
+/// La personne a décoché toutes les images : rien n'est généré.
+pub fn texte_lot_vide() -> String {
+    "La personne a décoché toutes les images du storyboard : rien n'a été généré ni dépensé. Propose la \
+     voie gratuite (images tirées de ses sources, composition locale) sans insister, et ne redemande pas \
+     ce lot."
+        .to_string()
+}
+
+/// La personne a choisi une voix.
+pub fn texte_voix_choisie(
+    nom_fournisseur: &str,
+    fournisseur: &str,
+    voix: &str,
+    modele: Option<&str>,
+) -> String {
+    let modele_txt = modele.map(|m| format!(", modèle {m}")).unwrap_or_default();
+    let appel = modele
+        .map(|m| format!(", modele « {m} »"))
+        .unwrap_or_default();
+    format!(
+        "La personne a choisi la voix « {voix} » ({nom_fournisseur}{modele_txt}). Rien n'a été généré. \
+         Pour la voix off, appelle « generer » avec usage « voix », fournisseur « {fournisseur} », \
+         voix « {voix} »{appel} : la carte de coût montrera le prix."
+    )
+}
+
+/// La personne ne retient aucune des voix proposées.
+pub fn texte_autres_voix() -> String {
+    "La personne ne retient aucune de ces voix et demande d'autres propositions : rappelle « voix_proposer » \
+     avec d'autres voix (pas celles-ci), éventuellement un autre ton ou un autre fournisseur, dont une \
+     voix gratuite s'il y en a."
+        .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,7 +891,10 @@ mod tests {
     fn definitions_presentes() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
-        assert_eq!(noms, [FOURNISSEURS_LIRE, GENERER]);
+        assert_eq!(
+            noms,
+            [FOURNISSEURS_LIRE, GENERER, GENERER_LOT, VOIX_PROPOSER]
+        );
         assert_eq!(d[1]["inputSchema"]["required"], json!(["usage", "texte"]));
         assert_eq!(
             d[0]["inputSchema"]["properties"]["usage"]["enum"],
@@ -679,5 +1113,185 @@ mod tests {
         let t = texte_annulee();
         assert!(t.contains("arrêté") && t.contains("Ne la relance pas"));
         assert!(texte_echec("fournisseur indisponible.").contains("voie gratuite"));
+    }
+    // --- generer_lot et voix_proposer ---------------------------------------------------------------
+
+    fn lot_valide() -> Value {
+        json!({
+            "images": [
+                {"texte": "Scène 1 : le phare à l'aube.", "nom": "phare"},
+                {"texte": "Scène 2 : la mer.", "images": ["sources/mer.png", "sources/mer.png"]},
+                {"texte": "Scène 3 : le port."}
+            ],
+            "format": "16:9",
+            "fournisseur": "fal",
+            "modele": "flux",
+            "raison": "Storyboard du script."
+        })
+    }
+
+    fn erreur_lot(args: Value) -> String {
+        AppelOutil::decoder(GENERER_LOT, &args).unwrap_err()
+    }
+
+    #[test]
+    fn lot_valide_et_aller_retour() {
+        let a = AppelOutil::decoder(GENERER_LOT, &lot_valide()).unwrap();
+        let AppelOutil::GenererLot(l) = &a else {
+            panic!("mauvais outil")
+        };
+        assert_eq!(l.images.len(), 3);
+        assert_eq!(l.images[0].nom.as_deref(), Some("phare"));
+        assert_eq!(l.images[1].images, ["sources/mer.png"]);
+        assert_eq!(l.format, Some(Format::Paysage));
+        assert_eq!(a.nom(), GENERER_LOT);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let d = l.demande(1);
+        assert_eq!(d.usage, UsageGeneration::Image);
+        assert_eq!(d.texte, "Scène 2 : la mer.");
+        assert_eq!(d.fournisseur.as_deref(), Some("fal"));
+        assert_eq!(d.format, Some(Format::Paysage));
+        assert_eq!(d.images, ["sources/mer.png"]);
+        assert_eq!(d.raison.as_deref(), Some("Storyboard du script."));
+    }
+
+    #[test]
+    fn lot_bornes_et_erreurs() {
+        assert!(erreur_lot(json!({})).contains("« images » est obligatoire"));
+        assert!(erreur_lot(json!({"images": []})).contains("de 1 à 12"));
+        let trop: Vec<Value> = (0..=LOT_MAX)
+            .map(|i| json!({"texte": format!("{i}")}))
+            .collect();
+        assert!(erreur_lot(json!({"images": trop})).contains("de 1 à 12"));
+        let juste: Vec<Value> = (0..LOT_MAX)
+            .map(|i| json!({"texte": format!("{i}")}))
+            .collect();
+        assert!(AppelOutil::decoder(GENERER_LOT, &json!({"images": juste})).is_ok());
+        assert!(erreur_lot(json!({"images": "a"})).contains("liste"));
+        assert!(erreur_lot(json!({"images": [{"nom": "a"}]})).contains("image 1"));
+        assert!(erreur_lot(json!({"images": [{"texte": " "}]})).contains("vide"));
+        assert!(
+            erreur_lot(json!({"images": [{"texte": "a", "duree_s": 3}]})).contains("champ inconnu")
+        );
+        assert!(
+            erreur_lot(json!({"images": [{"texte": "a", "nom": "a.png"}]})).contains("portable")
+        );
+        assert!(
+            erreur_lot(json!({"images": [{"texte": "a", "images": ["../x.png"]}]}))
+                .contains("chemin relatif")
+        );
+        assert!(erreur_lot(json!({"images": [{"texte": "a"}], "format": "2:1"})).contains("16:9"));
+        assert!(
+            erreur_lot(json!({"images": [{"texte": "a"}], "usage": "image"}))
+                .contains("champ inconnu « usage »")
+        );
+        let doublon = json!({"images": [{"texte": "a", "nom": "x"}, {"texte": "b", "nom": "X"}]});
+        assert!(erreur_lot(doublon).contains("déjà pris"));
+    }
+
+    fn voix_valide() -> Value {
+        json!({
+            "voix": [
+                {"fournisseur": "gemini", "voix": "Algieba", "pourquoi": "Chaude et posée."},
+                {"fournisseur": "gemini", "voix": "Puck", "modele": "gemini-tts"},
+                {"fournisseur": "openai", "voix": "Ash"}
+            ],
+            "texte_essai": "Bienvenue dans cette formation."
+        })
+    }
+
+    fn erreur_voix(args: Value) -> String {
+        AppelOutil::decoder(VOIX_PROPOSER, &args).unwrap_err()
+    }
+
+    #[test]
+    fn voix_valide_et_aller_retour() {
+        let a = AppelOutil::decoder(VOIX_PROPOSER, &voix_valide()).unwrap();
+        let AppelOutil::VoixProposer(p) = &a else {
+            panic!("mauvais outil")
+        };
+        assert_eq!(p.voix.len(), 3);
+        assert_eq!(p.voix[0].pourquoi.as_deref(), Some("Chaude et posée."));
+        assert_eq!(p.voix[1].modele.as_deref(), Some("gemini-tts"));
+        assert_eq!(
+            p.texte_essai.as_deref(),
+            Some("Bienvenue dans cette formation.")
+        );
+        assert_eq!(a.nom(), VOIX_PROPOSER);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let seule = json!({"voix": [{"fournisseur": "gemini", "voix": "Algieba"}]});
+        let a = AppelOutil::decoder(VOIX_PROPOSER, &seule).unwrap();
+        assert_eq!(a.arguments(), seule);
+    }
+
+    #[test]
+    fn voix_bornes_et_erreurs() {
+        assert!(erreur_voix(json!({})).contains("« voix » est obligatoire"));
+        assert!(erreur_voix(json!({"voix": []})).contains("de 1 à 5"));
+        let six: Vec<Value> = (0..=VOIX_PROPOSEES_MAX)
+            .map(|i| json!({"fournisseur": "g", "voix": format!("v{i}")}))
+            .collect();
+        assert!(erreur_voix(json!({"voix": six})).contains("de 1 à 5"));
+        assert!(erreur_voix(json!({"voix": [{"voix": "A"}]}))
+            .contains("« fournisseur » est obligatoire"));
+        assert!(erreur_voix(json!({"voix": [{"fournisseur": "g"}]}))
+            .contains("« voix » est obligatoire"));
+        assert!(
+            erreur_voix(json!({"voix": [{"fournisseur": "g", "voix": "A", "x": 1}]}))
+                .contains("champ inconnu")
+        );
+        let doublon =
+            json!({"voix": [{"fournisseur": "g", "voix": "A"}, {"fournisseur": "G", "voix": "a"}]});
+        assert!(erreur_voix(doublon).contains("déjà dans la liste"));
+        let long = "x".repeat(TEXTE_ESSAI_MAX + 1);
+        let a = json!({"voix": [{"fournisseur": "g", "voix": "A"}], "texte_essai": long});
+        assert!(erreur_voix(a).contains("dépasse"));
+        let ok = "x".repeat(TEXTE_ESSAI_MAX);
+        let a = json!({"voix": [{"fournisseur": "g", "voix": "A"}], "texte_essai": ok});
+        assert!(AppelOutil::decoder(VOIX_PROPOSER, &a).is_ok());
+    }
+
+    #[test]
+    fn textes_lot_et_voix() {
+        let b = BilanLot {
+            obtenues: vec![
+                (1, "sources/genere/storyboard/01.png".into()),
+                (3, "sources/genere/storyboard/03.png".into()),
+            ],
+            decochees: vec![2],
+            echouees: vec![(4, "fournisseur indisponible.".into())],
+            non_lancees: vec![5],
+            arrete: true,
+            total: 5,
+            depense: Montant::depuis_dollars(0.16),
+            modele: "Flux (fal)".into(),
+        };
+        let t = texte_lot(&b);
+        assert!(
+            t.contains("2 image(s) sur 5") && t.contains("0,16 $"),
+            "{t}"
+        );
+        assert!(
+            t.contains("image 1 : sources/genere/storyboard/01.png"),
+            "{t}"
+        );
+        assert!(t.contains("décoché les images 2"), "{t}");
+        assert!(
+            t.contains("L'image 4 a échoué : fournisseur indisponible."),
+            "{t}"
+        );
+        assert!(
+            t.contains("arrêté le lot") && t.contains("images 5 n'ont ni été générées ni payées"),
+            "{t}"
+        );
+        assert!(texte_lot_vide().contains("décoché toutes"));
+        let t = texte_voix_choisie("Gemini", "gemini", "Algieba", Some("Gemini TTS"));
+        assert!(
+            t.contains("« Algieba »")
+                && t.contains("fournisseur « gemini »")
+                && t.contains("Rien n'a été généré"),
+            "{t}"
+        );
+        assert!(texte_autres_voix().contains("d'autres voix"));
     }
 }

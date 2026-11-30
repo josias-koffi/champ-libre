@@ -9,7 +9,9 @@ use std::time::Duration;
 use champ_agent::{CommandeAgent, EvenementAgent, FinDeTour};
 use champ_core::budget::{self, Montant, StatutCout};
 use champ_core::projet::{self, Autonomie};
-use champ_libre_lib::cartes::{Carte, ContenuCarte, ReponseCarte, ReponseCout};
+use champ_libre_lib::cartes::{
+    Carte, ContenuCarte, ReponseCarte, ReponseChoixVoix, ReponseCout, ReponseCoutLot,
+};
 use champ_libre_lib::fournisseurs::EtatFournisseurs;
 use champ_libre_lib::sessions::{
     ConfigAgents, EtapeGeneration, EtatAgents, IssueGeneration, Sortie,
@@ -181,6 +183,26 @@ const SCENARIOS: &[(&str, &str)] = &[
           { "dire": "IMAGE=[{{mcp}}] " },
           { "mcp": { "serveur": "champ", "outil": "generer", "arguments": { "usage": "video", "texte": "Un phare", "duree_s": 4, "son": true, "nom": "phare" } } },
           { "dire": "VIDEO=[{{mcp}}]" }
+        ] ] }"#,
+    ),
+    (
+        "generer-lot",
+        r#"{ "mode_initial": "default", "tours": [ [
+          { "mcp": { "serveur": "champ", "outil": "generer_lot", "arguments": { "images": [
+            { "texte": "Scène 1 : un phare" }, { "texte": "Scène 2 : la mer" }, { "texte": "Scène 3 : le port" }
+          ] } } },
+          { "dire": "LOT=[{{mcp}}] " },
+          { "mcp": { "serveur": "champ", "outil": "generer_lot", "arguments": { "images": [] } } },
+          { "dire": "VIDE=[{{mcp}}]" }
+        ] ] }"#,
+    ),
+    (
+        "voix-proposer",
+        r#"{ "mode_initial": "default", "tours": [ [
+          { "mcp": { "serveur": "champ", "outil": "voix_proposer", "arguments": {
+            "voix": [ { "fournisseur": "gemini", "voix": "Algieba", "pourquoi": "Posée." }, { "fournisseur": "gemini", "voix": "Puck" } ],
+            "texte_essai": "Bienvenue." } } },
+          { "dire": "VOIX=[{{mcp}}]" }
         ] ] }"#,
     ),
     (
@@ -472,5 +494,66 @@ async fn scenario_generer_carte_refusee_composition_sans_image() {
     );
     assert!(html.contains("Bureau au lever du soleil"));
     assert!(c.texte().contains("Pas d'image générée"));
+    c.fermer().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn generer_lot_de_bout_en_bout_avec_une_image_decochee() {
+    let mut c = cadre("generer-lot", Options::default());
+    c.agents.envoyer(CLE, &c.projet, "Storyboard", &[]).unwrap();
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::CoutLot(lot) = &carte.contenu else {
+        panic!("carte de coût de lot attendue : {:?}", carte.contenu)
+    };
+    assert_eq!(lot.images.len(), 3);
+    assert_eq!(lot.total, Montant(90_000));
+    c.agents
+        .repondre(
+            CLE,
+            &carte.id,
+            ReponseCarte::CoutLot(ReponseCoutLot {
+                generer: true,
+                gardees: vec![0, 2],
+            }),
+        )
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+    let lot = c.recu("LOT");
+    assert!(lot.contains("2 image(s) sur 3"), "{lot}");
+    assert!(lot.contains("sources/genere/storyboard/03.png"), "{lot}");
+    assert!(c.recu("VIDE").contains("de 1 à 12"));
+    assert!(c.projet.join("sources/genere/storyboard/01.png").is_file());
+    assert!(!c.projet.join("sources/genere/storyboard/02.png").exists());
+    assert_eq!(budget::lire_journal(&c.projet).len(), 2);
+    c.fermer().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voix_proposer_de_bout_en_bout() {
+    let mut c = cadre("voix-proposer", Options::default());
+    c.agents.envoyer(CLE, &c.projet, "Une voix", &[]).unwrap();
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::ChoixVoix(v) = &carte.contenu else {
+        panic!("carte de choix de voix attendue : {:?}", carte.contenu)
+    };
+    assert_eq!(v.voix.len(), 2);
+    assert_eq!(v.texte_essai.as_deref(), Some("Bienvenue."));
+    c.agents
+        .repondre(
+            CLE,
+            &carte.id,
+            ReponseCarte::ChoixVoix(ReponseChoixVoix {
+                choix: Some(0),
+                autres: false,
+            }),
+        )
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+    let t = c.recu("VOIX");
+    assert!(
+        t.contains("« Algieba »") && t.contains("Rien n'a été généré"),
+        "{t}"
+    );
+    assert!(budget::lire_journal(&c.projet).is_empty());
     c.fermer().await;
 }

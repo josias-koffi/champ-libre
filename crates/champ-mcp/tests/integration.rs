@@ -65,6 +65,7 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                     validee: true,
                     etapes_gardees: vec![0, 2],
                     remarque: None,
+                    retouches: vec![],
                 }
                 .texte()),
                 AppelOutil::DemanderChoix(d) => Ok(ReponseChoix {
@@ -79,8 +80,14 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                 AppelOutil::MarqueLire => Ok("Le projet n'a pas de marque.".into()),
                 AppelOutil::MarqueProposer(_) => Ok("Fiche validée.".into()),
                 AppelOutil::RegleProposer(_) => Ok("Règle retenue.".into()),
+                AppelOutil::TemplateLire(_) => {
+                    Ok("Le projet n'est pas parti d'un template.".into())
+                }
+                AppelOutil::TemplateProposer(_) => Ok("Template enregistré.".into()),
                 AppelOutil::FournisseursLire(_) => Ok("Voie gratuite : composer en local.".into()),
                 AppelOutil::Generer(_) => Ok("Génération terminée.".into()),
+                AppelOutil::GenererLot(_) => Ok("Storyboard terminé.".into()),
+                AppelOutil::VoixProposer(_) => Ok("Voix choisie.".into()),
             }
         })
     })
@@ -169,8 +176,12 @@ async fn initialize_ping_liste_et_notification() {
             "marque_lire",
             "marque_proposer",
             "regle_proposer",
+            "template_lire",
+            "template_proposer",
             "fournisseurs_lire",
-            "generer"
+            "generer",
+            "generer_lot",
+            "voix_proposer"
         ]
     );
 

@@ -49,12 +49,13 @@ use champ_core::marques::{
 use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
 use champ_mcp::fournisseurs::{
-    texte_annulee, texte_bloque, texte_echec, texte_faire_sans, texte_refus, texte_reussite,
+    texte_annulee, texte_autres_voix, texte_bloque, texte_echec, texte_faire_sans, texte_lot,
+    texte_lot_vide, texte_refus, texte_reussite, texte_voix_choisie, BilanLot,
 };
 use champ_mcp::{
-    AppelOutil, DemandeApercu, DemandeChoix, DemandeGenerer, DemandeRegle, DemandeRendre,
-    GenreDemande, Gestionnaire, OptionChoix, PropositionMarque, QualiteDemandee, Relais,
-    SousTitresDemandes, UsageGeneration,
+    AppelOutil, DemandeApercu, DemandeChoix, DemandeGenerer, DemandeLot, DemandeRegle,
+    DemandeRendre, GenreDemande, Gestionnaire, OptionChoix, PropositionMarque, PropositionPlan,
+    PropositionVoix, QualiteDemandee, Relais, ReponsePlan, SousTitresDemandes, UsageGeneration,
 };
 use champ_providers::{Annulation, Avancement, Etape as EtapeFournisseur};
 use champ_render::rendu::{
@@ -66,7 +67,8 @@ use tokio::sync::{oneshot, watch};
 
 use crate::agent::{etat_agent, Detection, EtatAgent};
 use crate::cartes::{
-    Carte, CarteCleManquante, CarteCout, CartePlafond, ContenuCarte, ReponseCarte,
+    Carte, CarteCleManquante, CarteCout, CarteCoutLot, CartePlafond, ContenuCarte, ImageCoutLot,
+    ReponseCarte,
 };
 use crate::discussion::{
     self, texte_pour_agent, texte_sans_mot, valider_fichiers, ContenuEntree, EntreeDiscussion,
@@ -213,6 +215,18 @@ pub struct PayloadGeneration {
     pub modele: String,
     /// Nom à afficher.
     pub nom_modele: String,
+    /// Quelle image d'un lot (« Image 2 sur 5 ») ; absent pour une génération seule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lot: Option<IndiceLot>,
+}
+
+/// Où en est un lot d'images : la `rang`-ième des `total` images gardées (à partir de 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct IndiceLot {
+    pub rang: usize,
+    pub total: usize,
 }
 
 /// Comment une génération s'est terminée.
@@ -250,6 +264,10 @@ pub struct PayloadGenerationFin {
     pub modele: String,
     /// Nom à afficher.
     pub nom_modele: String,
+    /// Quelle image d'un lot ; absent pour une génération seule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub lot: Option<IndiceLot>,
 }
 
 /// Où en est l'installation de l'adaptateur de l'agent.
@@ -679,21 +697,47 @@ impl ProjetEtat {
                     sources.as_ref().map(|m| (m, self.cle.as_str())),
                 )
             }
-            AppelOutil::ProposerPlan(plan) => match self.demander(ContenuCarte::Plan(plan)).await {
-                Some(ReponseCarte::Plan(r)) => Ok(r.texte()),
-                _ => Err(ANNULE.to_string()),
-            },
+            AppelOutil::ProposerPlan(plan) => {
+                match self.demander(ContenuCarte::Plan(plan.clone())).await {
+                    Some(ReponseCarte::Plan(r)) => {
+                        let mut texte = r.texte();
+                        if r.validee && !self.session_de_marque {
+                            match ecrire_plan_md(
+                                &self.dossier,
+                                &plan,
+                                &r,
+                                OffsetDateTime::now_utc(),
+                            ) {
+                                Ok(()) => texte.push_str(" Le plan validé est dans plan.md."),
+                                Err(e) => texte.push_str(&format!(
+                                    " Le plan validé n'a pas pu être écrit dans plan.md : {e}"
+                                )),
+                            }
+                        }
+                        Ok(texte)
+                    }
+                    _ => Err(ANNULE.to_string()),
+                }
+            }
             AppelOutil::DemanderChoix(demande) => {
                 match self.demander(ContenuCarte::Choix(demande.clone())).await {
                     Some(ReponseCarte::Choix(r)) => Ok(r.texte_pour(&demande)),
                     _ => Err(ANNULE.to_string()),
                 }
             }
+            AppelOutil::TemplateLire(_) | AppelOutil::TemplateProposer(_)
+                if self.session_de_marque =>
+            {
+                Err(PAS_DE_PROJET.to_string())
+            }
+            AppelOutil::TemplateLire(d) => self.template_lire(d.template.as_deref()),
+            AppelOutil::TemplateProposer(p) => self.template_proposer(p).await,
             AppelOutil::ApercuAfficher(_)
             | AppelOutil::Rendre(_)
             | AppelOutil::Transcrire(_)
             | AppelOutil::TranscriptionLire(_)
             | AppelOutil::Generer(_)
+            | AppelOutil::GenererLot(_)
                 if self.session_de_marque =>
             {
                 Err(PAS_DE_PROJET.to_string())
@@ -703,6 +747,8 @@ impl ProjetEtat {
             AppelOutil::Transcrire(d) => self.transcrire(&d.source).await,
             AppelOutil::FournisseursLire(usage) => self.fournisseurs_lire(usage),
             AppelOutil::Generer(d) => self.generer(d).await,
+            AppelOutil::GenererLot(d) => self.generer_lot(d).await,
+            AppelOutil::VoixProposer(p) => self.voix_proposer(p).await,
             AppelOutil::MarqueLire => self.marque_lire(),
             AppelOutil::MarqueProposer(p) => self.marque_proposer(p).await,
             AppelOutil::RegleProposer(d) => self.regle_proposer(d).await,
@@ -780,52 +826,20 @@ impl ProjetEtat {
         let mut prefixe = String::new();
 
         // 1. Le modèle, ou la clé qui manque.
-        let retenu = match generation::choisir(
-            &catalogue,
-            &d,
-            preference.as_deref(),
-            &presentes,
-            &ctx,
-        )? {
-            Choix::Retenu(r) => *r,
-            Choix::CleManquante(options) => {
-                let carte = CarteCleManquante {
-                    usage,
-                    texte: d.texte.clone(),
-                    options: options.clone(),
-                };
-                let id = match self.demander(ContenuCarte::CleManquante(carte)).await {
-                    Some(ReponseCarte::CleManquante(r)) => match r.fournisseur {
-                        None => return Ok(texte_faire_sans()),
-                        Some(id) => id,
-                    },
-                    _ => return Err(ANNULE.to_string()),
-                };
-                let Some(option) = options.iter().find(|o| o.fournisseur == id) else {
-                    return Err(format!(
-                        "« {id} » ne fait pas partie des fournisseurs proposés à la personne."
-                    ));
-                };
-                // La clé vient de l'interface : on vérifie qu'elle est bien dans le coffre.
-                if !champ_secrets::presente(&id).map_err(|e| e.to_string())? {
-                    return Err(format!(
-                        "La clé de {} n'est pas dans le coffre : la personne ne l'a pas enregistrée. \
-                         Ne redemande pas, propose la voie gratuite.",
-                        option.nom
-                    ));
-                }
-                prefixe = format!("Clé ajoutée pour {}. ", option.nom);
-                presentes.insert(id.clone());
-                d.fournisseur = Some(id);
-                d.modele = Some(option.modele.clone());
-                match generation::choisir(&catalogue, &d, preference.as_deref(), &presentes, &ctx)?
-                {
-                    Choix::Retenu(r) => *r,
-                    Choix::CleManquante(_) => {
-                        return Err("La clé ajoutée ne correspond à aucun modèle utilisable.".into())
-                    }
-                }
-            }
+        let retenu = match self
+            .retenir_modele(
+                &catalogue,
+                &mut d,
+                preference.as_deref(),
+                &mut presentes,
+                &ctx,
+                None,
+                &mut prefixe,
+            )
+            .await?
+        {
+            Ok(r) => r,
+            Err(texte) => return Ok(texte),
         };
         let mut retenu = retenu;
 
@@ -920,6 +934,7 @@ impl ProjetEtat {
                     nom_fournisseur: nom_fournisseur.clone(),
                     modele: modele.clone(),
                     nom_modele: nom_modele.clone(),
+                    lot: None,
                 })
             };
             emettre(avancement(EtapeGeneration::Depart, None));
@@ -974,6 +989,7 @@ impl ProjetEtat {
                 nom_fournisseur: nom_fournisseur.clone(),
                 modele: modele.clone(),
                 nom_modele: nom_modele.clone(),
+                lot: None,
             }));
             // Le fichier est une source comme une autre : proxy, sonde, transcription.
             if matches!(issue, Issue::Reussie { .. }) {
@@ -1006,6 +1022,394 @@ impl ProjetEtat {
             )),
             Issue::Annulee => Ok(format!("{prefixe}{}", texte_annulee())),
             Issue::Echouee(message) => Err(texte_echec(&message)),
+        }
+    }
+
+    /// Choisit le modèle d'une génération ; si aucune clé n'est enregistrée, la carte `CleManquante` laisse la
+    /// personne en ajouter une ou « faire sans ». `Ok(Err(texte))` : la réponse à rendre à l'agent (« faire
+    /// sans ») ; `Err` : tour annulé ou demande impossible. `lot` : nombre d'images d'un lot, dont les devis de
+    /// la carte tiennent compte. Une clé ajoutée met `fournisseur` et `modele` de `d` et complète `prefixe`.
+    #[allow(clippy::too_many_arguments)]
+    async fn retenir_modele(
+        self: &Arc<Self>,
+        catalogue: &champ_providers::Catalogue,
+        d: &mut DemandeGenerer,
+        preference: Option<&str>,
+        presentes: &mut std::collections::HashSet<String>,
+        ctx: &Contexte<'_>,
+        lot: Option<usize>,
+        prefixe: &mut String,
+    ) -> Result<Result<generation::Retenu, String>, String> {
+        match generation::choisir(catalogue, d, preference, presentes, ctx)? {
+            Choix::Retenu(r) => Ok(Ok(*r)),
+            Choix::CleManquante(mut options) => {
+                let texte = match lot {
+                    Some(n) => format!("Storyboard de {n} images"),
+                    None => d.texte.clone(),
+                };
+                if let Some(n) = lot {
+                    for o in &mut options {
+                        let unitaire = o.detail.clone();
+                        o.devis = Montant(o.devis.0.saturating_mul(n as u64));
+                        o.detail = format!("{n} images × ({unitaire}) = {}", o.devis.texte());
+                    }
+                }
+                let carte = CarteCleManquante {
+                    usage: d.usage,
+                    texte,
+                    options: options.clone(),
+                };
+                let id = match self.demander(ContenuCarte::CleManquante(carte)).await {
+                    Some(ReponseCarte::CleManquante(r)) => match r.fournisseur {
+                        None => return Ok(Err(texte_faire_sans())),
+                        Some(id) => id,
+                    },
+                    _ => return Err(ANNULE.to_string()),
+                };
+                let Some(option) = options.iter().find(|o| o.fournisseur == id) else {
+                    return Err(format!(
+                        "« {id} » ne fait pas partie des fournisseurs proposés à la personne."
+                    ));
+                };
+                // La clé vient de l'interface : on vérifie qu'elle est bien dans le coffre.
+                if !champ_secrets::presente(&id).map_err(|e| e.to_string())? {
+                    return Err(format!(
+                        "La clé de {} n'est pas dans le coffre : la personne ne l'a pas enregistrée. \
+                         Ne redemande pas, propose la voie gratuite.",
+                        option.nom
+                    ));
+                }
+                *prefixe = format!("Clé ajoutée pour {}. ", option.nom);
+                presentes.insert(id.clone());
+                d.fournisseur = Some(id);
+                d.modele = Some(option.modele.clone());
+                match generation::choisir(catalogue, d, preference, presentes, ctx)? {
+                    Choix::Retenu(r) => Ok(Ok(*r)),
+                    Choix::CleManquante(_) => {
+                        Err("La clé ajoutée ne correspond à aucun modèle utilisable.".into())
+                    }
+                }
+            }
+        }
+    }
+
+    /// `generer_lot` : plusieurs images d'un coup (le storyboard d'un script). Un seul modèle pour tout le
+    /// lot, une seule carte de coût (la personne décoche ce qu'elle ne veut pas), le plafond contrôlé sur le
+    /// total des images gardées, puis les images une à une, avec la possibilité d'arrêter.
+    async fn generer_lot(self: &Arc<Self>, lot: DemandeLot) -> Result<String, String> {
+        let fournisseurs = self.etat_fournisseurs()?;
+        let catalogue = fournisseurs.catalogue();
+        let mut presentes = generation::cles_presentes(&catalogue)?;
+        let projet = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+        let ctx = Contexte {
+            dossier: &self.dossier,
+            voix_marque: None,
+        };
+        let n = lot.images.len();
+        let preference = projet
+            .fournisseurs_preferes
+            .get(generation::usage_de(UsageGeneration::Image).nom())
+            .cloned();
+        let mut prefixe = String::new();
+
+        // 1. Un modèle pour tout le lot : celui de la première image, ou la clé qui manque.
+        let mut premiere = lot.demande(0);
+        let modele = match self
+            .retenir_modele(
+                &catalogue,
+                &mut premiere,
+                preference.as_deref(),
+                &mut presentes,
+                &ctx,
+                Some(n),
+                &mut prefixe,
+            )
+            .await?
+        {
+            Ok(r) => r,
+            Err(texte) => return Ok(texte),
+        };
+        let mut lot = lot;
+        lot.fournisseur = Some(modele.fournisseur.id.clone());
+        lot.modele = Some(modele.modele.id.clone());
+        let mut demandes = Vec::with_capacity(n);
+        let mut retenus = Vec::with_capacity(n);
+        for i in 0..n {
+            let d = lot.demande(i);
+            match generation::choisir(&catalogue, &d, preference.as_deref(), &presentes, &ctx)
+                .map_err(|e| format!("Image {} : {e}", i + 1))?
+            {
+                Choix::Retenu(r) => retenus.push(*r),
+                Choix::CleManquante(_) => {
+                    return Err("La clé ne correspond à aucun modèle utilisable.".into())
+                }
+            }
+            demandes.push(d);
+        }
+        let (dossier_lot, destinations) = generation::destinations_lot(&self.dossier, &lot);
+        let relatif = |p: &std::path::Path| {
+            p.strip_prefix(&self.dossier)
+                .unwrap_or(p)
+                .to_string_lossy()
+                .replace('\\', "/")
+        };
+        let nom_modele = format!("{} ({})", modele.modele.nom, modele.fournisseur.nom);
+        let somme = |rangs: &[usize]| {
+            rangs.iter().fold(Montant::ZERO, |t, i| {
+                t.saturating_add(retenus[*i].devis.montant)
+            })
+        };
+        let tous: Vec<usize> = (0..n).collect();
+        let total = somme(&tous);
+
+        // 2. Le prix avant le clic : toujours pour du payant ; pour du gratuit, selon l'autonomie.
+        let autonomie = projet.autonomie;
+        let mut gardees = tous.clone();
+        if total > Montant::ZERO || autonomie == Autonomie::DemandeTout {
+            let b = fournisseurs.budget(Some(&self.dossier));
+            let carte = CarteCoutLot {
+                raison: lot.raison.clone(),
+                fournisseur: modele.fournisseur.id.clone(),
+                nom_fournisseur: modele.fournisseur.nom.clone(),
+                modele: modele.modele.id.clone(),
+                nom_modele: modele.modele.nom.clone(),
+                images: (0..n)
+                    .map(|i| ImageCoutLot {
+                        texte: lot.images[i].texte.clone(),
+                        fichier: destinations[i]
+                            .file_name()
+                            .map(|f| f.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        references: lot.images[i].images.len(),
+                        devis: retenus[i].devis.montant,
+                        detail: retenus[i].devis.detail.clone(),
+                    })
+                    .collect(),
+                total,
+                depense_projet: b.depense_projet,
+                depense_mois: b.depense_mois,
+                plafond_projet: b.plafond_projet,
+                plafond_mensuel: b.plafond_mensuel,
+                dossier: relatif(&dossier_lot),
+            };
+            match self.demander(ContenuCarte::CoutLot(carte)).await {
+                Some(ReponseCarte::CoutLot(r)) if r.generer => {
+                    gardees = r.gardees.iter().copied().filter(|i| *i < n).collect();
+                    gardees.sort_unstable();
+                    gardees.dedup();
+                    if gardees.is_empty() {
+                        return Ok(format!("{prefixe}{}", texte_lot_vide()));
+                    }
+                }
+                Some(ReponseCarte::CoutLot(_)) => {
+                    return Ok(format!(
+                        "{prefixe}{}",
+                        texte_refus(total, &format!("{n} images, {}", nom_modele))
+                    ))
+                }
+                _ => return Err(ANNULE.to_string()),
+            }
+        }
+        let decochees: Vec<usize> = tous
+            .iter()
+            .copied()
+            .filter(|i| !gardees.contains(i))
+            .collect();
+
+        // 3. Le budget, sur le total des images gardées.
+        let mut pour_budget = retenus[gardees[0]].clone();
+        pour_budget.devis.montant = somme(&gardees);
+        pour_budget.devis.detail = format!("{} images", gardees.len());
+        let mut d_budget = demandes[gardees[0]].clone();
+        d_budget.texte = format!("Storyboard : {} images", gardees.len());
+        if let Err(texte) = self
+            .controler_budget(&fournisseurs, &pour_budget, &d_budget, &prefixe)
+            .await?
+        {
+            return Ok(texte);
+        }
+
+        // 4. Les images, une à une, dans un fil à part (il écrit fichiers, fiches et journaux même si l'attente
+        // est abandonnée). L'arrêt du tour (ou la fermeture) arrête l'image en cours ; le reste n'est pas lancé.
+        let annulation = Annulation::new();
+        let _arret = ArretDeLaGeneration(annulation.clone());
+        let commun = self.commun.clone();
+        let cle = self.cle.clone();
+        let dossier = self.dossier.clone();
+        let journal = fournisseurs.journal().clone();
+        let sources = verrou(&self.commun.sources).clone();
+        let outils = verrou(&self.commun.outils_generation).clone();
+        let annulation_fil = annulation.clone();
+        let a_faire = gardees.clone();
+        let (retenus_fil, demandes_fil, destinations_fil) =
+            (retenus.clone(), demandes.clone(), destinations.clone());
+        let mut tache = tauri::async_runtime::spawn_blocking(move || {
+            let emettre = |s: Sortie| (commun.emettre)(s);
+            let mut faites: Vec<(usize, Issue)> = Vec::new();
+            for (k, &i) in a_faire.iter().enumerate() {
+                if annulation_fil.est_annulee() {
+                    break;
+                }
+                let r = &retenus_fil[i];
+                let indice = Some(IndiceLot {
+                    rang: k + 1,
+                    total: a_faire.len(),
+                });
+                let (fournisseur, nom_fournisseur) =
+                    (r.fournisseur.id.clone(), r.fournisseur.nom.clone());
+                let (modele, nom_modele) = (r.modele.id.clone(), r.modele.nom.clone());
+                let avancement = |etape: EtapeGeneration, message: Option<String>| {
+                    Sortie::Generation(PayloadGeneration {
+                        projet: cle.clone(),
+                        usage: UsageGeneration::Image,
+                        etape,
+                        message,
+                        fournisseur: fournisseur.clone(),
+                        nom_fournisseur: nom_fournisseur.clone(),
+                        modele: modele.clone(),
+                        nom_modele: nom_modele.clone(),
+                        lot: indice,
+                    })
+                };
+                emettre(avancement(EtapeGeneration::Depart, None));
+                let mut suivi = |a: Avancement| {
+                    let etape = match a.etape {
+                        EtapeFournisseur::EnFile { position } => {
+                            EtapeGeneration::EnFile { position }
+                        }
+                        EtapeFournisseur::EnCours { pourcent } => {
+                            EtapeGeneration::EnCours { pourcent }
+                        }
+                        EtapeFournisseur::Telechargement => EtapeGeneration::Telechargement,
+                    };
+                    emettre(avancement(etape, a.message));
+                };
+                let preparer = || {
+                    let Some(o) = &outils else {
+                        return Err("la préparation des outils n'est pas branchée".to_string());
+                    };
+                    emettre(avancement(
+                        EtapeGeneration::Depart,
+                        Some("Préparation des outils de génération (une seule fois)…".into()),
+                    ));
+                    o.assurer_bloquant()
+                };
+                let issue = generation::executer(
+                    &Execution {
+                        dossier: &dossier,
+                        cle_projet: &cle,
+                        usage: UsageGeneration::Image,
+                        brute: &demandes_fil[i],
+                        retenu: r,
+                        destination: &destinations_fil[i],
+                        journal: &journal,
+                        annulation: &annulation_fil,
+                    },
+                    &mut suivi,
+                    Some(&preparer),
+                );
+                let (issue_payload, fichier, message) = match &issue {
+                    Issue::Reussie { rel, montant } => (
+                        IssueGeneration::Reussie,
+                        Some(rel.clone()),
+                        Some(montant.texte()),
+                    ),
+                    Issue::Annulee => (IssueGeneration::Annulee, None, None),
+                    Issue::Echouee(m) => (IssueGeneration::Echouee, None, Some(m.clone())),
+                };
+                emettre(Sortie::GenerationFin(PayloadGenerationFin {
+                    projet: cle.clone(),
+                    usage: UsageGeneration::Image,
+                    issue: issue_payload,
+                    fichier,
+                    message,
+                    fournisseur: fournisseur.clone(),
+                    nom_fournisseur: nom_fournisseur.clone(),
+                    modele: modele.clone(),
+                    nom_modele: nom_modele.clone(),
+                    lot: indice,
+                }));
+                // Le fichier est une source comme une autre : proxy, sonde, transcription.
+                if matches!(issue, Issue::Reussie { .. }) {
+                    if let Some(m) = &sources {
+                        m.reprendre(&cle, &dossier);
+                    }
+                }
+                let arret = matches!(issue, Issue::Annulee);
+                faites.push((i, issue));
+                if arret {
+                    break;
+                }
+            }
+            faites
+        });
+        let faites = loop {
+            tokio::select! {
+                fini = &mut tache => break fini.map_err(|e| format!("Le storyboard s'est arrêté sans résultat : {e}"))?,
+                () = tokio::time::sleep(Duration::from_millis(150)) => {
+                    if self.annulation.load(Ordering::SeqCst) || self.ferme.load(Ordering::SeqCst) {
+                        annulation.annuler();
+                    }
+                }
+            }
+        };
+
+        // 5. Le bilan pour l'agent.
+        let mut bilan = BilanLot {
+            decochees: decochees.iter().map(|i| i + 1).collect(),
+            total: n,
+            modele: nom_modele,
+            ..BilanLot::default()
+        };
+        for (i, issue) in &faites {
+            match issue {
+                Issue::Reussie { rel, montant } => {
+                    bilan.obtenues.push((i + 1, rel.clone()));
+                    bilan.depense = bilan.depense.saturating_add(*montant);
+                }
+                Issue::Echouee(m) => bilan.echouees.push((i + 1, m.clone())),
+                Issue::Annulee => bilan.arrete = true,
+            }
+        }
+        bilan.non_lancees = gardees
+            .iter()
+            .filter(|i| !faites.iter().any(|(f, _)| f == *i))
+            .map(|i| i + 1)
+            .collect();
+        bilan.arrete = bilan.arrete || !bilan.non_lancees.is_empty();
+        let texte = format!("{prefixe}{}", texte_lot(&bilan));
+        if bilan.obtenues.is_empty() && !bilan.echouees.is_empty() && !bilan.arrete {
+            return Err(texte);
+        }
+        Ok(texte)
+    }
+
+    /// `voix_proposer` : la carte « Choisis une voix ». Rien n'est généré ici : l'interface écoute chaque voix
+    /// avec `voix_ecouter` (prix montré et accord demandé si c'est payant).
+    async fn voix_proposer(
+        self: &Arc<Self>,
+        proposition: PropositionVoix,
+    ) -> Result<String, String> {
+        let catalogue = self.etat_fournisseurs()?.catalogue();
+        let voix_marque = self.voix_de_la_marque();
+        let carte = generation::carte_choix_voix(&catalogue, &proposition, voix_marque.as_ref());
+        let liste = carte.voix.clone();
+        match self.demander(ContenuCarte::ChoixVoix(carte)).await {
+            Some(ReponseCarte::ChoixVoix(r)) => match r.choix.filter(|_| !r.autres) {
+                Some(i) => {
+                    let v = liste.get(i).ok_or_else(|| {
+                        format!("La voix n° {} n'est pas dans la liste proposée.", i + 1)
+                    })?;
+                    Ok(texte_voix_choisie(
+                        &v.nom_fournisseur,
+                        &v.fournisseur,
+                        &v.voix,
+                        v.modele.as_deref(),
+                    ))
+                }
+                None => Ok(texte_autres_voix()),
+            },
+            _ => Err(ANNULE.to_string()),
         }
     }
 
@@ -1184,6 +1588,47 @@ impl ProjetEtat {
         Ok(texte)
     }
 
+    /// Le dossier de travail du projet de la session.
+    fn travail_du_projet(&self) -> Result<PathBuf, String> {
+        dossier_travail_de(&self.dossier).ok_or_else(|| {
+            "Le dossier de travail du projet est introuvable : dis-le à la personne.".to_string()
+        })
+    }
+
+    /// `template_lire` : la structure du template du projet (ou du template demandé).
+    fn template_lire(&self, demande: Option<&str>) -> Result<String, String> {
+        crate::templates::lire_pour_agent(&self.travail_du_projet()?, &self.dossier, demande)
+    }
+
+    /// `template_proposer` : toujours une carte, quel que soit le niveau d'autonomie. Si la personne
+    /// accepte, Champ enregistre le projet avec ses corrections ; l'agent ne touche à aucun fichier.
+    async fn template_proposer(
+        self: &Arc<Self>,
+        demande: champ_mcp::PropositionTemplate,
+    ) -> Result<String, String> {
+        let travail = self.travail_du_projet()?;
+        crate::templates::verifier_projet_enregistrable(&self.dossier)?;
+        let mut reponse = match self.demander(ContenuCarte::Template(demande.clone())).await {
+            Some(ReponseCarte::Template(r)) => r,
+            _ => return Err(ANNULE.to_string()),
+        };
+        if !reponse.enregistre {
+            return Ok(reponse.texte());
+        }
+        let retenu = reponse.template.clone().unwrap_or(demande);
+        let (dossier, remarque) =
+            crate::templates::enregistrer_proposition(&travail, &self.dossier, &retenu)?;
+        reponse.template = Some(retenu);
+        reponse.dossier = Some(dossier);
+        if let Some(r) = remarque {
+            reponse.remarque = Some(match reponse.remarque.take() {
+                Some(avant) if !avant.trim().is_empty() => format!("{avant} {r}"),
+                _ => r,
+            });
+        }
+        Ok(reponse.texte())
+    }
+
     /// Rafraîchit `<projet>/marque/` après une écriture de la fiche ou des règles : le projet de la session
     /// (s'il y en a un) et tous les autres projets rattachés à la même marque. Rend la phrase à ajouter
     /// au résultat (vide si tout va bien).
@@ -1357,6 +1802,8 @@ impl ProjetEtat {
                 sous_titres: None,
                 clips: Vec::new(),
                 transcription: false,
+                image: false,
+                carrousel: false,
             },
             GenreDemande::Complet { qualite } => {
                 if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
@@ -1380,6 +1827,8 @@ impl ProjetEtat {
                     }),
                     clips: d.clips,
                     transcription: false,
+                    image: false,
+                    carrousel: false,
                 }
             }
         };
@@ -2120,6 +2569,11 @@ fn texte_projet_avec(
         "marque_note": note_marque(dossier, p.marque.as_deref()),
         "fichiers": lister_fichiers(dossier),
     });
+    if let Some(t) = &p.template {
+        v["template"] = json!(format!(
+            "Parti du template « {t} » : appelle template_lire pour sa structure."
+        ));
+    }
     if !lignes.is_empty() {
         v["sources"] = json!(lignes);
     }
@@ -2340,6 +2794,227 @@ fn lister_fichiers(dossier: &Path) -> Vec<String> {
         }
     }
     sortie
+}
+
+// ------------------------------------------------------------------------------------- plan.md
+
+/// Nom du fichier du plan validé, à la racine du projet.
+const FICHIER_PLAN: &str = "plan.md";
+
+fn duree_plan(secondes: f64) -> String {
+    let s = secondes.max(0.0).round() as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// Le contenu de `plan.md` : le plan validé, avec les textes retouchés par la personne.
+fn contenu_plan_md(plan: &PropositionPlan, reponse: &ReponsePlan, date: time::Date) -> String {
+    let mut gardees: Vec<usize> = reponse
+        .etapes_gardees
+        .iter()
+        .copied()
+        .filter(|i| *i < plan.etapes.len())
+        .collect();
+    gardees.sort_unstable();
+    gardees.dedup();
+    let mut t = format!("# {}\n", plan.titre.trim());
+    if let Some(note) = plan.note.as_deref().filter(|n| !n.trim().is_empty()) {
+        t.push_str(&format!("\n{}\n", note.trim()));
+    }
+    let total: u32 = gardees
+        .iter()
+        .map(|i| plan.etapes[*i].duree_s.unwrap_or(0))
+        .sum();
+    let mut infos = Vec::new();
+    if let Some(c) = plan.cible_s {
+        infos.push(format!("Cible : {}", duree_plan(f64::from(c))));
+    }
+    if total > 0 {
+        infos.push(format!(
+            "Durée des étapes gardées : {}",
+            duree_plan(f64::from(total))
+        ));
+    }
+    if !infos.is_empty() {
+        t.push_str(&format!("\n{}\n", infos.join(" · ")));
+    }
+    for (rang, i) in gardees.iter().enumerate() {
+        let e = &plan.etapes[*i];
+        let retouche = reponse.retouches.iter().rev().find(|r| r.indice == *i);
+        let voix_off = retouche
+            .and_then(|r| r.voix_off.as_deref())
+            .or(e.voix_off.as_deref());
+        let visuel = retouche
+            .and_then(|r| r.visuel.as_deref())
+            .or(e.visuel.as_deref());
+        t.push_str(&format!("\n## {}. {}", rang + 1, e.libelle.trim()));
+        if let Some(d) = e.duree_s {
+            t.push_str(&format!(" ({})", duree_plan(f64::from(d))));
+        }
+        t.push('\n');
+        if let Some(v) = visuel.filter(|v| !v.trim().is_empty()) {
+            t.push_str(&format!("\nVisuel : {}\n", v.trim()));
+        }
+        if let Some(v) = voix_off.filter(|v| !v.trim().is_empty()) {
+            t.push_str("\nVoix off :\n\n");
+            for ligne in v.trim().lines() {
+                t.push_str(&format!("> {ligne}\n"));
+            }
+        }
+        match (e.source.as_deref(), e.debut_s) {
+            (Some(src), Some(d)) => {
+                t.push_str(&format!("\nSource : {src} à {}\n", duree_plan(d)));
+            }
+            (Some(src), None) => t.push_str(&format!("\nSource : {src}\n")),
+            (None, Some(d)) => t.push_str(&format!("\nDébut dans la source : {}\n", duree_plan(d))),
+            (None, None) => {}
+        }
+    }
+    t.push_str(&format!("\n---\nValidé le {date}.\n"));
+    t
+}
+
+/// Écrit `plan.md` à la racine du projet, de façon atomique (fichier temporaire voisin, puis
+/// renommage), en remplaçant le précédent. Un plan refusé n'écrit rien.
+fn ecrire_plan_md(
+    dossier: &Path,
+    plan: &PropositionPlan,
+    reponse: &ReponsePlan,
+    maintenant: OffsetDateTime,
+) -> Result<(), String> {
+    if !reponse.validee {
+        return Ok(());
+    }
+    let contenu = contenu_plan_md(plan, reponse, maintenant.date());
+    let cible = dossier.join(FICHIER_PLAN);
+    let temporaire = dossier.join(format!(".{FICHIER_PLAN}.tmp"));
+    std::fs::write(&temporaire, contenu)
+        .map_err(|e| format!("impossible d'écrire « {} » : {e}", temporaire.display()))?;
+    std::fs::rename(&temporaire, &cible).map_err(|e| {
+        let _ = std::fs::remove_file(&temporaire);
+        format!("impossible d'enregistrer « {} » : {e}", cible.display())
+    })
+}
+
+#[cfg(test)]
+mod tests_plan_md {
+    use super::*;
+    use champ_mcp::{EtapePlan, RetoucheEtape};
+
+    fn etape(libelle: &str) -> EtapePlan {
+        EtapePlan {
+            libelle: libelle.into(),
+            duree_s: None,
+            cochee: true,
+            debut_s: None,
+            source: None,
+            voix_off: None,
+            visuel: None,
+        }
+    }
+
+    fn plan() -> PropositionPlan {
+        PropositionPlan {
+            titre: "Teaser".into(),
+            note: Some("Ton posé.".into()),
+            cible_s: Some(60),
+            etapes: vec![
+                EtapePlan {
+                    duree_s: Some(8),
+                    voix_off: Some("Bonjour.".into()),
+                    visuel: Some("Plan large".into()),
+                    ..etape("Accroche")
+                },
+                etape("Écartée"),
+                EtapePlan {
+                    duree_s: Some(30),
+                    debut_s: Some(724.0),
+                    source: Some("sources/f.mp4".into()),
+                    voix_off: Some("Ligne un.\nLigne deux.".into()),
+                    ..etape("Démo")
+                },
+            ],
+        }
+    }
+
+    fn reponse(validee: bool) -> ReponsePlan {
+        ReponsePlan {
+            validee,
+            etapes_gardees: vec![2, 0],
+            remarque: None,
+            retouches: vec![RetoucheEtape {
+                indice: 0,
+                voix_off: Some("Salut !".into()),
+                visuel: None,
+            }],
+        }
+    }
+
+    fn maintenant() -> OffsetDateTime {
+        OffsetDateTime::from_unix_timestamp(1_795_000_000).unwrap()
+    }
+
+    #[test]
+    fn plan_valide_ecrit_dans_plan_md() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("plan.md"), "ancien").unwrap();
+        ecrire_plan_md(d.path(), &plan(), &reponse(true), maintenant()).unwrap();
+        let t = std::fs::read_to_string(d.path().join("plan.md")).unwrap();
+        let attendu = "# Teaser
+
+Ton posé.
+
+Cible : 1:00 · Durée des étapes gardées : 0:38
+
+## 1. Accroche (0:08)
+
+Visuel : Plan large
+
+Voix off :
+
+> Salut !
+
+## 2. Démo (0:30)
+
+Voix off :
+
+> Ligne un.
+> Ligne deux.
+
+Source : sources/f.mp4 à 12:04
+
+---
+Validé le ";
+        assert!(t.starts_with(attendu), "{t}");
+        assert!(t.ends_with(".\n"));
+        assert!(!t.contains("Écartée") && !t.contains("ancien"));
+        assert!(!d.path().join(".plan.md.tmp").exists());
+    }
+
+    #[test]
+    fn plan_refuse_n_ecrit_rien() {
+        let d = tempfile::tempdir().unwrap();
+        ecrire_plan_md(d.path(), &plan(), &reponse(false), maintenant()).unwrap();
+        assert!(!d.path().join("plan.md").exists());
+        std::fs::write(d.path().join("plan.md"), "ancien").unwrap();
+        ecrire_plan_md(d.path(), &plan(), &reponse(false), maintenant()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(d.path().join("plan.md")).unwrap(),
+            "ancien"
+        );
+    }
+
+    #[test]
+    fn date_du_jour_dans_le_pied() {
+        let t = contenu_plan_md(&plan(), &reponse(true), maintenant().date());
+        assert!(
+            t.ends_with(&format!("Validé le {}.\n", maintenant().date())),
+            "{t}"
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2602,3 +3277,7 @@ mod tests {
 #[cfg(test)]
 #[path = "sessions_generer_tests.rs"]
 mod tests_generer;
+
+#[cfg(test)]
+#[path = "sessions_templates_tests.rs"]
+mod tests_templates;

@@ -12,7 +12,10 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 
 use super::tests::etat_de_test_avec;
 use super::*;
-use crate::cartes::{CarteCout, ReponseCleManquante, ReponseCout, ReponsePlafond};
+use crate::cartes::{
+    CarteCout, ReponseChoixVoix, ReponseCleManquante, ReponseCout, ReponseCoutLot, ReponsePlafond,
+};
+use champ_mcp::{DemandeLot, ImageLot, PropositionVoix, VoixProposee};
 
 const DELAI: Duration = Duration::from_secs(20);
 
@@ -884,4 +887,508 @@ async fn sans_cle_avec_son_seuls_les_fournisseurs_avec_son_sont_proposes() {
         ReponseCarte::CleManquante(ReponseCleManquante { fournisseur: None }),
     );
     assert!(fin(appel).await.unwrap().contains("faire sans"));
+}
+
+// ------------------------------------------------------------------------------- Lot d'images
+
+fn lot(textes: &[&str]) -> DemandeLot {
+    DemandeLot {
+        images: textes
+            .iter()
+            .map(|t| ImageLot {
+                texte: (*t).into(),
+                nom: None,
+                images: vec![],
+            })
+            .collect(),
+        format: None,
+        fournisseur: None,
+        modele: Some("ex/image-1".into()),
+        raison: Some("Storyboard du script.".into()),
+    }
+}
+
+impl Banc {
+    fn lancer_lot(&self, l: DemandeLot) -> tokio::task::JoinHandle<Result<String, String>> {
+        let etat = self.etat.clone();
+        tokio::spawn(async move { etat.appel_outil(AppelOutil::GenererLot(l)).await })
+    }
+
+    fn lancer_voix(&self, p: PropositionVoix) -> tokio::task::JoinHandle<Result<String, String>> {
+        let etat = self.etat.clone();
+        tokio::spawn(async move { etat.appel_outil(AppelOutil::VoixProposer(p)).await })
+    }
+}
+
+fn reponse_lot(generer: bool, gardees: &[usize]) -> ReponseCarte {
+    ReponseCarte::CoutLot(ReponseCoutLot {
+        generer,
+        gardees: gardees.to_vec(),
+    })
+}
+
+fn carte_lot(carte: &Carte) -> &crate::cartes::CarteCoutLot {
+    let ContenuCarte::CoutLot(c) = &carte.contenu else {
+        panic!("carte de coût de lot attendue : {:?}", carte.contenu)
+    };
+    c
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lot_accepte_avec_une_image_decochee() {
+    let mut b = banc("gen-lot-ok", Autonomie::FaisEtMontre, Options::default());
+    b.cle();
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer", "Le port"]));
+
+    // Une seule carte pour tout le lot, même en « fais et montre » : c'est payant.
+    let carte = b.carte().await;
+    let c = carte_lot(&carte);
+    assert_eq!(c.fournisseur, "gen-lot-ok");
+    assert_eq!(c.modele, "ex/image-1");
+    assert_eq!(c.images.len(), 3);
+    assert!(c.images.iter().all(|i| i.devis == Montant(30_000)));
+    assert_eq!(c.images[1].texte, "La mer");
+    assert_eq!(
+        c.images
+            .iter()
+            .map(|i| i.fichier.as_str())
+            .collect::<Vec<_>>(),
+        ["01", "02", "03"]
+    );
+    assert_eq!(c.total, Montant(90_000));
+    assert_eq!(c.dossier, "sources/genere/storyboard");
+    assert_eq!(c.raison.as_deref(), Some("Storyboard du script."));
+    b.repondre(&carte, reponse_lot(true, &[0, 2]));
+
+    let texte = fin(appel).await.unwrap();
+    assert!(texte.contains("2 image(s) sur 3"), "{texte}");
+    assert!(texte.contains("0,06 $"), "{texte}");
+    assert!(
+        texte.contains("image 1 : sources/genere/storyboard/01.png"),
+        "{texte}"
+    );
+    assert!(
+        texte.contains("image 3 : sources/genere/storyboard/03.png"),
+        "{texte}"
+    );
+    assert!(texte.contains("décoché les images 2"), "{texte}");
+    let dossier = b.projet.join("sources/genere/storyboard");
+    assert!(dossier.join("01.png").is_file() && dossier.join("03.png").is_file());
+    assert!(!dossier.join("02.png").exists());
+
+    // Une fiche par image, sans la clé.
+    for nom in ["01", "03"] {
+        let brut = std::fs::read_to_string(dossier.join(format!("{nom}.fiche.json"))).unwrap();
+        assert!(!brut.contains(&b.serveur.cle()));
+        let v: serde_json::Value = serde_json::from_str(&brut).unwrap();
+        assert_eq!(v["modele"], "ex/image-1");
+        assert_eq!(v["devis"], 30_000);
+    }
+    let fiche3: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dossier.join("03.fiche.json")).unwrap())
+            .unwrap();
+    assert_eq!(fiche3["demande"]["texte"], "Le port");
+
+    // Une ligne de journal par image générée (projet et app).
+    let lignes = b.lignes();
+    assert_eq!(lignes.len(), 2);
+    assert!(lignes.iter().all(|l| l.statut == StatutCout::Reussie));
+    assert_eq!(b.fournisseurs.journal().lire().len(), 2);
+    assert_eq!(
+        b.fournisseurs.journal().depense_mois_courant(),
+        Montant(60_000)
+    );
+
+    // « Image 1 sur 2 », « Image 2 sur 2 » : l'indice suit les images gardées.
+    b.rx.close();
+    while let Some(s) = b.rx.recv().await {
+        b.vus.push(s);
+    }
+    let rangs: Vec<_> = b
+        .vus
+        .iter()
+        .filter_map(|s| match s {
+            Sortie::GenerationFin(f) => f.lot.map(|l| (l.rang, l.total, f.issue)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        rangs,
+        [
+            (1, 2, IssueGeneration::Reussie),
+            (2, 2, IssueGeneration::Reussie)
+        ]
+    );
+    assert!(b.vus.iter().any(
+        |s| matches!(s, Sortie::Generation(g) if g.lot == Some(IndiceLot { rang: 2, total: 2 }))
+    ));
+    assert_eq!(b.cartes_vues(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_second_storyboard_n_ecrase_pas_le_premier() {
+    let mut b = banc("gen-lot-deux", Autonomie::FaisEtMontre, Options::default());
+    b.cle();
+    for dossier in ["storyboard", "storyboard-2"] {
+        let appel = b.lancer_lot(lot(&["Un phare", "La mer"]));
+        let carte = b.carte().await;
+        assert_eq!(
+            carte_lot(&carte).dossier,
+            format!("sources/genere/{dossier}")
+        );
+        b.repondre(&carte, reponse_lot(true, &[0, 1]));
+        let texte = fin(appel).await.unwrap();
+        assert!(
+            texte.contains(&format!("sources/genere/{dossier}/02.png")),
+            "{texte}"
+        );
+    }
+    assert!(b.projet.join("sources/genere/storyboard/01.png").is_file());
+    assert!(b
+        .projet
+        .join("sources/genere/storyboard-2/01.png")
+        .is_file());
+    assert_eq!(b.lignes().len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lot_refuse_ne_depense_rien() {
+    let mut b = banc("gen-lot-refus", Autonomie::DemandeTout, Options::default());
+    b.cle();
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer"]));
+    let carte = b.carte().await;
+    b.repondre(&carte, reponse_lot(false, &[0, 1]));
+    let texte = fin(appel).await.unwrap();
+    assert!(
+        texte.contains("préféré ne pas payer") && texte.contains("0,06 $"),
+        "{texte}"
+    );
+    assert!(b.serveur.requetes().is_empty());
+    assert!(b.lignes().is_empty());
+    assert!(!b.projet.join("sources/genere").exists());
+
+    // Tout décoché : rien non plus.
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer"]));
+    let carte = b.carte().await;
+    b.repondre(&carte, reponse_lot(true, &[]));
+    let texte = fin(appel).await.unwrap();
+    assert_eq!(texte, champ_mcp::fournisseurs::texte_lot_vide());
+    assert!(b.serveur.requetes().is_empty() && b.lignes().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_plafond_se_controle_sur_le_total_des_images_gardees() {
+    let mut b = banc(
+        "gen-lot-plafond",
+        Autonomie::FaisEtMontre,
+        Options::default(),
+    );
+    b.cle();
+    let mut p = projet::lire(&b.projet).unwrap();
+    p.plafond = Some(Montant(70_000)); // 0,07 $ : trois images (0,09 $) le dépassent, deux non.
+    projet::ecrire(&b.projet, &p).unwrap();
+
+    // Les trois images gardées : carte Plafond avec le total ; « faire sans » bloque.
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer", "Le port"]));
+    let carte = b.carte().await;
+    assert_eq!(carte_lot(&carte).plafond_projet, Some(Montant(70_000)));
+    b.repondre(&carte, reponse_lot(true, &[0, 1, 2]));
+    let carte = b.carte().await;
+    let ContenuCarte::Plafond(c) = &carte.contenu else {
+        panic!("carte de plafond attendue : {:?}", carte.contenu)
+    };
+    assert_eq!(c.devis, Montant(90_000));
+    assert!(matches!(
+        c.blocage,
+        champ_core::budget::Blocage::ProjetDepasse { .. }
+    ));
+    b.repondre(
+        &carte,
+        ReponseCarte::Plafond(ReponsePlafond { releve: false }),
+    );
+    let texte = fin(appel).await.unwrap();
+    assert!(texte.starts_with("Génération bloquée"), "{texte}");
+    assert!(b.serveur.requetes().is_empty() && b.lignes().is_empty());
+
+    // Deux images gardées : le total passe, pas de carte Plafond.
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer", "Le port"]));
+    let carte = b.carte().await;
+    b.repondre(&carte, reponse_lot(true, &[0, 2]));
+    let texte = fin(appel).await.unwrap();
+    assert!(texte.contains("2 image(s) sur 3"), "{texte}");
+    assert_eq!(b.cartes_vues(), 3);
+    assert_eq!(b.lignes().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn arreter_au_milieu_ne_lance_pas_le_reste() {
+    let mut b = banc("gen-lot-arret", Autonomie::FaisEtMontre, Options::default());
+    b.cle();
+    let appel = b.lancer_lot(lot(&["Un phare", "LENT : la mer", "Le port"]));
+    let carte = b.carte().await;
+    b.repondre(&carte, reponse_lot(true, &[0, 1, 2]));
+    b.attendre(|s| {
+        matches!(s, Sortie::Generation(g) if g.lot.is_some_and(|l| l.rang == 2)
+            && matches!(g.etape, EtapeGeneration::EnCours { .. }))
+    })
+    .await;
+    b.etat.annulation.store(true, Ordering::SeqCst);
+    let texte = fin(appel).await.unwrap();
+    assert!(texte.contains("1 image(s) sur 3"), "{texte}");
+    assert!(
+        texte.contains("image 1 : sources/genere/storyboard/01.png"),
+        "{texte}"
+    );
+    assert!(
+        texte.contains("arrêté le lot")
+            && texte.contains("images 3 n'ont ni été générées ni payées"),
+        "{texte}"
+    );
+    // Image 1 réussie, image 2 annulée (ligne), image 3 jamais lancée (pas de ligne).
+    let lignes = b.lignes();
+    assert_eq!(lignes.len(), 2);
+    assert_eq!(lignes[0].statut, StatutCout::Reussie);
+    assert_eq!(lignes[1].statut, StatutCout::Annulee);
+    assert!(b.projet.join("sources/genere/storyboard/01.png").is_file());
+    assert!(!b.projet.join("sources/genere/storyboard/03.png").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lot_sans_cle_montre_le_devis_du_lot_puis_faire_sans() {
+    let mut b = banc(
+        "gen-lot-sans-cle",
+        Autonomie::ProposeEtAttends,
+        Options::default(),
+    );
+    let appel = b.lancer_lot(lot(&["Un phare", "La mer", "Le port"]));
+    let carte = b.carte().await;
+    let ContenuCarte::CleManquante(c) = &carte.contenu else {
+        panic!("carte de clé attendue : {:?}", carte.contenu)
+    };
+    assert_eq!(c.texte, "Storyboard de 3 images");
+    let o = c
+        .options
+        .iter()
+        .find(|o| o.fournisseur == "gen-lot-sans-cle")
+        .expect("notre fournisseur est proposé");
+    assert_eq!(o.devis, Montant(90_000));
+    assert!(o.detail.starts_with("3 images ×"), "{}", o.detail);
+    b.repondre(
+        &carte,
+        ReponseCarte::CleManquante(ReponseCleManquante { fournisseur: None }),
+    );
+    assert_eq!(
+        fin(appel).await.unwrap(),
+        champ_mcp::fournisseurs::texte_faire_sans()
+    );
+    assert!(b.serveur.requetes().is_empty() && b.lignes().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lot_dans_une_session_de_marque_dit_qu_il_n_y_a_pas_de_projet() {
+    let tmp = TempDir::new().unwrap();
+    let marque = tmp.path().join("marques/acme");
+    std::fs::create_dir_all(&marque).unwrap();
+    marques::ecrire(&marque, &Marque::nouvelle("Acme")).unwrap();
+    let etat = etat_de_test_avec(&marque, Arc::new(|_| {}));
+    let e = etat
+        .appel_outil(AppelOutil::GenererLot(lot(&["Un phare"])))
+        .await
+        .unwrap_err();
+    assert!(e.contains("pas de projet"), "{e}");
+}
+
+// ------------------------------------------------------------------------------------ Choix de voix
+
+fn voix(id: &str, nom: &str) -> VoixProposee {
+    VoixProposee {
+        fournisseur: id.into(),
+        voix: nom.into(),
+        modele: None,
+        pourquoi: Some(format!("{nom} est posée.")),
+    }
+}
+
+fn carte_voix(carte: &Carte) -> &crate::cartes::CarteChoixVoix {
+    let ContenuCarte::ChoixVoix(c) = &carte.contenu else {
+        panic!("carte de choix de voix attendue : {:?}", carte.contenu)
+    };
+    c
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voix_proposer_la_personne_choisit_sans_rien_generer() {
+    let mut b = banc("gen-voix", Autonomie::FaisEtMontre, Options::default());
+    let appel = b.lancer_voix(PropositionVoix {
+        voix: vec![
+            voix("gen-voix", "Ana"),
+            VoixProposee {
+                modele: Some("ex/voix-tts".into()),
+                ..voix("Faux", "Bob")
+            },
+            voix("inconnu", "Zed"),
+        ],
+        texte_essai: Some("Bienvenue.".into()),
+    });
+    let carte = b.carte().await;
+    let c = carte_voix(&carte);
+    assert_eq!(c.voix.len(), 3);
+    assert_eq!(c.texte_essai.as_deref(), Some("Bienvenue."));
+    assert_eq!(c.preselection, None);
+    assert!(
+        c.voix[0].connu
+            && c.voix[0].fournisseur == "gen-voix"
+            && c.voix[0].nom_fournisseur == "Faux"
+    );
+    // Le nom du fournisseur suffit ; le modèle est reconnu.
+    assert!(c.voix[1].connu && c.voix[1].fournisseur == "gen-voix");
+    assert_eq!(c.voix[1].nom_modele.as_deref(), Some("Voix"));
+    assert!(!c.voix[2].connu);
+    assert_eq!(c.voix[0].pourquoi.as_deref(), Some("Ana est posée."));
+    b.repondre(
+        &carte,
+        ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: Some(1),
+            autres: false,
+        }),
+    );
+    let texte = fin(appel).await.unwrap();
+    assert!(
+        texte.contains("« Bob »") && texte.contains("fournisseur « gen-voix »"),
+        "{texte}"
+    );
+    assert!(
+        texte.contains("ex/voix-tts") && texte.contains("Rien n'a été généré"),
+        "{texte}"
+    );
+    assert!(b.serveur.requetes().is_empty() && b.lignes().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voix_proposer_la_personne_veut_d_autres_voix() {
+    let mut b = banc(
+        "gen-voix-autres",
+        Autonomie::FaisEtMontre,
+        Options::default(),
+    );
+    let appel = b.lancer_voix(PropositionVoix {
+        voix: vec![voix("gen-voix-autres", "Ana")],
+        texte_essai: None,
+    });
+    let carte = b.carte().await;
+    b.repondre(
+        &carte,
+        ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: None,
+            autres: true,
+        }),
+    );
+    assert_eq!(
+        fin(appel).await.unwrap(),
+        champ_mcp::fournisseurs::texte_autres_voix()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voix_proposer_preselectionne_la_voix_de_la_marque() {
+    let mut b = banc(
+        "gen-voix-marque",
+        Autonomie::FaisEtMontre,
+        Options::default(),
+    );
+    let travail = b.projet.parent().unwrap().to_path_buf();
+    let dossier = travail.join("marques/acme");
+    std::fs::create_dir_all(&dossier).unwrap();
+    let mut m = Marque::nouvelle("Acme");
+    m.voix = Some(champ_core::marques::Voix {
+        fournisseur: "Faux".into(),
+        nom: "Bob".into(),
+    });
+    marques::ecrire(&dossier, &m).unwrap();
+    let mut p = projet::lire(&b.projet).unwrap();
+    p.marque = Some("acme".into());
+    projet::ecrire(&b.projet, &p).unwrap();
+
+    // Dans la liste : présélectionnée à sa place.
+    let appel = b.lancer_voix(PropositionVoix {
+        voix: vec![
+            voix("gen-voix-marque", "Ana"),
+            voix("gen-voix-marque", "bob"),
+        ],
+        texte_essai: None,
+    });
+    let carte = b.carte().await;
+    let c = carte_voix(&carte);
+    assert_eq!(c.voix.len(), 2);
+    assert_eq!(c.preselection, Some(1));
+    assert!(c.voix[1].marque && !c.voix[0].marque);
+    b.repondre(
+        &carte,
+        ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: Some(1),
+            autres: false,
+        }),
+    );
+    assert!(fin(appel).await.unwrap().contains("« bob »"));
+
+    // Absente de la liste : ajoutée en tête.
+    let appel = b.lancer_voix(PropositionVoix {
+        voix: vec![voix("gen-voix-marque", "Ana")],
+        texte_essai: None,
+    });
+    let carte = b.carte().await;
+    let c = carte_voix(&carte);
+    assert_eq!(c.voix.len(), 2);
+    assert_eq!(c.preselection, Some(0));
+    assert!(c.voix[0].marque && c.voix[0].voix == "Bob" && c.voix[0].connu);
+    b.repondre(
+        &carte,
+        ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: None,
+            autres: true,
+        }),
+    );
+    fin(appel).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voix_proposer_reste_permis_dans_une_session_de_marque() {
+    let tmp = TempDir::new().unwrap();
+    let marque = tmp.path().join("marques/acme");
+    std::fs::create_dir_all(&marque).unwrap();
+    marques::ecrire(&marque, &Marque::nouvelle("Acme")).unwrap();
+    let (tx, mut rx) = unbounded_channel();
+    let etat = etat_de_test_avec(
+        &marque,
+        Arc::new(move |s| {
+            let _ = tx.send(s);
+        }),
+    );
+    *verrou(&etat.commun.fournisseurs) = Some(EtatFournisseurs::nouveau(
+        tmp.path().join("config"),
+        tmp.path().join("ecoutes"),
+    ));
+    let e2 = etat.clone();
+    let appel = tokio::spawn(async move {
+        e2.appel_outil(AppelOutil::VoixProposer(PropositionVoix {
+            voix: vec![voix("gemini", "Algieba")],
+            texte_essai: None,
+        }))
+        .await
+    });
+    let carte = loop {
+        if let Sortie::Carte(c) = rx.recv().await.unwrap() {
+            break c.carte;
+        }
+    };
+    assert!(matches!(carte.contenu, ContenuCarte::ChoixVoix(_)));
+    etat.repondre(
+        &carte.id,
+        ReponseCarte::ChoixVoix(ReponseChoixVoix {
+            choix: None,
+            autres: true,
+        }),
+    )
+    .unwrap();
+    assert!(fin(appel).await.is_ok());
 }
