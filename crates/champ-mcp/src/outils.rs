@@ -2,6 +2,7 @@
 //!
 //! Règle produit rappelée à l'agent dans chaque description : **proposer, jamais imposer**.
 
+use crate::fournisseurs::{self, DemandeGenerer, UsageGeneration};
 use crate::marques::{self, DemandeRegle, PropositionMarque};
 use champ_core::projet::Format;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
 pub const TRANSCRIRE: &str = "transcrire";
 pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
+pub use crate::fournisseurs::{FOURNISSEURS_LIRE, GENERER};
 pub use crate::marques::{MARQUE_LIRE, MARQUE_PROPOSER, REGLE_PROPOSER};
 
 /// Durée d'un essai par défaut, en secondes.
@@ -218,6 +220,9 @@ pub enum AppelOutil {
     MarqueLire,
     MarqueProposer(PropositionMarque),
     RegleProposer(DemandeRegle),
+    /// Usage demandé, ou `None` pour tous.
+    FournisseursLire(Option<UsageGeneration>),
+    Generer(DemandeGenerer),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -386,6 +391,7 @@ pub fn definitions() -> Vec<Value> {
     ]
     .into_iter()
     .chain(marques::definitions())
+    .chain(fournisseurs::definitions())
     .collect()
 }
 
@@ -403,6 +409,8 @@ fn noms() -> String {
         MARQUE_LIRE,
         MARQUE_PROPOSER,
         REGLE_PROPOSER,
+        FOURNISSEURS_LIRE,
+        GENERER,
     ]
     .join(", ")
 }
@@ -421,6 +429,8 @@ impl AppelOutil {
             Self::MarqueLire => MARQUE_LIRE,
             Self::MarqueProposer(_) => MARQUE_PROPOSER,
             Self::RegleProposer(_) => REGLE_PROPOSER,
+            Self::FournisseursLire(_) => FOURNISSEURS_LIRE,
+            Self::Generer(_) => GENERER,
         }
     }
 
@@ -446,6 +456,8 @@ impl AppelOutil {
             }
             MARQUE_PROPOSER => marques::decoder_marque(arguments).map(Self::MarqueProposer),
             REGLE_PROPOSER => marques::decoder_regle(arguments).map(Self::RegleProposer),
+            FOURNISSEURS_LIRE => fournisseurs::decoder_lire(arguments).map(Self::FournisseursLire),
+            GENERER => fournisseurs::decoder_generer(arguments).map(Self::Generer),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -466,6 +478,9 @@ impl AppelOutil {
             Self::MarqueLire => json!({}),
             Self::MarqueProposer(m) => serde_json::to_value(m).unwrap_or(Value::Null),
             Self::RegleProposer(r) => serde_json::to_value(r).unwrap_or(Value::Null),
+            Self::FournisseursLire(None) => json!({}),
+            Self::FournisseursLire(Some(u)) => json!({"usage": u}),
+            Self::Generer(d) => serde_json::to_value(d).unwrap_or(Value::Null),
         }
     }
 }
@@ -1058,7 +1073,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_dix_outils() {
+    fn definitions_contiennent_les_douze_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -1073,7 +1088,9 @@ mod tests {
                 TRANSCRIPTION_LIRE,
                 MARQUE_LIRE,
                 MARQUE_PROPOSER,
-                REGLE_PROPOSER
+                REGLE_PROPOSER,
+                FOURNISSEURS_LIRE,
+                GENERER
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
