@@ -98,4 +98,15 @@ describe('option dans la barre de lecture', () => {
     await userEvent.setup().click(bouton)
     expect(st.basculer).toHaveBeenCalled()
   })
+
+  it('dit pourquoi il est grisé, et montre la marque « CC » sans changer son nom', () => {
+    const { rerender } = render(<BarreLecture apercu={apercu(0, null)} sousTitres={etatSousTitres()} />)
+    const bouton = screen.getByRole('button', { name: 'Sous-titres' })
+    expect(bouton).toBeDisabled()
+    expect(bouton).toHaveAttribute('title', 'Pas de composition pour ce format')
+    expect(bouton).toHaveTextContent('CC')
+    rerender(<BarreLecture apercu={apercu(0)} sousTitres={etatSousTitres()} />)
+    expect(screen.getByRole('button', { name: 'Sous-titres' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sous-titres' })).toHaveAttribute('title', 'Montrer les sous-titres sur l’image')
+  })
 })

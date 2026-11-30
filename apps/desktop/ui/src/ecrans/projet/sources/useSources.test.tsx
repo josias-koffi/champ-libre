@@ -71,4 +71,76 @@ describe('useSources', () => {
     await act(() => result.current.importer(['/x.mp4']))
     expect(result.current.erreur).toBe('Fichier illisible.')
   })
+
+  describe('puces des fichiers joints', () => {
+    const provisoire = 'sources/.essai.mp4.partiel'
+    const copie = source(provisoire, { import: { etat: 'en_cours', fraction: 0.4 } })
+    const prete = source('sources/essai.mp4', {
+      import: { etat: 'fait' },
+      infos: { duree: 60, largeur: 1920, hauteur: 1080, images_par_seconde: 25, a_audio: true, codec_video: 'h264', rotation: 0 },
+    })
+
+    it('une puce par fichier dès l’import, « prête » avec sa durée une fois copié', async () => {
+      const { result } = renderHook(() => useSources('P'))
+      await waitFor(() => expect(result.current.sources).toHaveLength(1))
+      await act(() => result.current.importer(['/v/essai.mp4', '/v/voix.mp3']))
+      expect(result.current.jointes.map((j) => [j.nom, j.etat])).toEqual([
+        ['essai.mp4', 'copie'],
+        ['voix.mp3', 'copie'],
+      ])
+
+      act(() => emettre({ projet: 'P', sources: [source('sources/a.mp4'), copie] }))
+      expect(result.current.jointes[0]).toMatchObject({ etat: 'copie', chemin: provisoire })
+
+      act(() => emettre({ projet: 'P', sources: [source('sources/a.mp4'), prete] }))
+      expect(result.current.jointes[0]).toMatchObject({ etat: 'prete', chemin: 'sources/essai.mp4', duree: 60 })
+    })
+
+    it('reconnaît le nom donné quand il était pris, même si la copie a été trop rapide pour être vue', async () => {
+      const { result } = renderHook(() => useSources('P'))
+      await waitFor(() => expect(result.current.sources).toHaveLength(1))
+      await act(() => result.current.importer(['/v/a.mp4']))
+      act(() => emettre({ projet: 'P', sources: [source('sources/a.mp4'), source('sources/a (2).mp4')] }))
+      expect(result.current.jointes[0]).toMatchObject({ etat: 'prete', chemin: 'sources/a (2).mp4' })
+    })
+
+    it('la croix annule l’import pendant la copie, et laisse le fichier ensuite', async () => {
+      const { result } = renderHook(() => useSources('P'))
+      await waitFor(() => expect(result.current.sources).toHaveLength(1))
+      await act(() => result.current.importer(['/v/essai.mp4']))
+      act(() => emettre({ projet: 'P', sources: [copie] }))
+      await act(() => result.current.retirerJointe(result.current.jointes[0].id))
+      expect(invoke).toHaveBeenCalledWith('sources_annuler', { projet: 'P', chemin: provisoire })
+      expect(result.current.jointes).toEqual([])
+
+      vi.mocked(invoke).mockClear()
+      await act(() => result.current.importer(['/v/essai.mp4']))
+      act(() => emettre({ projet: 'P', sources: [copie] }))
+      act(() => emettre({ projet: 'P', sources: [prete] }))
+      await act(() => result.current.retirerJointe(result.current.jointes[0].id))
+      expect(invoke).not.toHaveBeenCalledWith('sources_annuler', expect.anything())
+      expect(result.current.jointes).toEqual([])
+    })
+
+    it('la puce disparaît si la copie est annulée ailleurs, ou si l’import échoue', async () => {
+      const { result } = renderHook(() => useSources('P'))
+      await waitFor(() => expect(result.current.sources).toHaveLength(1))
+      await act(() => result.current.importer(['/v/essai.mp4']))
+      act(() => emettre({ projet: 'P', sources: [copie] }))
+      act(() => emettre({ projet: 'P', sources: [] }))
+      expect(result.current.jointes).toEqual([])
+
+      vi.mocked(invoke).mockRejectedValue('Fichier illisible.')
+      await act(() => result.current.importer(['/x.mp4']))
+      expect(result.current.jointes).toEqual([])
+    })
+
+    it('les puces envoyées partent, les autres restent', async () => {
+      const { result } = renderHook(() => useSources('P'))
+      await act(() => result.current.importer(['/v/a.mp4', '/v/b.mp4']))
+      const [a] = result.current.jointes
+      act(() => result.current.jointesEnvoyees([a.id]))
+      expect(result.current.jointes.map((j) => j.nom)).toEqual(['b.mp4'])
+    })
+  })
 })

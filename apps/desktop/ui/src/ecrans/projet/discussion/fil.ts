@@ -13,7 +13,7 @@ export type EtatCarteFil = 'en_attente' | 'repondue' | 'expiree'
 
 /** Une ligne du fil de discussion. `cle` est stable (position d'arrivée). */
 export type Ligne =
-  | { sorte: 'personne'; cle: string; texte: string }
+  | { sorte: 'personne'; cle: string; texte: string; fichiers: string[] }
   | { sorte: 'agent'; cle: string; texte: string }
   | {
       sorte: 'outil'
@@ -48,8 +48,10 @@ export function depuisHistorique(entrees: EntreeDiscussion[]): Fil {
   for (const { contenu: c } of entrees) {
     switch (c.type) {
       case 'personne':
+        fil = ajouter(fil, { sorte: 'personne', texte: c.texte, fichiers: c.fichiers ?? [] })
+        break
       case 'agent':
-        fil = ajouter(fil, { sorte: c.type, texte: c.texte })
+        fil = ajouter(fil, { sorte: 'agent', texte: c.texte })
         break
       case 'outil':
         fil = ajouter(fil, { sorte: 'outil', id: c.id, titre: c.titre, genre: c.genre, statut: c.statut, sortie: null })
@@ -90,8 +92,8 @@ export function avecCartesEnAttente(fil: Fil, cartes: Carte[]): Fil {
   return sortie
 }
 
-export function ajouterMessagePersonne(fil: Fil, texte: string): Fil {
-  return ajouter(fil, { sorte: 'personne', texte })
+export function ajouterMessagePersonne(fil: Fil, texte: string, fichiers: string[] = []): Fil {
+  return ajouter(fil, { sorte: 'personne', texte, fichiers })
 }
 
 export function appliquerEvenement(fil: Fil, evt: EvenementAgent): Fil {

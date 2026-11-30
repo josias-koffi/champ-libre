@@ -7,6 +7,10 @@ import { PHRASES_FIN, regrouperActions, resumeActions, type GroupeActions, type 
 import { Markdown } from './Markdown'
 import { useDiscussion } from './useDiscussion'
 import { useExemples } from '../sources/useExemples'
+import { nomDe } from '../sources/avancement'
+import type { JointeVue } from '../sources/jointes'
+import type { EtatSource } from '../../../types/EtatSource'
+import { formaterDuree } from '../cartes/Carte'
 import styles from './Discussion.module.css'
 
 const NOMS_AGENT: Record<GenreAgent, string> = { claude_code: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
@@ -99,16 +103,41 @@ function Actions({ groupe }: { groupe: GroupeActions }) {
   )
 }
 
+/** « nom · 1:12:04 » ; le nom seul tant que la durée n'est pas connue. */
+function libelleFichier(nom: string, duree: number | null | undefined): string {
+  if (duree == null) return nom
+  const s = Math.max(0, Math.round(duree))
+  if (s < 3600) return `${nom} · ${formaterDuree(s)}`
+  return `${nom} · ${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+}
+
 function LigneFil({
   ligne,
+  sources,
   onRepondre,
 }: {
   ligne: Ligne
+  sources: EtatSource[]
   onRepondre: (id: string, reponse: ReponseCarte) => void
 }) {
   switch (ligne.sorte) {
     case 'personne':
-      return <div className={styles.personne}>{ligne.texte}</div>
+      return (
+        <div className={styles.personne}>
+          <span>{ligne.texte}</span>
+          {ligne.fichiers.length > 0 && (
+            <ul className={styles.puces} aria-label="Fichiers joints">
+              {ligne.fichiers.map((f) => (
+                <li key={f} className={styles.puce} title={f}>
+                  <span className={styles.puceNom}>
+                    {libelleFichier(nomDe(f), sources.find((s) => s.chemin === f)?.infos?.duree)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )
     case 'agent':
       return (
         <div className={styles.agent}>
@@ -182,9 +211,52 @@ type PropsDiscussion = {
   barre?: ReactNode
   /** Ouvre le sélecteur de fichiers ; sans lui, pas de bouton « Ajouter une vidéo ». */
   onAjouter?: () => void
+  /** Les fichiers choisis, en puces au-dessus du champ ; ils partent avec le message. */
+  jointes?: JointeVue[]
+  /** L'état des sources, pour la durée des fichiers dans les bulles. */
+  sources?: EtatSource[]
+  onRetirerJointe?: (id: string) => void
+  /** Les puces parties avec le message. */
+  onJointesEnvoyees?: (ids: string[]) => void
 }
 
-export function Discussion({ projet, className, barre, onAjouter }: PropsDiscussion) {
+const AUCUNE: JointeVue[] = []
+const AUCUNES_SOURCES: EtatSource[] = []
+
+function Puce({ j, onRetirer }: { j: JointeVue; onRetirer: () => void }) {
+  const marque = j.etat === 'copie' ? 'Copie en cours' : j.etat === 'erreur' ? 'Échec de la copie' : 'Prête'
+  return (
+    <li className={`${styles.puce} ${j.etat === 'erreur' ? styles.puceErreur : ''}`} title={j.message ?? j.chemin}>
+      <span className={styles.puceNom}>{libelleFichier(j.nom, j.duree)}</span>
+      <span
+        role="img"
+        aria-label={marque}
+        className={`${styles.puceMarque} ${j.etat === 'copie' ? styles.puceCopie : ''}`}
+      >
+        {j.etat === 'copie' ? '◐' : j.etat === 'erreur' ? '✕' : '✓'}
+      </span>
+      <button
+        type="button"
+        className={styles.puceCroix}
+        aria-label={j.etat === 'copie' ? `Annuler ${j.nom}` : `Retirer ${j.nom}`}
+        onClick={onRetirer}
+      >
+        ×
+      </button>
+    </li>
+  )
+}
+
+export function Discussion({
+  projet,
+  className,
+  barre,
+  onAjouter,
+  jointes = AUCUNE,
+  sources = AUCUNES_SOURCES,
+  onRetirerJointe,
+  onJointesEnvoyees,
+}: PropsDiscussion) {
   const d = useDiscussion(projet)
   const [brouillon, setBrouillon] = useState('')
   // Les exemples ne défilent que dans une discussion vide, tant que rien n'est écrit.
@@ -214,13 +286,19 @@ export function Discussion({ projet, className, barre, onAjouter }: PropsDiscuss
     el.style.height = `${Math.min(el.scrollHeight, HAUTEUR_CHAMP_MAX)}px`
   }, [brouillon])
 
+  const pretes = jointes.filter((j) => j.etat === 'prete')
+  const enCopie = jointes.some((j) => j.etat === 'copie')
+  const peutEnvoyer = (brouillon.trim() !== '' || pretes.length > 0) && !enCopie
+
   async function envoyer() {
     const texte = brouillon
-    if (!texte.trim() || d.tour) return
+    if (!peutEnvoyer || d.tour) return
+    const fichiers = [...new Set(pretes.map((j) => j.chemin))]
     colle.current = true
     setBrouillon('')
-    const ok = await d.envoyer(texte)
-    if (!ok) setBrouillon((actuel) => (actuel === '' ? texte : actuel))
+    const ok = await d.envoyer(texte, fichiers)
+    if (ok) onJointesEnvoyees?.(pretes.map((j) => j.id))
+    else setBrouillon((actuel) => (actuel === '' ? texte : actuel))
   }
 
   function surTouche(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -260,7 +338,7 @@ export function Discussion({ projet, className, barre, onAjouter }: PropsDiscuss
           e.sorte === 'actions' ? (
             <Actions key={e.cle} groupe={e} />
           ) : (
-            <LigneFil key={e.cle} ligne={e} onRepondre={(id, r) => void d.repondre(id, r)} />
+            <LigneFil key={e.cle} ligne={e} sources={sources} onRepondre={(id, r) => void d.repondre(id, r)} />
           ),
         )}
         {d.tour && <p className={styles.travail}>L’agent travaille…</p>}
@@ -285,6 +363,14 @@ export function Discussion({ projet, className, barre, onAjouter }: PropsDiscuss
           </Bouton>
         </div>
       ) : (
+        <>
+        {jointes.length > 0 && (
+          <ul className={styles.jointes} aria-label="Fichiers à envoyer avec le message">
+            {jointes.map((j) => (
+              <Puce key={j.id} j={j} onRetirer={() => onRetirerJointe?.(j.id)} />
+            ))}
+          </ul>
+        )}
         <div className={styles.saisie}>
           {onAjouter && (
             <button
@@ -312,11 +398,12 @@ export function Discussion({ projet, className, barre, onAjouter }: PropsDiscuss
               Arrêter
             </Bouton>
           ) : (
-            <Bouton variante="principal" disabled={!brouillon.trim()} onClick={() => void envoyer()}>
+            <Bouton variante="principal" disabled={!peutEnvoyer} onClick={() => void envoyer()}>
               Envoyer
             </Bouton>
           )}
         </div>
+        </>
       )}
 
       {d.agent && d.agent.trouves.length > 1 && !indisponible && (

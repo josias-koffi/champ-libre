@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event'
 import { open } from '@tauri-apps/plugin-dialog'
 import type { EtatSource } from '../../../types/EtatSource'
 import type { EtatSources } from '../../../types/EtatSources'
+import { nouvelleJointe, resoudre, vueDe, type Jointe } from './jointes'
 
 function texte(e: unknown): string {
   if (e instanceof Error) return e.message
@@ -21,13 +22,18 @@ export const FILTRES_SOURCES = [
 export function useSources(projet: string) {
   const [sources, setSources] = useState<EtatSource[]>([])
   const [erreur, setErreur] = useState<string | null>(null)
+  const [jointes, setJointes] = useState<Jointe[]>([])
   const projetCourant = useRef(projet)
   projetCourant.current = projet
+  const sourcesCourantes = useRef<EtatSource[]>([])
+  sourcesCourantes.current = sources
+  const compteur = useRef(0)
 
   useEffect(() => {
     let fini = false
     let desabonner: (() => void) | null = null
     setSources([])
+    setJointes([])
     setErreur(null)
 
     // Un événement plus récent que la lecture initiale gagne.
@@ -55,12 +61,21 @@ export function useSources(projet: string) {
     }
   }, [projet])
 
+  // Les copies finies : le fichier provisoire cède la place au fichier final.
+  useEffect(() => {
+    setJointes((j) => (j.length === 0 ? j : resoudre(j, sources)))
+  }, [sources])
+
   const importer = useCallback(async (chemins: string[]) => {
     if (chemins.length === 0) return
     setErreur(null)
+    // Une puce par fichier, tout de suite : elle reste là jusqu'à l'envoi du message ou jusqu'à ce qu'on la retire.
+    const neuves = chemins.map((c) => nouvelleJointe(`j${++compteur.current}`, c, sourcesCourantes.current))
+    setJointes((j) => [...j, ...neuves])
     try {
       await invoke('sources_importer', { projet: projetCourant.current, chemins })
     } catch (e) {
+      setJointes((j) => j.filter((x) => !neuves.some((n) => n.id === x.id)))
       setErreur(texte(e))
     }
   }, [])
@@ -84,6 +99,23 @@ export function useSources(projet: string) {
     }
   }, [])
 
+  /** Retire une puce ; pendant la copie, annule aussi l'import. Après la copie, le fichier reste dans `sources/`. */
+  const retirerJointe = useCallback(
+    async (id: string) => {
+      const j = jointes.find((x) => x.id === id)
+      setJointes((tout) => tout.filter((x) => x.id !== id))
+      if (j && !j.chemin && sourcesCourantes.current.some((s) => s.chemin === j.provisoire)) {
+        await annuler(j.provisoire)
+      }
+    },
+    [jointes, annuler],
+  )
+
+  /** Les puces parties avec le message. */
+  const jointesEnvoyees = useCallback((ids: string[]) => {
+    setJointes((tout) => tout.filter((x) => !ids.includes(x.id)))
+  }, [])
+
   const relancer = useCallback(async () => {
     setErreur(null)
     try {
@@ -93,7 +125,9 @@ export function useSources(projet: string) {
     }
   }, [])
 
-  return { sources, erreur, importer, ajouter, annuler, relancer }
+  const vues = jointes.map((j) => vueDe(j, sources))
+
+  return { sources, erreur, importer, ajouter, annuler, relancer, jointes: vues, retirerJointe, jointesEnvoyees }
 }
 
 export type Sources = ReturnType<typeof useSources>

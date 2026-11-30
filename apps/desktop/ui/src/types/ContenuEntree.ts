@@ -12,7 +12,11 @@ export type ContenuEntree = { "type": "personne",
 /**
  * Le texte.
  */
-texte: string, } | { "type": "agent", 
+texte: string, 
+/**
+ * Les fichiers joints au message (`sources/…`). Absent des anciennes lignes du journal.
+ */
+fichiers?: Array<string>, } | { "type": "agent", 
 /**
  * Le texte.
  */

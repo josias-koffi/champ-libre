@@ -150,13 +150,14 @@ export function useDiscussion(projet: string) {
   }, [agir])
 
   const envoyer = useCallback(
-    async (brut: string): Promise<boolean> => {
-      const texte = brut.trim()
+    async (brut: string, fichiers: string[] = []): Promise<boolean> => {
+      // Des fichiers sans un mot : le message le dit à leur place.
+      const texte = brut.trim() || (fichiers.length > 0 ? `J'ai ajouté ${fichiers.join(', ')}.` : '')
       if (!texte || etat.tour) return false
       setAlerte(null)
-      setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte), tour: true }))
+      setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte, fichiers), tour: true }))
       try {
-        await invoke('agent_envoyer', { projet, texte })
+        await invoke('agent_envoyer', fichiers.length > 0 ? { projet, texte, fichiers } : { projet, texte })
         return true
       } catch (e) {
         setEtat((s) => {

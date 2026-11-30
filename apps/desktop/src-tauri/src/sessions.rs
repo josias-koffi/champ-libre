@@ -42,7 +42,10 @@ use tokio::sync::{oneshot, watch};
 
 use crate::agent::{etat_agent, Detection, EtatAgent};
 use crate::cartes::{Carte, ContenuCarte, ReponseCarte};
-use crate::discussion::{self, ContenuEntree, EntreeDiscussion};
+use crate::discussion::{
+    self, texte_pour_agent, texte_sans_mot, valider_fichiers, ContenuEntree, EntreeDiscussion,
+    FichierJoint,
+};
 use crate::moteur::{completer_outils, Fournisseur};
 use crate::rendu::{IssueRendu, MoteurRendu};
 use crate::sources::{
@@ -1066,8 +1069,22 @@ impl EtatAgents {
     /// par `agent:fin` ou `agent:erreur`.
     ///
     /// # Erreurs
-    /// Message vide, ou un tour déjà en cours sur ce projet.
-    pub fn envoyer(&self, cle: &str, dossier: &Path, texte: &str) -> Result<(), String> {
+    /// Message vide (sans fichier joint), chemin de fichier refusé, ou un tour déjà en cours sur ce projet.
+    pub fn envoyer(
+        &self,
+        cle: &str,
+        dossier: &Path,
+        texte: &str,
+        fichiers: &[FichierJoint],
+    ) -> Result<(), String> {
+        let chemins: Vec<String> = fichiers.iter().map(|f| f.chemin.clone()).collect();
+        valider_fichiers(&chemins)?;
+        // Des fichiers sans un mot : le message le dit à leur place.
+        let texte = if texte.trim().is_empty() && !fichiers.is_empty() {
+            texte_sans_mot(fichiers)
+        } else {
+            texte.to_string()
+        };
         if texte.trim().is_empty() {
             return Err("Le message est vide.".to_string());
         }
@@ -1104,9 +1121,12 @@ impl EtatAgents {
         }
         etat.annulation.store(false, Ordering::SeqCst);
         verrou(&etat.journal).entree(ContenuEntree::Personne {
-            texte: texte.to_string(),
+            texte: texte.clone(),
+            fichiers: chemins,
         });
-        let tache = tauri::async_runtime::spawn(etat.clone().tour(texte.to_string()));
+        // L'agent reçoit en plus la ligne des fichiers joints ; le journal garde le texte seul.
+        let tache =
+            tauri::async_runtime::spawn(etat.clone().tour(texte_pour_agent(&texte, fichiers)));
         *verrou(&etat.tour) = Some(tache);
         Ok(())
     }

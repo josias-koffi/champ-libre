@@ -127,9 +127,12 @@ export function BarreLecture({ apercu, sousTitres }: { apercu: ApercuProjet; sou
           className={styles.optionSousTitres}
           aria-pressed={sousTitres.actif}
           disabled={!apercu.src}
-          title="Montrer les sous-titres sur l’image"
+          title={apercu.src ? 'Montrer les sous-titres sur l’image' : 'Pas de composition pour ce format'}
           onClick={sousTitres.basculer}
         >
+          <span aria-hidden="true" className={styles.marqueCC}>
+            CC
+          </span>
           Sous-titres
         </button>
       )}

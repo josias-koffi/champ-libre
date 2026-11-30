@@ -363,15 +363,36 @@ async fn agent_redetecter(agents: State<'_, EtatAgents>) -> Result<EtatAgent, St
 }
 
 /// Envoie un message à l'agent et rend la main : le tour se suit par les événements `agent:*`.
+/// `fichiers` : les sources jointes (`sources/…`), gardées dans la discussion et annoncées à l'agent.
 #[tauri::command]
 async fn agent_envoyer(
     projet: String,
     texte: String,
+    fichiers: Option<Vec<String>>,
     agents: State<'_, EtatAgents>,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<(), String> {
     let (cle, dossier) = espace.dossier_projet(&projet)?;
-    agents.envoyer(&cle, &dossier, &texte)
+    let chemins = fichiers.unwrap_or_default();
+    discussion::valider_fichiers(&chemins)?;
+    let joints = if chemins.is_empty() {
+        Vec::new()
+    } else {
+        let etat = sources.etat(&cle, &dossier).sources;
+        chemins
+            .into_iter()
+            .map(|chemin| {
+                let duree_s = etat
+                    .iter()
+                    .find(|s| s.chemin == chemin)
+                    .and_then(|s| s.infos.as_ref())
+                    .map(|i| i.duree);
+                discussion::FichierJoint { chemin, duree_s }
+            })
+            .collect()
+    };
+    agents.envoyer(&cle, &dossier, &texte, &joints)
 }
 
 /// Demande à l'agent d'arrêter le tour en cours ; les cartes en attente sont retirées.

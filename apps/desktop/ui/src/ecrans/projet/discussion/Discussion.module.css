@@ -6,6 +6,20 @@
 
 .personne { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: var(--rayon-xl); background: rgba(239, 231, 221, 0.09); white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Les fichiers joints : puces sobres, sous le texte de la bulle et au-dessus du champ. */
+.puces, .jointes { display: flex; flex-wrap: wrap; gap: var(--espace-2); margin: 0; padding: 0; list-style: none; }
+.puces { margin-top: var(--espace-2); }
+.puce { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 8px; border: 1px solid rgba(239, 231, 221, 0.14); border-radius: var(--rayon-m); background: rgba(239, 231, 221, 0.06); color: var(--texte); font: 400 12px/1.4 var(--police-mono); white-space: nowrap; }
+.puceNom { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.puceMarque { flex: none; color: var(--texte-doux); }
+.puceCopie { animation: puce-pulse 1.2s ease-in-out infinite alternate; }
+.puceErreur { border-color: rgba(224, 122, 106, 0.5); }
+.puceErreur .puceMarque { color: rgb(224, 122, 106); }
+.puceCroix { flex: none; padding: 0 2px; border: 0; background: transparent; color: var(--texte-doux); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.puceCroix:hover { color: var(--accent); }
+@keyframes puce-pulse { from { opacity: 0.4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .puceCopie { animation: none; } }
+
 .agent { display: flex; flex-direction: column; }
 .texteAgent { overflow-wrap: anywhere; color: var(--texte); }
 .paragraphe { margin: 0 0 var(--espace-2); white-space: pre-line; }

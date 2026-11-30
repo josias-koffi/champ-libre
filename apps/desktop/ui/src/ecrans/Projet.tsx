@@ -451,6 +451,10 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       projet={chemin}
       className={styles.discussion}
       onAjouter={() => void sources.ajouter()}
+      jointes={sources.jointes}
+      sources={sources.sources}
+      onRetirerJointe={(id) => void sources.retirerJointe(id)}
+      onJointesEnvoyees={sources.jointesEnvoyees}
       barre={
         <BarreSources
           sources={sources.sources}

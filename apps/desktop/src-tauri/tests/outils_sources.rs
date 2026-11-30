@@ -157,7 +157,9 @@ async fn l_agent_transcrit_lit_et_voit_les_sources() {
         ],
         env: vec![],
     }));
-    agents.envoyer(CLE, &projet, "Transcris le clip").unwrap();
+    agents
+        .envoyer(CLE, &projet, "Transcris le clip", &[])
+        .unwrap();
 
     let texte = tokio::time::timeout(DELAI, async {
         let mut texte = String::new();
