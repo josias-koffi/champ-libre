@@ -453,6 +453,11 @@ impl MoteurRendu {
 
     // ----------------------------------------------------------------------------- Rendu
 
+    /// Un rendu ou une préparation d'outils tourne-t-il, dans n'importe quel projet ?
+    pub fn occupe(&self) -> bool {
+        !verrou(&self.c.rendus).is_empty() || !verrou(&self.c.en_preparation).is_empty()
+    }
+
     /// Y a-t-il un rendu en cours pour ce projet ?
     pub fn rendu_en_cours(&self, cle: &str) -> bool {
         verrou(&self.c.rendus).contains_key(cle)
@@ -846,5 +851,26 @@ mod tests {
     fn les_noms_d_evenements_sont_ceux_de_l_interface() {
         let p = PayloadRecharger { projet: "a".into() };
         assert_eq!(SortieMoteur::Recharger(p).nom(), "apercu:recharger");
+    }
+
+    #[test]
+    fn le_moteur_est_occupe_pendant_un_rendu_ou_une_preparation() {
+        let m = MoteurRendu::nouveau(
+            Arc::new(crate::moteur::FauxFournisseur::vide()),
+            Arc::new(|_| {}),
+        );
+        assert!(!m.occupe());
+        verrou(&m.c.rendus).insert(
+            "p".into(),
+            EnCours {
+                annulation: Annulation::new(),
+                tache: None,
+            },
+        );
+        assert!(m.occupe());
+        verrou(&m.c.rendus).clear();
+        assert!(!m.occupe());
+        verrou(&m.c.en_preparation).insert(Portee::Rendu);
+        assert!(m.occupe());
     }
 }

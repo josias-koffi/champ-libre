@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { BarreFenetre } from './composants/BarreFenetre'
+import { MiseAJour } from './composants/MiseAJour'
 import Bienvenue from './ecrans/Bienvenue'
 import Projets, { type MemoireProjets } from './ecrans/Projets'
 import { Projet } from './ecrans/Projet'
@@ -33,7 +34,18 @@ export default function App() {
   )
 }
 
+/** Les écrans, plus le bandeau de mise à jour : jamais pendant l'onboarding du premier lancement. */
 function Ecrans() {
+  const [enOnboarding, setEnOnboarding] = useState(true)
+  return (
+    <>
+      <Corps onOnboarding={setEnOnboarding} />
+      {!enOnboarding && <MiseAJour />}
+    </>
+  )
+}
+
+function Corps({ onOnboarding }: { onOnboarding: (enCours: boolean) => void }) {
   const [version, setVersion] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [dossier, setDossier] = useState<EtatDossier | null>(null)
@@ -46,6 +58,11 @@ function Ecrans() {
   // Onboarding du premier lancement : `null` tant qu'on ne sait pas, étape de 1 à 4.
   const [onboardingFait, setOnboardingFait] = useState<boolean | null>(null)
   const [etape, setEtape] = useState(1)
+
+  // Tant qu'on ne sait pas si l'onboarding est fait, on le croit en cours : aucun bandeau ne clignote.
+  useEffect(() => {
+    onOnboarding(onboardingFait !== true)
+  }, [onboardingFait, onOnboarding])
 
   useEffect(() => {
     invoke<string>('version')

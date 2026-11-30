@@ -24,6 +24,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use champ_core::budget::{self, JournalApp, LigneCout, Montant, StatutCout};
 use champ_core::marques::Voix;
@@ -708,6 +709,30 @@ pub enum Issue {
     Echouee(String),
 }
 
+/// Nombre de générations en cours dans toute l'app (tous projets confondus).
+static GENERATIONS_ACTIVES: AtomicUsize = AtomicUsize::new(0);
+
+/// Compte une génération tant qu'elle vit (même si elle s'arrête par une panique).
+struct GenerationActive;
+
+impl GenerationActive {
+    fn debut() -> Self {
+        GENERATIONS_ACTIVES.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for GenerationActive {
+    fn drop(&mut self) {
+        GENERATIONS_ACTIVES.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Une génération tourne-t-elle, dans n'importe quel projet ?
+pub fn generation_en_cours() -> bool {
+    GENERATIONS_ACTIVES.load(Ordering::SeqCst) > 0
+}
+
 /// Génère, écrit la fiche et note le journal du projet et celui de l'app (réussie, échouée ou annulée).
 /// La clé est lue dans le coffre au dernier moment.
 pub fn executer(
@@ -715,6 +740,7 @@ pub fn executer(
     suivi: &mut dyn FnMut(Avancement),
     preparer: Option<Preparer>,
 ) -> Issue {
+    let _active = GenerationActive::debut();
     let debut = OffsetDateTime::now_utc();
     let r = e.retenu;
     let resultat = match champ_secrets::lire(&r.fournisseur.id) {
@@ -1608,5 +1634,15 @@ prix = { regle = "par_seconde", dollars = 0.1 }
         assert!(t.contains(
             "Propose toujours aussi la voie gratuite. La personne voit le prix avant tout appel."
         ));
+    }
+
+    #[test]
+    fn la_generation_est_comptee_tant_qu_elle_vit() {
+        // D'autres tests lancent des générations en parallèle : on ne vérifie que le « vrai » tant que la garde vit.
+        let avant = GENERATIONS_ACTIVES.load(Ordering::SeqCst);
+        let garde = GenerationActive::debut();
+        assert!(generation_en_cours());
+        assert!(GENERATIONS_ACTIVES.load(Ordering::SeqCst) > avant.saturating_sub(1));
+        drop(garde);
     }
 }
