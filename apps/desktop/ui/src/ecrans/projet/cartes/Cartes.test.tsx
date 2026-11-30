@@ -89,6 +89,28 @@ describe('CartePlan', () => {
     expect(screen.getByText('2:05')).toBeInTheDocument()
   })
 
+  it('montre les timecodes, la cible et signale un dépassement de plus de 10 %', async () => {
+    const plan: PropositionPlan = {
+      titre: 'Résumé',
+      note: null,
+      cible_s: 100,
+      etapes: [
+        { libelle: 'Intro', duree_s: 60, cochee: true, debut_s: 724, source: 'sources/f.mp4' },
+        { libelle: 'Fin', duree_s: 40, cochee: true, debut_s: 4324 },
+        { libelle: 'Bonus', duree_s: 15, cochee: false },
+      ],
+    }
+    render(<CartePlan proposition={plan} etat="en_attente" onRepondre={vi.fn()} />)
+    expect(screen.getByText('12:04')).toBeInTheDocument()
+    expect(screen.getByText('1:12:04')).toBeInTheDocument()
+    const total = screen.getByText(/cible 1:40/)
+    expect(total).toHaveTextContent('1:40 · cible 1:40')
+    expect(total.parentElement?.className).not.toMatch(/totalDepasse/)
+    await userEvent.click(screen.getByRole('checkbox', { name: /Bonus/ })) // 115 s > 110 s
+    expect(screen.getByText(/cible 1:40/)).toHaveTextContent('1:55 · cible 1:40')
+    expect(screen.getByText(/cible 1:40/).parentElement?.className).toMatch(/totalDepasse/)
+  })
+
   it('n’affiche pas de total sans durée', () => {
     const sans = { ...PLAN, etapes: PLAN.etapes.map((e) => ({ ...e, duree_s: null })) }
     render(<CartePlan proposition={sans} etat="en_attente" onRepondre={vi.fn()} />)

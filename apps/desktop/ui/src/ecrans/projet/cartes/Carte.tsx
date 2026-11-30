@@ -26,6 +26,15 @@ export function Carte({
   )
 }
 
+/** Timecode dans une source : `12:04`, ou `1:12:04` à partir d'une heure. */
+export function formaterTimecode(secondes: number): string {
+  const s = Math.max(0, Math.floor(secondes))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
 /** Durée en secondes au format m:ss. */
 export function formaterDuree(secondes: number): string {
   const s = Math.max(0, Math.round(secondes))

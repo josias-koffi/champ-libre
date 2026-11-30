@@ -3,4 +3,12 @@
 /**
  * Une étape du plan, cochée par défaut.
  */
-export type EtapePlan = { libelle: string, duree_s: number | null, cochee: boolean, };
+export type EtapePlan = { libelle: string, duree_s: number | null, cochee: boolean, 
+/**
+ * Timecode de début dans la source, en secondes.
+ */
+debut_s?: number | null, 
+/**
+ * Chemin relatif de la source dans le dossier du projet (ex. `sources/formation.mp4`).
+ */
+source?: string | null, };

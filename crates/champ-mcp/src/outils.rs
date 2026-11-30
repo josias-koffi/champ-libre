@@ -41,6 +41,10 @@ pub struct PropositionPlan {
     pub titre: String,
     pub etapes: Vec<EtapePlan>,
     pub note: Option<String>,
+    /// Durée visée du résultat, en secondes (ex. 180 pour un résumé de 3 minutes).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub cible_s: Option<u32>,
 }
 
 /// Une étape du plan, cochée par défaut.
@@ -51,6 +55,14 @@ pub struct EtapePlan {
     pub duree_s: Option<u32>,
     #[serde(default = "vrai")]
     pub cochee: bool,
+    /// Timecode de début dans la source, en secondes.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub debut_s: Option<f64>,
+    /// Chemin relatif de la source dans le dossier du projet (ex. `sources/formation.mp4`).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub source: Option<String>,
 }
 
 /// Une vraie question à la personne (données de la carte de choix).
@@ -165,7 +177,9 @@ pub fn definitions() -> Vec<Value> {
             "description": "À appeler avant tout travail long : montre à la personne un plan, \
                 elle coche ce qu'elle garde, puis rend sa réponse (plan validé ou refusé, étapes gardées, remarque). \
                 Attend la personne sans limite de temps. Règle du produit : tu proposes, tu n'imposes jamais ; \
-                si elle refuse, propose autre chose au lieu d'insister.",
+                si elle refuse, propose autre chose au lieu d'insister. \
+                Pour un résumé de vidéo, remplis « cible_s » (durée visée) et, pour chaque étape, \
+                « duree_s » (durée), « debut_s » (timecode dans la source) et « source » (chemin relatif de la source).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -178,13 +192,16 @@ pub fn definitions() -> Vec<Value> {
                             "properties": {
                                 "libelle": {"type": "string", "maxLength": LONGUEUR_MAX},
                                 "duree_s": {"type": "integer", "minimum": 0, "description": "Durée estimée, en secondes."},
-                                "cochee": {"type": "boolean", "default": true}
+                                "cochee": {"type": "boolean", "default": true},
+                                "debut_s": {"type": "number", "minimum": 0, "description": "Timecode de début du passage dans la source, en secondes (ex. 724 pour 12:04). À remplir pour un résumé de vidéo."},
+                                "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source du passage, ex. « sources/formation.mp4 ». À remplir pour un résumé de vidéo."}
                             },
                             "required": ["libelle"],
                             "additionalProperties": false
                         }
                     },
-                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Précision facultative sous le plan."}
+                    "note": {"type": "string", "maxLength": LONGUEUR_NOTE_MAX, "description": "Précision facultative sous le plan."},
+                    "cible_s": {"type": "integer", "minimum": 1, "description": "Durée visée du résultat, en secondes (ex. 180 pour 3 minutes). À remplir pour un résumé de vidéo : la carte affiche le total des étapes gardées face à cette cible."}
                 },
                 "required": ["titre", "etapes"],
                 "additionalProperties": false
@@ -413,7 +430,7 @@ fn element(v: &Value, contexte: &str) -> Result<Map<String, Value>, String> {
 fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
     const C: &str = "proposer_plan";
     let obj = objet(arguments, C)?;
-    inconnus(obj, &["titre", "etapes", "note"], C)?;
+    inconnus(obj, &["titre", "etapes", "note", "cible_s"], C)?;
     let titre = texte_requis(obj, "titre", C, LONGUEUR_MAX)?;
     let liste = match obj.get("etapes") {
         None | Some(Value::Null) => {
@@ -437,7 +454,11 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
     for (i, v) in liste.iter().enumerate() {
         let ctx = format!("{C}, étape {}", i + 1);
         let o = element(v, &ctx)?;
-        inconnus(&o, &["libelle", "duree_s", "cochee"], &ctx)?;
+        inconnus(
+            &o,
+            &["libelle", "duree_s", "cochee", "debut_s", "source"],
+            &ctx,
+        )?;
         let duree_s =
             match o.get("duree_s") {
                 None | Some(Value::Null) => None,
@@ -449,16 +470,42 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
                     },
                 )?),
             };
+        let debut_s = match o.get("debut_s") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_f64()
+                    .filter(|n| n.is_finite() && *n >= 0.0)
+                    .ok_or_else(|| {
+                        format!(
+                            "{ctx} : « debut_s » doit être un nombre de secondes, positif ou nul."
+                        )
+                    })?,
+            ),
+        };
         etapes.push(EtapePlan {
             libelle: texte_requis(&o, "libelle", &ctx, LONGUEUR_MAX)?,
             duree_s,
             cochee: booleen(&o, "cochee", &ctx)?,
+            debut_s,
+            source: texte_optionnel(&o, "source", &ctx, LONGUEUR_MAX)?,
         });
     }
+    let cible_s = match obj.get("cible_s") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| {
+                    format!("{C} : « cible_s » doit être un nombre entier de secondes, positif.")
+                })?,
+        ),
+    };
     Ok(PropositionPlan {
         titre,
         etapes,
         note: texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?,
+        cible_s,
     })
 }
 
@@ -748,6 +795,47 @@ mod tests {
         assert!(p.etapes[0].cochee);
         assert!(!p.etapes[1].cochee);
         assert_eq!(p.etapes[1].duree_s, Some(30));
+    }
+
+    #[test]
+    fn plan_avec_cible_et_timecodes() {
+        let a = AppelOutil::decoder(
+            PROPOSER_PLAN,
+            &json!({"titre": "Résumé", "cible_s": 180, "etapes": [
+                {"libelle": "Intro", "duree_s": 32, "debut_s": 724.5, "source": "sources/formation.mp4"},
+                "Sans timecode"]}),
+        )
+        .unwrap();
+        let AppelOutil::ProposerPlan(p) = a else {
+            panic!()
+        };
+        assert_eq!(p.cible_s, Some(180));
+        assert_eq!(p.etapes[0].debut_s, Some(724.5));
+        assert_eq!(p.etapes[0].source.as_deref(), Some("sources/formation.mp4"));
+        assert_eq!(p.etapes[1].debut_s, None);
+        assert_eq!(p.etapes[1].source, None);
+        // Ancien appel : tout reste facultatif.
+        let a =
+            AppelOutil::decoder(PROPOSER_PLAN, &json!({"titre": "T", "etapes": ["a"]})).unwrap();
+        let AppelOutil::ProposerPlan(p) = a else {
+            panic!()
+        };
+        assert_eq!(p.cible_s, None);
+    }
+
+    #[test]
+    fn plan_cible_et_timecode_invalides() {
+        let essai = |v: Value| AppelOutil::decoder(PROPOSER_PLAN, &v).unwrap_err();
+        assert!(essai(json!({"titre": "t", "etapes": ["a"], "cible_s": -3})).contains("cible_s"));
+        assert!(essai(json!({"titre": "t", "etapes": ["a"], "cible_s": 0})).contains("cible_s"));
+        assert!(
+            essai(json!({"titre": "t", "etapes": [{"libelle": "a", "debut_s": -1}]}))
+                .contains("debut_s")
+        );
+        assert!(
+            essai(json!({"titre": "t", "etapes": [{"libelle": "a", "source": 3}]}))
+                .contains("source")
+        );
     }
 
     #[test]
