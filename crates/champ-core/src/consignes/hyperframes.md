@@ -42,7 +42,7 @@ mon-projet/
     <title>Titre</title>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
     <style>
-      body { margin: 0; background: #141110; color: #efe7dd; }
+      html, body { margin: 0; width: 100%; height: 100%; background: #141110; color: #efe7dd; }
       #root { position: relative; width: 100%; height: 100%; overflow: hidden; }
       .clip { position: absolute; inset: 0; display: grid; place-items: center; }
       h1 { margin: 0; font-size: 96px; }
@@ -73,6 +73,8 @@ mon-projet/
 - Le fichier racine n'est jamais enveloppé dans `<template>` (cela cacherait tout).
 - Ne mets pas `1920px` en dur sur `#root` : la taille vient de `data-width` / `data-height`, `#root` fait
   `width: 100%; height: 100%`.
+  Donne aussi `width: 100%; height: 100%` à `html, body` : sinon `#root` retombe à 0 de haut dès que ses enfants
+  sont en `position: absolute`, et l'aperçu reste noir (le rendu, lui, peut sembler juste).
 - Pense à une version sans GSAP si la personne n'en veut pas : seule compte une animation qui se positionne à
   n'importe quel instant (GSAP en pause, CSS keyframes, Web Animations).
 
