@@ -10,13 +10,14 @@ use std::path::{Path, PathBuf};
 
 use champ_core::marque_fichiers;
 use champ_core::marques::{self, DOSSIER_MARQUES};
-use champ_core::projet;
+use champ_core::projet::{self, Depart};
 use champ_core::templates::{
     self, Emplacement, ResumeTemplate, Template, DOSSIER_TEMPLATES, FICHIER_TEMPLATE,
 };
 use champ_index::ResultatTemplate;
 use tauri::State;
 
+use crate::apercu::Apercu;
 use crate::espace::EtatEspace;
 
 /// Nombre maximal de templates renvoyés par une recherche.
@@ -109,7 +110,15 @@ fn enregistrer(
 }
 
 fn ecrire(espace: &EtatEspace, dossier: &str, template: &Template) -> Result<(), String> {
-    templates::ecrire(dossier_existant(espace, dossier)?, template).map_err(|e| e.to_string())?;
+    let chemin = dossier_existant(espace, dossier)?;
+    // L'interface ne connaît pas les champs inconnus de template.json (`autres`) : on garde ceux du disque.
+    let mut fiche = template.clone();
+    if fiche.autres.is_empty() {
+        if let Ok(actuel) = templates::lire(&chemin) {
+            fiche.autres = actuel.autres;
+        }
+    }
+    templates::ecrire(&chemin, &fiche).map_err(|e| e.to_string())?;
     reindexer(espace, dossier);
     Ok(())
 }
@@ -136,6 +145,9 @@ fn projet_depuis(
     let dossier_parent = espace.dossier_existant(parent)?;
     let cree =
         templates::creer_projet_depuis(&source, &dossier_parent, nom).map_err(|e| e.to_string())?;
+    if let Err(e) = noter_depart(&cree) {
+        eprintln!("Templates : point de départ non noté dans « {nom} » : {e}");
+    }
     if let Err(e) = rattacher_marque(espace, &template, &cree) {
         // Le projet est créé et utilisable : la marque se rattachera à la main.
         eprintln!("Templates : marque du template non rattachée à « {nom} » : {e}");
@@ -144,6 +156,13 @@ fn projet_depuis(
     let travail = espace.dossier_travail()?;
     espace.avec_index(|i| i.indexer_projet(&travail, &relatif))?;
     Ok(relatif)
+}
+
+/// Note dans `projet.json` que la personne est partie d'un template.
+fn noter_depart(dossier_projet: &Path) -> Result<(), String> {
+    let mut fiche = projet::lire(dossier_projet).map_err(|e| e.to_string())?;
+    fiche.depart = Some(Depart::Template);
+    projet::ecrire(dossier_projet, &fiche).map_err(|e| e.to_string())
 }
 
 /// Recopie la marque du template (si elle existe) dans le projet et l'écrit dans `projet.json`.
@@ -394,6 +413,18 @@ pub async fn templates_chercher(
     espace.avec_index(|i| i.chercher_templates(&texte, LIMITE_RECHERCHE))
 }
 
+/// URL (serveur local à jeton) de l'aperçu d'un template, pour l'afficher dans l'interface.
+#[tauri::command]
+pub async fn template_apercu_url(
+    dossier: String,
+    apercu: State<'_, Apercu>,
+    espace: State<'_, EtatEspace>,
+) -> Result<String, String> {
+    let dossier = valider_dossier(&dossier, "template")?;
+    let chemin = espace.dossier_travail()?.join(DOSSIER_TEMPLATES);
+    apercu.url_apercu_template(&chemin, dossier).await
+}
+
 /// Montre le dossier d'un template dans le gestionnaire de fichiers.
 #[tauri::command]
 pub async fn template_ouvrir_dossier(
@@ -561,6 +592,7 @@ mod tests {
         assert!(dossier.join("marque/logo.svg").is_file());
         let fiche = projet::lire(&dossier).unwrap();
         assert_eq!(fiche.template.as_deref(), Some("serie"));
+        assert_eq!(fiche.depart, Some(Depart::Template));
         assert_eq!(fiche.marque.as_deref(), Some("lumen"));
         assert_eq!(fiche.formats, vec![Format::Vertical]);
         // Le projet est connu de l'index.
@@ -573,6 +605,30 @@ mod tests {
         assert!(projet_depuis(&etat, &d, "", "a/b").is_err());
         assert!(projet_depuis(&etat, &d, "absent", "Autre").is_err());
         assert!(projet_depuis(&etat, &d, "../dehors", "Autre").is_err());
+    }
+
+    #[test]
+    fn un_projet_cree_avec_un_depart_le_note_dans_projet_json() {
+        let (t, _c, etat) = cadre();
+        for (depart, texte) in [
+            (Depart::Video, "video"),
+            (Depart::Texte, "texte"),
+            (Depart::Campagne, "campagne"),
+        ] {
+            let nom = format!("P {texte}");
+            let c = crate::creer_projet_avec_depart(&etat, "", &nom, Some(depart)).unwrap();
+            assert_eq!(
+                projet::lire(t.path().join(&c)).unwrap().depart,
+                Some(depart)
+            );
+            let brut = std::fs::read_to_string(t.path().join(&c).join("projet.json")).unwrap();
+            assert!(brut.contains(&format!("\"depart\": \"{texte}\"")), "{brut}");
+        }
+        let sans = crate::creer_projet_avec_depart(&etat, "", "Sans", None).unwrap();
+        let brut = std::fs::read_to_string(t.path().join(&sans).join("projet.json")).unwrap();
+        assert!(!brut.contains("depart"));
+        // Nom déjà pris : l'erreur reste celle de la création.
+        assert!(crate::creer_projet_avec_depart(&etat, "", "Sans", Some(Depart::Video)).is_err());
     }
 
     #[test]

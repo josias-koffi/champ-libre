@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Entree, Noeud, Resultat } from '../types'
+import type { Entree, Noeud, Resultat, ResumeTemplate } from '../types'
 import Projets from './Projets'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }))
@@ -32,6 +32,7 @@ function fixture(): Noeud {
 
 let racine: Noeud
 let resultats: Resultat[] = []
+let templates: ResumeTemplate[] = []
 const ecouteurs = new Map<string, (ev: { payload: unknown }) => void>()
 const echecs = new Map<string, string>()
 
@@ -50,6 +51,7 @@ async function emettre(nom: string, charge: unknown) {
 beforeEach(() => {
   racine = fixture()
   resultats = []
+  templates = []
   ecouteurs.clear()
   echecs.clear()
   vi.mocked(invoke).mockReset()
@@ -83,6 +85,12 @@ beforeEach(() => {
         return { nom: 'x', formats: ['16:9', '9:16'] }
       case 'chercher':
         return resultats
+      case 'templates_lister':
+        return templates
+      case 'projet_depuis_template':
+        return `${a.parent}/${a.nom}`
+      case 'template_apercu_url':
+        return 'http://127.0.0.1:1/jeton/templates/x/apercu.png'
       case 'dossier_creer':
         return `${a.parent}/${a.nom}`
       case 'element_renommer':
@@ -125,15 +133,85 @@ describe('écran Projets', () => {
     await item('Essais')
   })
 
-  it('affiche les quatre points de départ, désactivés', async () => {
+  it('affiche les quatre points de départ, cliquables', async () => {
     render(<Projets />)
     const zone = screen.getByRole('region', { name: 'Commencer' })
     const boutons = within(zone).getAllByRole('button')
     expect(boutons).toHaveLength(4)
     for (const b of boutons) {
-      expect(b).toHaveAttribute('aria-disabled', 'true')
-      expect(b).toHaveTextContent('bientôt')
+      expect(b).not.toHaveAttribute('aria-disabled')
+      expect(b).not.toHaveTextContent('bientôt')
     }
+    await item('Essais')
+  })
+
+  it.each([
+    ['Partir d’une vidéo', 'video', 'Ma vidéo', 'Dépose ta vidéo avec + ou dis ce que tu veux en faire'],
+    ['Partir d’une idée ou d’un texte', 'texte', 'Mon idée', 'Colle ton brief, ton article ou une phrase…'],
+    ['Faire une campagne', 'campagne', 'Ma campagne', 'Décris ta campagne : le message, le public, les réseaux…'],
+  ])('« %s » crée le projet avec le départ « %s » et l’ouvre avec son invite', async (titre, depart, nom, invite) => {
+    const u = userEvent.setup()
+    const ouvrir = vi.fn()
+    render(<Projets onOuvrirProjet={ouvrir} />)
+    await u.click(await item('Essais'))
+    await u.click(within(screen.getByRole('region', { name: 'Commencer' })).getByRole('button', { name: new RegExp(titre) }))
+    const boite = screen.getByRole('dialog', { name: 'Nouveau projet' })
+    // Nom proposé, dossier courant.
+    expect(within(boite).getByRole('textbox', { name: 'Nom du projet' })).toHaveValue(nom)
+    await u.click(within(boite).getByRole('button', { name: 'Créer le projet' }))
+    expect(invoke).toHaveBeenCalledWith('projet_creer', { parent: 'Essais', nom, depart })
+    expect(ouvrir).toHaveBeenCalledWith(`Essais/${nom}`, invite)
+  })
+
+  it('« Nouveau projet » ne note aucun départ et n’impose aucune invite', async () => {
+    const u = userEvent.setup()
+    const ouvrir = vi.fn()
+    render(<Projets onOuvrirProjet={ouvrir} />)
+    await u.click(await item('Essais'))
+    await u.click(screen.getByRole('button', { name: 'Nouveau projet' }))
+    await u.type(screen.getByRole('textbox', { name: 'Nom du projet' }), 'Clip{Enter}')
+    expect(invoke).toHaveBeenCalledWith('projet_creer', { parent: 'Essais', nom: 'Clip' })
+    expect(ouvrir).toHaveBeenCalledWith('Essais/Clip')
+  })
+
+  it('« Partir d’un template » fait choisir le template, puis nomme le projet', async () => {
+    const u = userEvent.setup()
+    const ouvrir = vi.fn()
+    templates = [
+      { dossier: 'serie', nom: 'Série formation', description: 'Un épisode', formats: ['16:9'], a_un_apercu: false },
+      { dossier: 'pub', nom: 'Pub courte', description: '', formats: ['9:16'], a_un_apercu: false },
+    ]
+    render(<Projets onOuvrirProjet={ouvrir} />)
+    await u.click(await item('Essais'))
+    await u.click(screen.getByRole('button', { name: /Partir d’un template/ }))
+    const choix = await screen.findByRole('dialog', { name: 'Choisis un template' })
+    await u.click(await within(choix).findByRole('button', { name: /Série formation/ }))
+    const boite = screen.getByRole('dialog', { name: 'Nouveau projet depuis « Série formation »' })
+    const champ = within(boite).getByRole('textbox', { name: 'Nom du projet' })
+    await u.clear(champ)
+    await u.type(champ, 'Épisode 2')
+    await u.click(within(boite).getByRole('button', { name: 'Créer le projet' }))
+    expect(invoke).toHaveBeenCalledWith('projet_depuis_template', { dossier: 'serie', parent: 'Essais', nom: 'Épisode 2' })
+    expect(ouvrir).toHaveBeenCalledWith('Essais/Épisode 2', 'Donne le nouveau contenu : textes, images, vidéos…')
+  })
+
+  it('« Partir d’un template » sans template explique quoi faire', async () => {
+    const u = userEvent.setup()
+    templates = []
+    render(<Projets />)
+    await item('Essais')
+    await u.click(screen.getByRole('button', { name: /Partir d’un template/ }))
+    const choix = await screen.findByRole('dialog', { name: 'Choisis un template' })
+    expect(await within(choix).findByText(/Tu n’as pas encore de template : enregistre un projet réussi comme template depuis son en-tête/)).toBeInTheDocument()
+    expect(appels('projet_depuis_template')).toHaveLength(0)
+  })
+
+  it('le lien Templates de la barre ouvre l’écran Templates', async () => {
+    const u = userEvent.setup()
+    const ouvrir = vi.fn()
+    render(<Projets onOuvrirTemplates={ouvrir} />)
+    await u.click(screen.getByRole('link', { name: 'Templates' }))
+    expect(ouvrir).toHaveBeenCalled()
     await item('Essais')
   })
 

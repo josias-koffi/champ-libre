@@ -85,6 +85,7 @@ beforeEach(() => {
     if (commande === 'agent_statut') return { tour_en_cours: false, session_ouverte: false, cartes: [] }
     if (commande === 'agent_etat') return { trouves: [{ genre: 'claude_code', executable: '/usr/bin/claude', version: null }], choisi: 'claude_code', node: true, probleme: null }
     if (commande === 'marques_lister') return []
+    if (commande === 'template_enregistrer') return 'formation-onboarding'
     if (commande === 'projet_autonomie_ecrire' || commande === 'projet_formats_ecrire') return null
     if (commande === 'reglages_affichage_lire') return affichageEnregistre
     if (commande === 'apercu_ouvrir') return infoApercu
@@ -107,6 +108,34 @@ beforeEach(() => {
 })
 
 describe('écran Projet', () => {
+  it('« Enregistrer comme template » ouvre la boîte, enregistre et renvoie vers Templates', async () => {
+    const u = userEvent.setup()
+    const templates = vi.fn()
+    render(<Projet {...props({ onOuvrirTemplates: templates })} />)
+    await screen.findByRole('heading', { level: 1, name: 'Formation onboarding' })
+    await u.click(screen.getByRole('button', { name: 'Enregistrer comme template' }))
+    const boite = screen.getByRole('dialog', { name: 'Enregistrer comme template' })
+    expect(within(boite).getByRole('textbox', { name: 'Nom du template' })).toHaveValue('Formation onboarding')
+    await u.click(within(boite).getByRole('button', { name: 'Enregistrer le template' }))
+    expect(invoke).toHaveBeenCalledWith('template_enregistrer', {
+      projet: CHEMIN,
+      nom: 'Formation onboarding',
+      description: '',
+      emplacements: [],
+      notes: null,
+      apercu: null,
+    })
+    await u.click(await screen.findByRole('button', { name: 'Voir mes templates' }))
+    expect(templates).toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('la discussion vide prend l’invite du point de départ', async () => {
+    render(<Projet {...props({ invite: 'Colle ton brief, ton article ou une phrase…' })} />)
+    await screen.findByRole('heading', { level: 1 })
+    expect(await screen.findByPlaceholderText('Colle ton brief, ton article ou une phrase…')).toBeInTheDocument()
+  })
+
   it('affiche le nom, le fil d’Ariane et les formats du projet', async () => {
     const p = props()
     render(<Projet {...p} />)

@@ -56,6 +56,10 @@ function simuler(
       return { nom: 'Clip', formats: ['16:9'] }
     }
     if (commande === 'marques_lister') return []
+    if (commande === 'templates_lister') return []
+    if (commande === 'projet_creer') return 'Pub/Ma vidéo'
+    if (commande === 'discussion_lire') return []
+    if (commande === 'agent_statut') return { tour_en_cours: false, session_ouverte: false, cartes: [] }
     if (commande === 'fournisseurs_lister') return { usages: [], avertissements: [], coffre_indisponible: null, dossier_fichiers: null }
     if (commande === 'budget_lire') return { depense_mois: 0, plafond_mensuel: null, plafond_suggere: 30_000_000, projet: null }
     if (commande === 'generation_etat') return { pret: true, en_preparation: false }
@@ -65,6 +69,32 @@ function simuler(
 }
 
 describe('App', () => {
+  it('Templates : s’ouvre depuis Projets, Marques et Réglages, et revient', async () => {
+    const u = userEvent.setup()
+    simuler('/home/a/Documents/Champ Libre')
+    render(<App />)
+    await u.click(await screen.findByRole('link', { name: 'Templates' }))
+    expect(await screen.findByText(/Tu n’as pas encore de template/)).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Marques' }))
+    await u.click(await screen.findByRole('link', { name: 'Templates' }))
+    expect(await screen.findByRole('heading', { name: 'Templates' })).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Réglages' }))
+    await u.click(await screen.findByRole('link', { name: 'Templates' }))
+    expect(await screen.findByRole('heading', { name: 'Templates' })).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Projets' }))
+    expect(await screen.findByRole('button', { name: 'Nouveau projet' })).toBeInTheDocument()
+  })
+
+  it('un point de départ crée le projet, l’ouvre et suggère quoi dire', async () => {
+    const u = userEvent.setup()
+    simuler('/home/a/Documents/Champ Libre')
+    render(<App />)
+    await u.click(await screen.findByRole('button', { name: /Partir d’une vidéo/ }))
+    await u.click(screen.getByRole('button', { name: 'Créer le projet' }))
+    expect(invoke).toHaveBeenCalledWith('projet_creer', { parent: '', nom: 'Ma vidéo', depart: 'video' })
+    expect(await screen.findByPlaceholderText('Dépose ta vidéo avec + ou dis ce que tu veux en faire')).toBeInTheDocument()
+  })
+
   it('Marques : ouvre l’écran depuis Projets et revient', async () => {
     const u = userEvent.setup()
     simuler('/home/a/Documents/Champ Libre')

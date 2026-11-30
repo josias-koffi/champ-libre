@@ -7,13 +7,15 @@ type Props = {
   /** Retour à l'écran Projets. */
   onRetour: () => void
   onOuvrirMarques?: () => void
+  /** Ouvre l'écran Templates. */
+  onOuvrirTemplates?: () => void
 }
 
 /**
  * Écran « Réglages » : même barre de gauche que Projets et Marques, sous-menu des réglages, contenu qui défile.
  * Dans ce lot, seule la page « Fournisseurs et clés » existe : les autres entrées arrivent plus tard.
  */
-export default function Reglages({ onRetour, onOuvrirMarques }: Props) {
+export default function Reglages({ onRetour, onOuvrirMarques, onOuvrirTemplates }: Props) {
   return (
     <div className={styles.page}>
       <nav className={styles.barre} aria-label="Navigation principale">
@@ -37,7 +39,15 @@ export default function Reglages({ onRetour, onOuvrirMarques }: Props) {
               onOuvrirMarques?.()
             }}
           />
-          <LienNav href="#templates" icone="templates" libelle="Templates" />
+          <LienNav
+            href="#templates"
+            icone="templates"
+            libelle="Templates"
+            onClick={(e) => {
+              e.preventDefault()
+              onOuvrirTemplates?.()
+            }}
+          />
           <LienNav href="#reglages" icone="reglages" libelle="Réglages" actif onClick={(e) => e.preventDefault()} />
         </div>
         <nav className={styles.sousMenu} aria-label="Réglages">

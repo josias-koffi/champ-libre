@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 use champ_core::agents::{GenreAgent, Recherche};
 use champ_core::consignes;
-use champ_core::projet::{Autonomie, Format, Projet};
+use champ_core::projet::{Autonomie, Depart, Format, Projet};
 use champ_core::reglages::{self, AffichageProjet, ErreurReglages, Reglages};
 use champ_fs::{Arbre, Entree};
 use champ_index::Resultat;
@@ -659,9 +659,27 @@ async fn element_supprimer(
 async fn projet_creer(
     parent: String,
     nom: String,
+    depart: Option<Depart>,
     espace: State<'_, EtatEspace>,
 ) -> Result<String, String> {
-    espace.projet_creer(&parent, &nom)
+    creer_projet_avec_depart(&espace, &parent, &nom, depart)
+}
+
+/// Crée un projet et note le point de départ choisi dans `projet.json` (sans lui, rien n'est écrit en plus).
+pub(crate) fn creer_projet_avec_depart(
+    espace: &EtatEspace,
+    parent: &str,
+    nom: &str,
+    depart: Option<Depart>,
+) -> Result<String, String> {
+    let chemin = espace.projet_creer(parent, nom)?;
+    if let Some(d) = depart {
+        let (_, dossier) = espace.dossier_projet(&chemin)?;
+        let mut fiche = champ_core::projet::lire(&dossier).map_err(|e| e.to_string())?;
+        fiche.depart = Some(d);
+        champ_core::projet::ecrire(&dossier, &fiche).map_err(|e| e.to_string())?;
+    }
+    Ok(chemin)
 }
 
 /// Le contenu de `projet.json` d'un projet.
@@ -862,6 +880,7 @@ pub fn run() {
             templates::projet_depuis_template,
             templates::templates_chercher,
             templates::template_ouvrir_dossier,
+            templates::template_apercu_url,
             agent_etat,
             agent_choisir,
             agent_redetecter,

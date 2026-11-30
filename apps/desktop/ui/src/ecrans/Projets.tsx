@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Bouton } from '../composants/Bouton'
-import { Icone, type NomIcone } from '../composants/Icone'
+import { Icone } from '../composants/Icone'
 import { LienNav } from '../composants/LienNav'
 import { Logo } from '../composants/Logo'
 import { Modale } from '../composants/Modale'
 import modale from '../composants/Modale.module.css'
-import type { Arbre, Entree, EtatAgent, Evenement, Format, GenreAgent, Projet } from '../types'
+import type { Arbre, Depart, Entree, EtatAgent, Evenement, Format, GenreAgent, Projet } from '../types'
+import { INVITE_TEMPLATE, POINTS_DE_DEPART } from './departs'
+import { ProjetDepuisTemplate } from './templates/ProjetDepuisTemplate'
 import { ProjetsArbre, type LigneArbre } from './ProjetsArbre'
 import { ProjetsContenu } from './ProjetsContenu'
 import { useGlisser } from './ProjetsGlisser'
@@ -15,13 +17,6 @@ import { ProjetsNouveau } from './ProjetsNouveau'
 import { ProjetsRecherche } from './ProjetsRecherche'
 import { indexer, lignesVisibles, parentDe, suivre, suivreCles, type Fiche } from './ProjetsUtils'
 import styles from './Projets.module.css'
-
-const POINTS_DE_DEPART: { icone: NomIcone; titre: string; sousTitre: string }[] = [
-  { icone: 'video', titre: 'Partir d’une vidéo', sousTitre: 'Résumer, sous-titrer, découper…' },
-  { icone: 'texte', titre: 'Partir d’une idée ou d’un texte', sousTitre: 'Un brief, un article, une phrase' },
-  { icone: 'campagne', titre: 'Faire une campagne', sousTitre: 'Vidéo, formats réseaux, carrousel, image' },
-  { icone: 'templates', titre: 'Partir d’un template', sousTitre: 'Même structure, nouveau contenu' },
-]
 
 /** « Documents / Champ Libre » : le nom du dossier de travail et celui de son parent. */
 export function arianeDossier(chemin: string): string {
@@ -39,9 +34,12 @@ type PropsProjets = {
   dossierTravail?: string | null
   memoire?: MemoireProjets
   onMemoire?: (m: MemoireProjets) => void
-  onOuvrirProjet?: (chemin: string) => void
+  /** Ouvre un projet ; `invite` est l'invite de la discussion à l'ouverture (projet qu'on vient de créer). */
+  onOuvrirProjet?: (chemin: string, invite?: string) => void
   /** Ouvre l'écran Marques. */
   onOuvrirMarques?: () => void
+  /** Ouvre l'écran Templates. */
+  onOuvrirTemplates?: () => void
   onOuvrirReglages?: () => void
 }
 
@@ -62,6 +60,7 @@ export default function Projets({
   onMemoire,
   onOuvrirProjet,
   onOuvrirMarques,
+  onOuvrirTemplates,
   onOuvrirReglages,
 }: PropsProjets) {
   const [arbre, setArbre] = useState<Arbre | null>(null)
@@ -73,12 +72,14 @@ export default function Projets({
   const [formats, setFormats] = useState<Record<string, Format[]>>({})
   const [edition, setEdition] = useState<Edition | null>(null)
   const [aSupprimer, setASupprimer] = useState<string | null>(null)
-  const [nouveauProjet, setNouveauProjet] = useState(false)
+  // « Nouveau projet » (vide ou parti d'un point de départ) ; « Partir d'un template » passe par le choix du template.
+  const [nouveauProjet, setNouveauProjet] = useState<{ depart?: Depart; nom?: string; invite?: string } | null>(null)
+  const [departTemplate, setDepartTemplate] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [erreurIndex, setErreurIndex] = useState<string | null>(null)
 
   const ouvrirProjet = useCallback(
-    (chemin: string) => onOuvrirProjet?.(chemin),
+    (chemin: string, invite?: string) => (invite === undefined ? onOuvrirProjet?.(chemin) : onOuvrirProjet?.(chemin, invite)),
     [onOuvrirProjet],
   )
 
@@ -258,7 +259,7 @@ export default function Projets({
     function surTouche(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
-        setNouveauProjet(true)
+        setNouveauProjet({})
       }
     }
     window.addEventListener('keydown', surTouche)
@@ -283,7 +284,15 @@ export default function Projets({
               onOuvrirMarques?.()
             }}
           />
-          <LienNav href="#templates" icone="templates" libelle="Templates" />
+          <LienNav
+            href="#templates"
+            icone="templates"
+            libelle="Templates"
+            onClick={(e) => {
+              e.preventDefault()
+              onOuvrirTemplates?.()
+            }}
+          />
           <LienNav
             href="#reglages"
             icone="reglages"
@@ -312,7 +321,7 @@ export default function Projets({
             <Bouton variante="fantome" onClick={nouveauDossier}>
               Nouveau dossier
             </Bouton>
-            <Bouton variante="principal" onClick={() => setNouveauProjet(true)}>
+            <Bouton variante="principal" onClick={() => setNouveauProjet({})}>
               Nouveau projet
             </Bouton>
           </div>
@@ -334,13 +343,21 @@ export default function Projets({
 
         <section aria-label="Commencer" className={styles.departs}>
           {POINTS_DE_DEPART.map((p) => (
-            <button key={p.titre} type="button" aria-disabled="true" className={styles.depart}>
+            <button
+              key={p.titre}
+              type="button"
+              className={styles.depart}
+              onClick={() =>
+                p.depart === 'template'
+                  ? setDepartTemplate(true)
+                  : setNouveauProjet({ depart: p.depart, nom: p.nom, invite: p.invite })
+              }
+            >
               <span className={styles.departIcone}>
                 <Icone nom={p.icone} taille={22} />
               </span>
               <span className={styles.departTitre}>{p.titre}</span>
               <span className={styles.departSous}>{p.sousTitre}</span>
-              <span className={styles.bientot}>bientôt</span>
             </button>
           ))}
         </section>
@@ -442,10 +459,24 @@ export default function Projets({
       {nouveauProjet && (
         <ProjetsNouveau
           parent={selection}
-          onFermer={() => setNouveauProjet(false)}
+          depart={nouveauProjet.depart}
+          nomInitial={nouveauProjet.nom}
+          onFermer={() => setNouveauProjet(null)}
           onCree={(c) => {
-            setNouveauProjet(false)
-            ouvrirProjet(c)
+            const invite = nouveauProjet.invite
+            setNouveauProjet(null)
+            ouvrirProjet(c, invite)
+          }}
+        />
+      )}
+
+      {departTemplate && (
+        <ProjetDepuisTemplate
+          parent={selection}
+          onFermer={() => setDepartTemplate(false)}
+          onCree={(c) => {
+            setDepartTemplate(false)
+            ouvrirProjet(c, INVITE_TEMPLATE)
           }}
         />
       )}
