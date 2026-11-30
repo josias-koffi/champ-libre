@@ -11,6 +11,9 @@ import type {
   PayloadErreur,
   PayloadEvenement,
   PayloadFin,
+  PayloadGeneration,
+  PayloadGenerationFin,
+  PayloadPreparationGeneration,
   PayloadInstallation,
   ReponseCarte,
   StatutSession,
@@ -24,8 +27,11 @@ import {
   ajouterMessagePersonne,
   annulerReponse,
   appliquerEvenement,
+  avancerGeneration,
   avecCartesEnAttente,
   depuisHistorique,
+  finirGeneration,
+  preparerGeneration,
   reponduCarte,
   retirerCarte,
   terminerTour,
@@ -113,7 +119,10 @@ export function useDiscussion(projet: string, cible?: CibleDiscussion) {
     ])
       .then(([historique, statut]) => {
         if (fini) return
-        let e: Etat = { fil: avecCartesEnAttente(depuisHistorique(historique), statut.cartes), tour: statut.tour_en_cours }
+        let e: Etat = {
+          fil: avecCartesEnAttente(depuisHistorique(historique), statut.cartes),
+          tour: statut.tour_en_cours,
+        }
         for (const action of attente.current) e = action(e)
         attente.current = []
         pretRef.current = true
@@ -147,7 +156,11 @@ export function useDiscussion(projet: string, cible?: CibleDiscussion) {
     const duProjet = (p: { projet: string }) => p.projet === projetRef.current
 
     sur<PayloadEvenement>('agent:evenement', (p) => {
-      if (duProjet(p)) agir((e) => ({ fil: appliquerEvenement(e.fil, p.evenement), tour: e.tour }))
+      if (duProjet(p))
+        agir((e) => ({
+          fil: appliquerEvenement(e.fil, p.evenement),
+          tour: e.tour,
+        }))
     })
     sur<PayloadCarte>('agent:carte', (p) => {
       if (duProjet(p)) agir((e) => ({ ...e, fil: ajouterCarte(e.fil, p.carte) }))
@@ -159,11 +172,27 @@ export function useDiscussion(projet: string, cible?: CibleDiscussion) {
       if (duProjet(p)) agir((e) => ({ fil: terminerTour(e.fil, p.fin), tour: false }))
     })
     sur<PayloadErreur>('agent:erreur', (p) => {
-      if (duProjet(p)) agir((e) => ({ fil: ajouterErreur(terminerTour(e.fil, 'termine'), p.message), tour: false }))
+      if (duProjet(p))
+        agir((e) => ({
+          fil: ajouterErreur(terminerTour(e.fil, 'termine'), p.message),
+          tour: false,
+        }))
     })
     sur<PayloadAccordeSeul>('agent:accorde_seul', (p) => {
       if (duProjet(p)) agir((e) => ({ ...e, fil: ajouterAccordeSeul(e.fil, p.titre) }))
     })
+    // Une génération n'arrive que dans un projet, jamais dans la session d'une marque.
+    if (!marque) {
+      sur<PayloadGeneration>('generation:avancement', (p) => {
+        if (duProjet(p)) agir((e) => ({ ...e, fil: avancerGeneration(e.fil, p) }))
+      })
+      sur<PayloadGenerationFin>('generation:fin', (p) => {
+        if (duProjet(p)) agir((e) => ({ ...e, fil: finirGeneration(e.fil, p) }))
+      })
+      sur<PayloadPreparationGeneration>('generation:preparation', (p) => {
+        agir((e) => ({ ...e, fil: preparerGeneration(e.fil, p) }))
+      })
+    }
     sur<PayloadInstallation>('agent:installation', (p) => {
       setInstallation(p.etat === 'fait' ? null : p)
       if (p.etat === 'fait') lireAgent()
@@ -173,13 +202,17 @@ export function useDiscussion(projet: string, cible?: CibleDiscussion) {
       fini = true
       offs.forEach((off) => off())
     }
-  }, [agir, lireAgent])
+  }, [agir, lireAgent, marque])
 
   // Un message de la personne parti d'ailleurs (la demande du résumé à l'export) : il se montre dans le fil.
   useEffect(() => {
     const surMessage = (e: Event) => {
       const { projet: p, texte } = (e as CustomEvent<DetailMessagePersonne>).detail
-      if (p === projetRef.current) agir((s) => ({ fil: ajouterMessagePersonne(s.fil, texte), tour: true }))
+      if (p === projetRef.current)
+        agir((s) => ({
+          fil: ajouterMessagePersonne(s.fil, texte),
+          tour: true,
+        }))
     }
     window.addEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
     return () => window.removeEventListener(EVENEMENT_MESSAGE_PERSONNE, surMessage)
@@ -191,9 +224,15 @@ export function useDiscussion(projet: string, cible?: CibleDiscussion) {
       const texte = brut.trim() || (fichiers.length > 0 ? `J'ai ajouté ${fichiers.join(', ')}.` : '')
       if (!texte || etat.tour) return false
       setAlerte(null)
-      setEtat((e) => ({ fil: ajouterMessagePersonne(e.fil, texte, fichiers), tour: true }))
+      setEtat((e) => ({
+        fil: ajouterMessagePersonne(e.fil, texte, fichiers),
+        tour: true,
+      }))
       try {
-        await invoke(commandes.envoyer, fichiers.length > 0 && !marque ? { ...cibleArgs, texte, fichiers } : { ...cibleArgs, texte })
+        await invoke(
+          commandes.envoyer,
+          fichiers.length > 0 && !marque ? { ...cibleArgs, texte, fichiers } : { ...cibleArgs, texte },
+        )
         return true
       } catch (e) {
         setEtat((s) => {

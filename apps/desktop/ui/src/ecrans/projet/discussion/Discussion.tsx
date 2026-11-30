@@ -2,7 +2,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import type { EntreePlan, GenreAgent, ReponseCarte, StatutAgent } from '../../../types'
 import { Bouton } from '../../../composants/Bouton'
 import { Icone } from '../../../composants/Icone'
-import { CarteChoix, CarteEcarts, CarteMarque, CartePermission, CartePlan, CarteRegle } from '../cartes'
+import {
+  CarteChoix,
+  CarteCleManquante,
+  CarteCout,
+  CarteEcarts,
+  CarteGeneration,
+  LignePreparation,
+  CartePlafond,
+  CarteMarque,
+  CartePermission,
+  CartePlan,
+  CarteRegle,
+} from '../cartes'
 import type { CibleDiscussion } from './cible'
 import { PHRASES_FIN, regrouperActions, resumeActions, type GroupeActions, type Ligne, type LigneAction } from './fil'
 import { Markdown } from './Markdown'
@@ -14,7 +26,11 @@ import type { EtatSource } from '../../../types/EtatSource'
 import { formaterDuree } from '../cartes/Carte'
 import styles from './Discussion.module.css'
 
-const NOMS_AGENT: Record<GenreAgent, string> = { claude_code: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
+const NOMS_AGENT: Record<GenreAgent, string> = {
+  claude_code: 'Claude Code',
+  codex: 'Codex',
+  gemini: 'Gemini CLI',
+}
 
 const STATUTS: Record<StatutAgent, { glyphe: string; libelle: string }> = {
   en_attente: { glyphe: '○', libelle: 'En attente' },
@@ -115,11 +131,15 @@ function libelleFichier(nom: string, duree: number | null | undefined): string {
 function LigneFil({
   ligne,
   sources,
+  projet,
   onRepondre,
+  onArreter,
 }: {
   ligne: Ligne
   sources: EtatSource[]
+  projet: string
   onRepondre: (id: string, reponse: ReponseCarte) => void
+  onArreter: () => void
 }) {
   switch (ligne.sorte) {
     case 'personne':
@@ -159,9 +179,44 @@ function LigneFil({
           {ligne.message}
         </p>
       )
+    case 'generation':
+      return <CarteGeneration generation={ligne} onArreter={onArreter} />
+    case 'preparation':
+      return <LignePreparation etape={ligne.etape} message={ligne.message} />
     case 'carte': {
       const { carte, etat, reponse } = ligne
       const c = carte.contenu
+      if (c.type === 'cout') {
+        return (
+          <CarteCout
+            carte={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'cout' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'cout', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'cle_manquante') {
+        return (
+          <CarteCleManquante
+            carte={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'cle_manquante' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'cle_manquante', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'plafond') {
+        return (
+          <CartePlafond
+            carte={c.contenu}
+            projet={projet}
+            etat={etat}
+            reponse={reponse?.type === 'plafond' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'plafond', reponse: r })}
+          />
+        )
+      }
       if (c.type === 'permission') {
         return (
           <CartePermission
@@ -299,7 +354,10 @@ export function Discussion({
   const sansFichiers = cible?.genre === 'marque'
   const [brouillon, setBrouillon] = useState('')
   // Les exemples ne défilent que dans une discussion vide, tant que rien n'est écrit.
-  const exemple = useExemples(!placeholderFixe && d.pret && d.fil.length === 0 && brouillon === '', 'Dis ce que tu veux…')
+  const exemple = useExemples(
+    !placeholderFixe && d.pret && d.fil.length === 0 && brouillon === '',
+    'Dis ce que tu veux…',
+  )
   const placeholder = placeholderFixe ?? exemple
   const filRef = useRef<HTMLDivElement>(null)
   const champRef = useRef<HTMLTextAreaElement>(null)
@@ -350,7 +408,7 @@ export function Discussion({
 
   const indisponible = d.agent !== null && (d.agent.probleme !== null || d.agent.trouves.length === 0)
   const phraseIndisponible =
-    d.agent?.probleme ?? "Je ne trouve aucun agent sur cet ordinateur (Claude Code, Codex ou Gemini CLI)."
+    d.agent?.probleme ?? 'Je ne trouve aucun agent sur cet ordinateur (Claude Code, Codex ou Gemini CLI).'
 
   return (
     <section aria-label="Discussion" className={`${className ?? ''} ${styles.discussion}`}>
@@ -372,13 +430,24 @@ export function Discussion({
         onScroll={surDefilement}
       >
         {d.pret && d.fil.length === 0 && (
-          <p className={styles.accueil}>{sansFichiers ? 'Dis à l’agent ce que tu veux changer dans cette marque.' : 'Dis à l’agent ce que tu veux faire de tes fichiers.'}</p>
+          <p className={styles.accueil}>
+            {sansFichiers
+              ? 'Dis à l’agent ce que tu veux changer dans cette marque.'
+              : 'Dis à l’agent ce que tu veux faire de tes fichiers.'}
+          </p>
         )}
         {elements.map((e) =>
           e.sorte === 'actions' ? (
             <Actions key={e.cle} groupe={e} />
           ) : (
-            <LigneFil key={e.cle} ligne={e} sources={sources} onRepondre={(id, r) => void d.repondre(id, r)} />
+            <LigneFil
+              key={e.cle}
+              ligne={e}
+              sources={sources}
+              projet={projet}
+              onRepondre={(id, r) => void d.repondre(id, r)}
+              onArreter={() => void d.arreter()}
+            />
           ),
         )}
         {d.tour && <p className={styles.travail}>L’agent travaille…</p>}
@@ -404,45 +473,45 @@ export function Discussion({
         </div>
       ) : (
         <>
-        {!sansFichiers && jointes.length > 0 && (
-          <ul className={styles.jointes} aria-label="Fichiers à envoyer avec le message">
-            {jointes.map((j) => (
-              <Puce key={j.id} j={j} onRetirer={() => onRetirerJointe?.(j.id)} />
-            ))}
-          </ul>
-        )}
-        <div className={styles.saisie}>
-          {onAjouter && !sansFichiers && (
-            <button
-              type="button"
-              className={styles.ajouter}
-              aria-label="Ajouter une vidéo"
-              title="Ajouter une vidéo"
-              onClick={onAjouter}
-            >
-              <Icone nom="plus" taille={16} />
-            </button>
+          {!sansFichiers && jointes.length > 0 && (
+            <ul className={styles.jointes} aria-label="Fichiers à envoyer avec le message">
+              {jointes.map((j) => (
+                <Puce key={j.id} j={j} onRetirer={() => onRetirerJointe?.(j.id)} />
+              ))}
+            </ul>
           )}
-          <textarea
-            ref={champRef}
-            rows={1}
-            className={styles.champ}
-            aria-label="Message à l'agent"
-            placeholder={placeholder}
-            value={brouillon}
-            onChange={(e) => setBrouillon(e.target.value)}
-            onKeyDown={surTouche}
-          />
-          {d.tour ? (
-            <Bouton variante="fantome" onClick={() => void d.arreter()}>
-              Arrêter
-            </Bouton>
-          ) : (
-            <Bouton variante="principal" disabled={!peutEnvoyer} onClick={() => void envoyer()}>
-              Envoyer
-            </Bouton>
-          )}
-        </div>
+          <div className={styles.saisie}>
+            {onAjouter && !sansFichiers && (
+              <button
+                type="button"
+                className={styles.ajouter}
+                aria-label="Ajouter une vidéo"
+                title="Ajouter une vidéo"
+                onClick={onAjouter}
+              >
+                <Icone nom="plus" taille={16} />
+              </button>
+            )}
+            <textarea
+              ref={champRef}
+              rows={1}
+              className={styles.champ}
+              aria-label="Message à l'agent"
+              placeholder={placeholder}
+              value={brouillon}
+              onChange={(e) => setBrouillon(e.target.value)}
+              onKeyDown={surTouche}
+            />
+            {d.tour ? (
+              <Bouton variante="fantome" onClick={() => void d.arreter()}>
+                Arrêter
+              </Bouton>
+            ) : (
+              <Bouton variante="principal" disabled={!peutEnvoyer} onClick={() => void envoyer()}>
+                Envoyer
+              </Bouton>
+            )}
+          </div>
         </>
       )}
 

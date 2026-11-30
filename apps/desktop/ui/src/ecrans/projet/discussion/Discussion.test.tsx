@@ -386,3 +386,53 @@ describe('Discussion avec une cible marque', () => {
     expect(await screen.findByText('Fiche validée')).toBeInTheDocument()
   })
 })
+
+describe('Discussion · génération', () => {
+  const avancement = (etape: unknown, projet = PROJET) => ({
+    projet,
+    usage: 'video',
+    etape,
+    message: null,
+    fournisseur: 'sandai',
+    nom_fournisseur: 'Sand.ai',
+    modele: 'magi-2',
+    nom_modele: 'MAGI-2',
+  })
+
+  it("montre l'avancement du projet, l'arrête, puis se fige sur la fin", async () => {
+    await monter()
+    await waitFor(() => expect(ecouteurs['generation:avancement']).toBeDefined())
+    emettre('generation:avancement', avancement({ type: 'en_file', position: 3 }, 'Autre/projet'))
+    expect(screen.queryByText(/En file d'attente/)).toBeNull()
+    emettre('generation:preparation', { etape: 'installation', message: 'Préparation des outils de génération (une seule fois)…' })
+    expect(screen.getByText('Préparation des outils de génération (une seule fois)…')).toBeInTheDocument()
+    emettre('generation:preparation', { etape: 'pret', message: 'Outils prêts.' })
+    expect(screen.getByText('Outils prêts.')).toBeInTheDocument()
+    emettre('generation:avancement', avancement({ type: 'en_file', position: 3 }))
+    expect(screen.getByText("En file d'attente (position 3)")).toBeInTheDocument()
+    emettre('generation:avancement', avancement({ type: 'en_cours', pourcent: 40 }))
+    expect(screen.getAllByText(/Génération en cours/)).toHaveLength(1)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Arrêter' }))
+    expect(invoke).toHaveBeenCalledWith('agent_annuler', { projet: PROJET })
+    emettre('generation:fin', {
+      projet: PROJET,
+      usage: 'video',
+      issue: 'reussie',
+      fichier: 'sources/genere/ouverture.mp4',
+      message: '0,64 $',
+      fournisseur: 'sandai',
+      nom_fournisseur: 'Sand.ai',
+      modele: 'magi-2',
+      nom_modele: 'MAGI-2',
+    })
+    expect(screen.getByText('Vidéo prête : sources/genere/ouverture.mp4')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Arrêter' })).toBeNull()
+  })
+
+  it('ne branche pas la génération dans la session d’une marque', async () => {
+    render(<Discussion projet="" cible={{ genre: 'marque', dossier: 'atelier' }} />)
+    await screen.findByLabelText("Message à l'agent")
+    await waitFor(() => expect(ecouteurs['agent:evenement']).toBeDefined())
+    expect(ecouteurs['generation:avancement']).toBeUndefined()
+  })
+})
