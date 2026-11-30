@@ -9,6 +9,7 @@ pub mod moteur;
 pub mod rendu;
 pub mod sessions;
 pub mod sources;
+pub mod transcription;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -808,7 +809,10 @@ pub fn run() {
             sources::sources_annuler,
             sources::sources_relancer,
             sources::transcription_lire,
-            sources::chercher_passages
+            sources::chercher_passages,
+            transcription::transcription_ecrire,
+            transcription::transcription_revenir,
+            transcription::transcription_originale_existe
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")
