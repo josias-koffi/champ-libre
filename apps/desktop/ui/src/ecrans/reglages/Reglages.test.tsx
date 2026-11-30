@@ -247,3 +247,18 @@ describe('Réglages › Fournisseurs et clés', () => {
     expect(onRetour).toHaveBeenCalled()
   })
 })
+
+describe('Réglages › Licences', () => {
+  it('le sous-menu bascule vers Licences et revient aux fournisseurs', async () => {
+    const { user } = rendre()
+    await screen.findByRole('region', { name: 'Vidéo' })
+    expect(screen.getByRole('link', { name: 'Fournisseurs et clés' })).toHaveAttribute('aria-current', 'page')
+    await user.click(screen.getByRole('link', { name: 'Licences' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Licences' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Licences' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('region', { name: 'Vidéo' })).toBeNull()
+    expect(await screen.findByText('Les licences sont jointes à l’installeur.')).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: 'Fournisseurs et clés' }))
+    expect(await screen.findByRole('region', { name: 'Vidéo' })).toBeInTheDocument()
+  })
+})

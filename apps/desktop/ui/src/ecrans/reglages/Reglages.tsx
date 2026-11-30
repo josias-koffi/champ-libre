@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import { LienNav } from '../../composants/LienNav'
 import { Logo } from '../../composants/Logo'
 import { Fournisseurs } from './Fournisseurs'
+import { Licences } from './Licences'
 import styles from './Reglages.module.css'
 
 type Props = {
@@ -13,9 +15,10 @@ type Props = {
 
 /**
  * Écran « Réglages » : même barre de gauche que Projets et Marques, sous-menu des réglages, contenu qui défile.
- * Dans ce lot, seule la page « Fournisseurs et clés » existe : les autres entrées arrivent plus tard.
+ * Deux pages : « Fournisseurs et clés » (par défaut) et « Licences ».
  */
 export default function Reglages({ onRetour, onOuvrirMarques, onOuvrirTemplates }: Props) {
+  const [page, setPage] = useState<'fournisseurs' | 'licences'>('fournisseurs')
   return (
     <div className={styles.page}>
       <nav className={styles.barre} aria-label="Navigation principale">
@@ -52,13 +55,32 @@ export default function Reglages({ onRetour, onOuvrirMarques, onOuvrirTemplates 
         </div>
         <nav className={styles.sousMenu} aria-label="Réglages">
           <h2 className={styles.etiquette}>Réglages</h2>
-          <a href="#fournisseurs" className={styles.sousLien} aria-current="page" onClick={(e) => e.preventDefault()}>
+          <a
+            href="#fournisseurs"
+            className={styles.sousLien}
+            aria-current={page === 'fournisseurs' ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              setPage('fournisseurs')
+            }}
+          >
             Fournisseurs et clés
+          </a>
+          <a
+            href="#licences"
+            className={styles.sousLien}
+            aria-current={page === 'licences' ? 'page' : undefined}
+            onClick={(e) => {
+              e.preventDefault()
+              setPage('licences')
+            }}
+          >
+            Licences
           </a>
         </nav>
       </nav>
       <main className={styles.principal}>
-        <Fournisseurs />
+        {page === 'licences' ? <Licences /> : <Fournisseurs />}
       </main>
     </div>
   )

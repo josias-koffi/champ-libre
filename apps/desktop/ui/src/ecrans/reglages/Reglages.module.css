@@ -48,3 +48,9 @@
 .repli summary { cursor: pointer; }
 .repli ul { margin: var(--espace-2) 0 0; padding-left: 18px; font-size: 13px; }
 .pied { display: flex; flex-direction: column; gap: var(--espace-1); padding-top: var(--espace-3); border-top: 1px solid var(--bordure-barre); }
+
+/* Licences */
+.listeLicences { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ligneLicence { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--espace-1) var(--espace-3); padding: 6px 0; border-bottom: 1px solid var(--bordure-barre); }
+.texteLicence { margin: 0; max-height: 360px; overflow: auto; padding: var(--espace-3); border-radius: var(--rayon-m); background: var(--fond); font: 400 12px/1.5 var(--police-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.texteLicence:focus-visible { outline: var(--focus); outline-offset: var(--focus-decalage); }
