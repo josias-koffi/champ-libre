@@ -29,3 +29,8 @@ ts-rs = { version = "12", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+# Tests contre le vrai SDK (installé par `npm ci`) et le faux serveur : voir l'en-tête du fichier.
+[[test]]
+name = "sdk_faux"
+required-features = ["faux"]

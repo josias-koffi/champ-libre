@@ -4,4 +4,8 @@ export type Parametres = { duree_min_s: number | null, duree_max_s: number | nul
 /**
  * Formats d'image acceptés (`16:9`, `9:16`…).
  */
-formats: Array<string> | null, voix: Array<string> | null, };
+formats: Array<string> | null, voix: Array<string> | null, 
+/**
+ * Liste **fermée** de durées permises, en secondes (ex. Veo : `[4, 6, 8]`). Le devis refuse les autres.
+ */
+durees: Array<number> | null, };

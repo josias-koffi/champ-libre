@@ -5,7 +5,8 @@
 nom = "OpenRouter"
 description = "Une clé pour beaucoup de modèles d'image. Ici : Gemini Flash Image."
 site = "https://openrouter.ai"
-protocole = "openrouter"
+protocole = "ai-sdk"
+paquet = "openrouter"
 adresse_base = "https://openrouter.ai"
 prix_verifies_le = "2026-11-30"
 

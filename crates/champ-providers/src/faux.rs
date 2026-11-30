@@ -1,5 +1,6 @@
-//! Faux serveur local qui imite les trois protocoles (fal, Gemini, OpenRouter), pour les tests de cette
-//! crate et ceux de l'app. Aucun appel réel, aucun jeton dépensé.
+//! Faux serveur local qui imite les requêtes HTTP **que le Vercel AI SDK fait réellement** à fal, Google et
+//! OpenRouter (paquets figés dans `sdk/package.json`), pour les tests de cette crate et ceux de l'app. Aucun
+//! appel réel, aucun jeton dépensé.
 //!
 //! Disponible dans les tests de la crate, et ailleurs avec la feature `faux` :
 //!
@@ -15,22 +16,24 @@
 //! // Après l'appel : serveur.requetes() liste ce qui est arrivé (chemin, en-têtes, corps JSON).
 //! ```
 //!
-//! Écoute sur `127.0.0.1:0`, un thread par connexion, arrêt à la destruction.
+//! Écoute sur `127.0.0.1:0`, un thread par connexion, arrêt à la destruction. Le script du SDK, quand
+//! `adresse_base` n'est pas une adresse officielle, vise cette adresse pour tout (y compris les adresses
+//! `fal.run` et `queue.fal.run` que `@ai-sdk/fal` écrit en dur pour la voix et la vidéo).
 //!
-//! - **fal** (clé : `Authorization: Key <clé>`) : `POST /<propriétaire>/<app>[/…]` ouvre une tâche ;
-//!   `GET /<p>/<a>/requests/<id>/status` rend `IN_QUEUE` ([`Options::polls_en_file`] fois, avec
-//!   `queue_position`), puis `IN_PROGRESS` une fois, puis `COMPLETED` ; `GET …/requests/<id>` rend le
-//!   résultat ; `PUT …/cancel` annule. Le fichier rendu dépend de l'identifiant du modèle : contient
-//!   `video` → MP4 (`video.url`), contient `voix`, `tts` ou `speech` → WAV (`audio.url`), sinon PNG
-//!   (`images.0.url`). Les fichiers sont servis sous `/fichiers/…`, sans clé.
-//! - **Gemini** (clé : `x-goog-api-key`) : `POST /v1beta/models/<id>:generateContent` rend un PCM 24 kHz
+//! - **fal** (clé : `Authorization: Key <clé>`) : `POST /<modèle>` (le chemin chez fal, ex. `/fal-ai/flux-2`).
+//!   Le genre se devine au chemin : contient `video`, `veo` ou `kling` → vidéo, file d'attente : rend
+//!   `request_id` et `response_url` (sur `https://queue.fal.run`, redirigé ici par le script) ; `GET <response_url>` rend 400 « Request is still in progress »
+//!   ([`Options::polls_en_file`] fois, ou toujours avec [`Options::file_sans_fin`]), puis `{video:{url}}` ;
+//!   contient `tts`, `speech` ou `voix` → `{audio:{url}}` (WAV) ; sinon `{images:[{url}]}` (PNG). Les fichiers
+//!   sont servis sous `/fichiers/…`, sans clé. `GET …/requests/<id bidon>/status` rend 404 (test de clé).
+//! - **Google** (clé : `x-goog-api-key`) : `POST /v1beta/models/<id>:generateContent` rend un PCM 24 kHz
 //!   (si `responseModalities` contient `AUDIO`) ou un PNG, en base64 ; `GET /v1beta/models` liste.
 //!   Mauvaise clé : 400 « API key not valid », comme le vrai.
-//! - **OpenRouter** (clé : `Authorization: Bearer <clé>`) : `POST /api/v1/chat/completions` rend une image en
-//!   URL de données et `usage.cost` ; `GET /api/v1/key` rend des infos sur la clé.
+//! - **OpenRouter** (clé : `Authorization: Bearer <clé>`) : `POST /api/v1/images` rend une image en
+//!   `b64_json` et `usage.cost` ; `GET /api/v1/key` rend des infos sur la clé.
 //!
-//! Mauvaise clé : 401 (400 pour Gemini). [`FauxServeur::regler`] change les [`Options`] en route (échec
-//! imposé, file sans fin…).
+//! Mauvaise clé : 401 (400 pour Google). [`FauxServeur::regler`] change les [`Options`] en route (échec
+//! imposé, file sans fin, latence…).
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -42,11 +45,35 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use crate::generation::{base64_encode, pcm16_en_wav};
+use base64::Engine;
+
+fn base64_encode(octets: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(octets)
+}
+
+/// Emballe du PCM 16 bits little-endian mono dans un fichier WAV.
+pub fn pcm16_en_wav(pcm: &[u8], hz: u32) -> Vec<u8> {
+    let taille = pcm.len() as u32;
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&(36 + taille).to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&16u32.to_le_bytes());
+    w.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&hz.to_le_bytes());
+    w.extend_from_slice(&(hz * 2).to_le_bytes()); // octets par seconde
+    w.extend_from_slice(&2u16.to_le_bytes()); // alignement
+    w.extend_from_slice(&16u16.to_le_bytes()); // bits
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&taille.to_le_bytes());
+    w.extend_from_slice(pcm);
+    w
+}
 
 /// Clé acceptée par défaut.
 pub const CLE_FAUX: &str = "cle-de-test";
-/// Coût (dollars) rendu par le faux OpenRouter.
+/// Coût (dollars) rendu par le faux OpenRouter (`usage.cost`).
 pub const COUT_FAUX_OPENROUTER: f64 = 0.0391;
 
 const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -65,7 +92,9 @@ pub fn mp4_minuscule() -> Vec<u8> {
 }
 
 pub fn png_minuscule() -> Vec<u8> {
-    crate::generation::base64_decode(PNG_1X1).expect("PNG intégré valide")
+    base64::engine::general_purpose::STANDARD
+        .decode(PNG_1X1)
+        .expect("PNG intégré valide")
 }
 
 /// Un son de 0,1 s (440 Hz) en PCM 16 bits mono, 24 kHz.
@@ -83,12 +112,14 @@ pub fn pcm_minuscule() -> Vec<u8> {
 pub struct Options {
     /// Clé acceptée.
     pub cle: String,
-    /// Nombre d'interrogations qui rendent `IN_QUEUE` (fal) avant `IN_PROGRESS`.
+    /// Nombre d'interrogations (vidéo fal) qui rendent « Request is still in progress » avant le résultat.
     pub polls_en_file: u32,
-    /// fal : la tâche reste en file pour toujours.
+    /// fal : la tâche reste en cours pour toujours.
     pub file_sans_fin: bool,
-    /// fal : la tâche finit par `COMPLETED` avec une erreur (texte).
+    /// fal : la tâche finit en erreur (422, ce texte).
     pub echec_tache: Option<String>,
+    /// Pause (ms) avant de répondre à une requête POST : pour essayer l'annulation et le délai.
+    pub latence_ms: u64,
     /// Toute requête authentifiée reçoit ce statut et ce corps (ex. 429).
     pub erreur_imposee: Option<(u16, String)>,
     /// Gemini : réponse sans données (refus de contenu) avec `blockReason`.
@@ -102,6 +133,7 @@ impl Default for Options {
             polls_en_file: 1,
             file_sans_fin: false,
             echec_tache: None,
+            latence_ms: 0,
             erreur_imposee: None,
             gemini_bloque: false,
         }
@@ -126,7 +158,6 @@ impl RequeteRecue {
 }
 
 struct Tache {
-    modele: String,
     polls: u32,
 }
 
@@ -261,11 +292,20 @@ fn traiter(flux: TcpStream, etat: &Mutex<Etat>, adresse: &str) -> std::io::Resul
         en_tetes,
         corps,
     };
-    let (statut, mime, octets) = {
+    let (statut, mime, octets, latence) = {
         let mut e = etat.lock().unwrap_or_else(|p| p.into_inner());
         e.requetes.push(requete.clone());
-        repondre(&mut e, &requete, adresse)
+        let latence = if requete.methode == "POST" {
+            e.options.latence_ms
+        } else {
+            0
+        };
+        let (statut, mime, octets) = repondre(&mut e, &requete, adresse);
+        (statut, mime, octets, latence)
     };
+    if latence > 0 {
+        std::thread::sleep(Duration::from_millis(latence));
+    }
     let raison = match statut {
         200 => "OK",
         202 => "Accepted",
@@ -366,104 +406,92 @@ fn openrouter_rep(r: &RequeteRecue, chemin: &str) -> Rep {
     if r.methode == "GET" && chemin == "/api/v1/key" {
         return json_rep(200, json!({"data": {"label": "cle de test", "usage": 0}}));
     }
-    if r.methode == "POST" && chemin == "/api/v1/chat/completions" {
-        let url = format!("data:image/png;base64,{}", base64_encode(&png_minuscule()));
+    if r.methode == "POST" && chemin == "/api/v1/images" {
         return json_rep(
             200,
             json!({
-                "choices": [{"message": {"role": "assistant", "content": "Voilà.",
-                    "images": [{"type": "image_url", "image_url": {"url": url}}]}}],
-                "usage": {"prompt_tokens": 12, "completion_tokens": 1290, "cost": COUT_FAUX_OPENROUTER}
+                "created": 1,
+                "data": [{"b64_json": base64_encode(&png_minuscule()), "media_type": "image/png"}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 1290, "total_tokens": 1302,
+                    "cost": COUT_FAUX_OPENROUTER}
             }),
         );
     }
     json_rep(404, json!({"error": {"message": "inconnu"}}))
 }
 
+fn genre_fal(chemin: &str) -> &'static str {
+    let m = chemin.to_lowercase();
+    if ["video", "veo", "kling"].iter().any(|k| m.contains(k)) {
+        "video"
+    } else if ["tts", "speech", "voix"].iter().any(|k| m.contains(k)) {
+        "audio"
+    } else {
+        "image"
+    }
+}
+
 fn fal_rep(e: &mut Etat, r: &RequeteRecue, chemin: &str, adresse: &str) -> Rep {
     let propre = chemin.trim_matches('/');
-    if let Some((avant, apres)) = propre.split_once("/requests/") {
-        let proprietaire_app = avant.to_string();
+    // GET <response_url> : `<propriétaire>/<app>/requests/<id>` (et `/status`, que le test de clé interroge).
+    if let Some((_, apres)) = propre.split_once("/requests/") {
         let (id, suite) = match apres.split_once('/') {
             Some((id, suite)) => (id, suite),
             None => (apres, ""),
         };
-        let Some(tache) = e.taches.get_mut(id) else {
+        if r.methode != "GET" || !suite.is_empty() || !e.taches.contains_key(id) {
             return json_rep(404, json!({"detail": "Request not found"}));
-        };
-        return match (r.methode.as_str(), suite) {
-            ("GET", "status") => {
-                tache.polls += 1;
-                let (file, sans_fin, echec) = (
-                    e.options.polls_en_file,
-                    e.options.file_sans_fin,
-                    e.options.echec_tache.clone(),
-                );
-                let tache = e.taches.get(id).expect("tâche");
-                if sans_fin || tache.polls <= file {
-                    let position = if sans_fin { 3 } else { file - tache.polls + 1 };
-                    json_rep(
-                        200,
-                        json!({"status": "IN_QUEUE", "queue_position": position}),
-                    )
-                } else if tache.polls == file + 1 {
-                    json_rep(200, json!({"status": "IN_PROGRESS", "logs": []}))
-                } else if let Some(msg) = echec {
-                    json_rep(
-                        200,
-                        json!({"status": "COMPLETED", "error": msg, "error_type": "content_policy_violation"}),
-                    )
-                } else {
-                    json_rep(
-                        200,
-                        json!({"status": "COMPLETED", "logs": [], "metrics": {"inference_time": 1.0}}),
-                    )
-                }
-            }
-            ("GET", "") => {
-                let m = tache.modele.to_lowercase();
-                let (nom, champ) = if m.contains("video") {
-                    ("mp4", "video")
-                } else if ["voix", "tts", "speech"].iter().any(|k| m.contains(k)) {
-                    ("wav", "audio")
-                } else {
-                    ("png", "images")
-                };
-                let url = format!("{adresse}/fichiers/{id}.{nom}");
-                let corps = if champ == "images" {
-                    json!({"images": [{"url": url, "content_type": "image/png"}], "seed": 1})
-                } else {
-                    json!({ champ: {"url": url} })
-                };
-                let _ = proprietaire_app;
-                json_rep(200, corps)
-            }
-            ("PUT", "cancel") => json_rep(200, json!({"status": "OK"})),
-            _ => json_rep(405, json!({"detail": "Method not allowed"})),
-        };
+        }
+        let (file, sans_fin, echec) = (
+            e.options.polls_en_file,
+            e.options.file_sans_fin,
+            e.options.echec_tache.clone(),
+        );
+        let tache = e.taches.get_mut(id).expect("tâche");
+        tache.polls += 1;
+        if sans_fin || tache.polls <= file {
+            return json_rep(400, json!({"detail": "Request is still in progress"}));
+        }
+        if let Some(msg) = echec {
+            return json_rep(422, json!({"error": {"message": msg, "code": 422}}));
+        }
+        let url = format!("{adresse}/fichiers/{id}.mp4");
+        return json_rep(
+            200,
+            json!({"video": {"url": url, "content_type": "video/mp4", "duration": 4.0}, "seed": 1}),
+        );
     }
     if r.methode == "POST" && !propre.is_empty() {
         e.prochain += 1;
         let id = format!("req-{:04}", e.prochain);
-        let po_a: String = propre.split('/').take(2).collect::<Vec<_>>().join("/");
-        e.taches.insert(
-            id.clone(),
-            Tache {
-                modele: propre.to_string(),
-                polls: 0,
-            },
-        );
-        let racine = format!("{adresse}/{po_a}/requests/{id}");
-        return json_rep(
-            200,
-            json!({
-                "request_id": id,
-                "status_url": format!("{racine}/status"),
-                "response_url": racine,
-                "cancel_url": format!("{racine}/cancel"),
-                "queue_position": 0
-            }),
-        );
+        let url = |ext: &str| format!("{adresse}/fichiers/{id}.{ext}");
+        return match genre_fal(propre) {
+            "video" => {
+                e.taches.insert(id.clone(), Tache { polls: 0 });
+                let po_a: String = propre.split('/').take(2).collect::<Vec<_>>().join("/");
+                // Comme le vrai fal : l'adresse de résultat est sur `queue.fal.run` (le SDK refuse une autre
+                // origine) ; le script la redirige vers ce faux serveur.
+                let racine = format!("https://queue.fal.run/{po_a}/requests/{id}");
+                json_rep(
+                    200,
+                    json!({
+                        "request_id": id,
+                        "status_url": format!("{racine}/status"),
+                        "response_url": racine,
+                        "cancel_url": format!("{racine}/cancel"),
+                    }),
+                )
+            }
+            "audio" => json_rep(
+                200,
+                // Le SDK n'accepte que l'origine de sa requête (`https://fal.run`) pour la voix.
+                json!({"audio": {"url": format!("https://fal.run/fichiers/{id}.wav"), "content_type": "audio/wav"}, "duration_ms": 100}),
+            ),
+            _ => json_rep(
+                200,
+                json!({"images": [{"url": url("png"), "content_type": "image/png"}], "seed": 1}),
+            ),
+        };
     }
     json_rep(404, json!({"detail": "Not found"}))
 }

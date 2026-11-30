@@ -5,7 +5,8 @@
 nom = "fal"
 description = "Vidéo, image et voix avec une seule clé : Veo, Kling, Nano Banana, FLUX et voix Gemini."
 site = "https://fal.ai"
-protocole = "fal"
+protocole = "ai-sdk"
+paquet = "fal"
 adresse_base = "https://queue.fal.run"
 prix_verifies_le = "2026-11-30"
 
@@ -22,13 +23,10 @@ nom = "Veo 3.1 Fast"
 description = "Le Veo de Google, version rapide. Plans de 4, 6 ou 8 s, 720p, sans son (l'agent ajoute le sien)."
 usage = "video"
 prix = { regle = "par_seconde", dollars = 0.15 }
-parametres = { duree_min_s = 4.0, duree_max_s = 8.0, formats = ["16:9", "9:16"] }
-sortie = "video.url"
-[modeles.entrees]
-prompt = "prompt"
-duree = { nom = "duration", forme = "texte_avec_s" }   # seulement "4s", "6s" ou "8s"
-format = "aspect_ratio"
-fixes = { resolution = "720p", generate_audio = false }
+parametres = { duree_min_s = 4.0, duree_max_s = 8.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
+[modeles.options_fournisseur]
+resolution = "720p"
+generate_audio = false
 
 [[modeles]]
 id = "fal-ai/veo3.1/fast/image-to-video"
@@ -36,14 +34,10 @@ nom = "Veo 3.1 Fast, depuis une image"
 description = "Anime une image de référence (obligatoire). Plans de 4, 6 ou 8 s, 720p, sans son."
 usage = "video"
 prix = { regle = "par_seconde", dollars = 0.15 }
-parametres = { duree_min_s = 4.0, duree_max_s = 8.0, formats = ["16:9", "9:16"] }
-sortie = "video.url"
-[modeles.entrees]
-prompt = "prompt"
-duree = { nom = "duration", forme = "texte_avec_s" }
-format = "aspect_ratio"
-image = "image_url"
-fixes = { resolution = "720p", generate_audio = false }
+parametres = { duree_min_s = 4.0, duree_max_s = 8.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
+[modeles.options_fournisseur]
+resolution = "720p"
+generate_audio = false
 
 [[modeles]]
 id = "fal-ai/kling-video/v3/pro/text-to-video"
@@ -52,12 +46,9 @@ description = "Le plus abouti de la liste, plans de 3 à 15 s, sans son."
 usage = "video"
 prix = { regle = "par_seconde", dollars = 0.14 }
 parametres = { duree_min_s = 3.0, duree_max_s = 15.0, formats = ["16:9", "9:16", "1:1"] }
-sortie = "video.url"
-[modeles.entrees]
-prompt = "prompt"
-duree = { nom = "duration", forme = "texte_secondes" }
-format = "aspect_ratio"
-fixes = { generate_audio = false }
+[modeles.options_fournisseur]
+duration = "{duree}"   # le SDK écrit « 5s » ; Kling veut « 5 »
+generate_audio = false
 
 [[modeles]]
 id = "fal-ai/kling-video/v2.6/pro/text-to-video"
@@ -65,13 +56,10 @@ nom = "Kling 2.6 Pro"
 description = "Moins cher, pour essayer vite. Plans de 5 ou 10 s, sans son."
 usage = "video"
 prix = { regle = "par_seconde", dollars = 0.07 }
-parametres = { duree_min_s = 5.0, duree_max_s = 10.0, formats = ["16:9", "9:16", "1:1"] }
-sortie = "video.url"
-[modeles.entrees]
-prompt = "prompt"
-duree = { nom = "duration", forme = "texte_secondes" }   # seulement "5" ou "10"
-format = "aspect_ratio"
-fixes = { generate_audio = false }
+parametres = { duree_min_s = 5.0, duree_max_s = 10.0, durees = [5, 10], formats = ["16:9", "9:16", "1:1"] }
+[modeles.options_fournisseur]
+duration = "{duree}"   # seulement « 5 » ou « 10 »
+generate_audio = false
 
 # ---- Image ----
 
@@ -82,12 +70,9 @@ description = "Le Gemini Flash Image de Google, chez fal. Texte vers image, 1K."
 usage = "image"
 prix = { regle = "par_image", dollars = 0.08 }
 parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }
-sortie = "images.0.url"
-[modeles.entrees]
-prompt = "prompt"
-format = "aspect_ratio"
-nb_images = "num_images"
-fixes = { output_format = "png" }
+[modeles.options_fournisseur]
+aspect_ratio = "{format}"
+outputFormat = "png"
 
 [[modeles]]
 id = "fal-ai/nano-banana-2/edit"
@@ -96,16 +81,13 @@ description = "Part de vos images de référence pour garder le décor ou le per
 usage = "image"
 prix = { regle = "par_image", dollars = 0.08 }
 parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }
-sortie = "images.0.url"
-[modeles.entrees]
-prompt = "prompt"
-format = "aspect_ratio"
-nb_images = "num_images"
-images = "image_urls"
+[modeles.options_fournisseur]
+aspect_ratio = "{format}"
+useMultipleImages = true   # plusieurs images de référence : champ image_urls
 
 # FLUX.2 [dev] : 0,012 $ le mégapixel. Le format 16:9 prédéfini fait moins d'un mégapixel : on arrondit à
 # 1 mégapixel par image. Le champ s'appelle image_size (valeurs prédéfinies, pas « 16:9 »), il est donc
-# fixé ici en 16:9 et la demande de format n'est pas reprise.
+# fixé ici en 16:9 (le SDK écrit la même valeur quand le format demandé est 16:9).
 [[modeles]]
 id = "fal-ai/flux-2"
 nom = "FLUX.2 dev"
@@ -113,11 +95,9 @@ description = "Image rapide et peu chère, toujours en 16:9."
 usage = "image"
 prix = { regle = "par_image", dollars = 0.012 }
 parametres = { formats = ["16:9"] }
-sortie = "images.0.url"
-[modeles.entrees]
-prompt = "prompt"
-nb_images = "num_images"
-fixes = { image_size = "landscape_16_9", output_format = "png" }
+[modeles.options_fournisseur]
+image_size = "landscape_16_9"
+outputFormat = "png"
 
 # ---- Voix ----
 
@@ -129,8 +109,6 @@ description = "Voix naturelles de Gemini, dont « Algieba », avec la clé fal."
 usage = "voix"
 prix = { regle = "par_millier_caracteres", dollars = 0.05 }
 parametres = { voix = ["Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe","Autonoe","Enceladus","Iapetus","Umbriel","Algieba","Despina","Erinome","Algenib","Rasalgethi","Laomedeia","Achernar","Alnilam","Schedar","Gacrux","Pulcherrima","Achird","Zubenelgenubi","Vindemiatrix","Sadachbia","Sadaltager","Sulafat"] }
-sortie = "audio.url"
-[modeles.entrees]
-prompt = "prompt"
-voix = "voice"
-fixes = { output_format = "wav" }
+[modeles.options_fournisseur]
+prompt = "{texte}"      # ce modèle lit « prompt », pas « text »
+output_format = "wav"   # le SDK demande « url » par défaut

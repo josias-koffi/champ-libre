@@ -1,7 +1,7 @@
 //! Parcours complet : fichier d'exemple → catalogue → devis.
 
 use champ_core::budget::Montant;
-use champ_providers::{devis, Catalogue, DemandeDevis, Protocole, Usage};
+use champ_providers::{devis, Catalogue, DemandeDevis, Paquet, Protocole, Usage};
 
 const EXEMPLE: &str = include_str!("donnees/exemple.toml");
 
@@ -13,7 +13,8 @@ fn de_la_description_au_devis() {
     assert!(avertissements.is_empty(), "{avertissements:?}");
 
     let f = catalogue.fournisseur("exemple").unwrap();
-    assert_eq!(f.protocole, Protocole::Fal);
+    assert_eq!(f.protocole, Protocole::AiSdk);
+    assert_eq!(f.paquet, Paquet::Fal);
 
     let videos = catalogue.par_usage(Usage::Video);
     assert_eq!(videos.len(), 1);
@@ -51,7 +52,8 @@ fn le_catalogue_integre_est_complet_et_chiffrable() {
     for f in catalogue.fournisseurs() {
         for m in &f.modeles {
             let demande = DemandeDevis {
-                duree_s: Some(8.0),
+                // Les durées fermées (Veo, Kling 2.6) n'admettent pas toutes 8 s.
+                duree_s: Some(m.parametres.durees.as_ref().map_or(8.0, |d| d[0])),
                 nb_images: Some(1),
                 nb_caracteres: Some(300),
                 ..DemandeDevis::pour(m.usage)

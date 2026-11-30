@@ -47,6 +47,14 @@ pub enum ErreurDevis {
         duree: String,
         bornes: String,
     },
+    #[error(
+        "durée de {duree} s non permise par le modèle « {modele} » : durées permises {permises}"
+    )]
+    DureeNonPermise {
+        modele: String,
+        duree: String,
+        permises: String,
+    },
 }
 
 pub fn devis(modele: &Modele, demande: &DemandeDevis) -> Result<Devis, ErreurDevis> {
@@ -145,6 +153,22 @@ fn verifier_duree(modele: &Modele, d: f64) -> Result<(), ErreurDevis> {
             bornes,
         });
     }
+    if let Some(permises) = &p.durees {
+        if !permises.iter().any(|x| (x - d).abs() < 1e-9) {
+            let liste: Vec<String> = permises.iter().map(|x| nombre(*x)).collect();
+            let texte = match liste.split_last() {
+                Some((dernier, debut)) if !debut.is_empty() => {
+                    format!("{} ou {dernier} s", debut.join(", "))
+                }
+                _ => format!("{} s", liste.join(", ")),
+            };
+            return Err(ErreurDevis::DureeNonPermise {
+                modele: modele.id.clone(),
+                duree: nombre(d),
+                permises: texte,
+            });
+        }
+    }
     Ok(())
 }
 
@@ -189,6 +213,7 @@ mod tests {
             parametres: Parametres::default(),
             entrees: Default::default(),
             sortie: None,
+            options_fournisseur: Default::default(),
         }
     }
 
@@ -327,5 +352,21 @@ mod tests {
         assert_eq!(prix_unitaire(80_000), "0,08");
         assert_eq!(prix_unitaire(400), "0,0004");
         assert_eq!(prix_unitaire(12_000_000), "12,00");
+    }
+
+    #[test]
+    fn durees_fermees() {
+        let mut m = modele(Usage::Video, RegleDePrix::ParSeconde { dollars: 0.15 });
+        m.parametres.durees = Some(vec![4.0, 6.0, 8.0]);
+        let d = |x: f64| DemandeDevis {
+            duree_s: Some(x),
+            ..DemandeDevis::pour(Usage::Video)
+        };
+        assert!(devis(&m, &d(6.0)).is_ok());
+        let e = devis(&m, &d(5.0)).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "durée de 5 s non permise par le modèle « m » : durées permises 4, 6 ou 8 s"
+        );
     }
 }

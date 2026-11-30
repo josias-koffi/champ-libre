@@ -3,7 +3,8 @@
 nom = "Google"
 description = "Gemini : voix naturelles (offre gratuite) et images Gemini Flash Image."
 site = "https://ai.google.dev"
-protocole = "gemini"
+protocole = "ai-sdk"
+paquet = "google"
 adresse_base = "https://generativelanguage.googleapis.com"
 prix_verifies_le = "2026-11-30"
 

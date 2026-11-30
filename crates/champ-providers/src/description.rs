@@ -6,7 +6,8 @@
 //! nom = "Exemple Vidéo"
 //! description = "Fournisseur d'essai."
 //! site = "https://exemple.test"
-//! protocole = "fal"                          # fal, gemini ou openrouter
+//! protocole = "ai-sdk"                       # les appels passent par le Vercel AI SDK
+//! paquet = "fal"                             # fal, google ou openrouter
 //! adresse_base = "https://api.exemple.test"  # https, ou http://127.0.0.1 / localhost pour les tests
 //! prix_verifies_le = "2026-11-30"            # AAAA-MM-JJ
 //!
@@ -16,78 +17,36 @@
 //! aide = "Copiez la clé qui commence par ex_."   # facultatif
 //!
 //! [[modeles]]
-//! id = "ex/video-1"                          # identifiant chez le fournisseur
+//! id = "ex/video-1"                          # identifiant que le SDK attend chez le fournisseur
 //! nom = "Vidéo 1"
 //! usage = "video"                            # video, image, voix ou transcription
 //! prix = { regle = "par_seconde", dollars = 0.08 }
 //! gratuit_jusqu_a = "offre gratuite, limitée par jour"   # facultatif
-//! parametres = { duree_min_s = 2.0, duree_max_s = 10.0, formats = ["16:9", "9:16"] }
+//! parametres = { duree_min_s = 2.0, duree_max_s = 10.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
+//! [modeles.options_fournisseur]              # passé tel quel en `providerOptions.<paquet>`
+//! resolution = "720p"
+//! duration = "{duree}"                       # remplacé par la durée de la demande
 //! ```
 //!
-//! # Remplir la requête : `entrees` et `sortie` (protocole `fal`)
+//! # `options_fournisseur`
 //!
-//! Chaque modèle fal a ses propres noms d'entrée. La table facultative `[modeles.entrees]` dit comment
-//! remplir la requête ; `sortie` dit où trouver le fichier dans la réponse. Gemini et OpenRouter ont un
-//! format fixe : ces deux champs y sont ignorés.
+//! Table libre, passée au SDK sous `providerOptions.<paquet>` (voir la page du paquet pour les clés connues ;
+//! les autres clés sont transmises telles quelles dans le corps de la requête). Une valeur qui est **exactement**
+//! l'un de ces mots est remplacée par la valeur de la demande, et la clé est omise si la demande ne la donne pas :
 //!
-//! - `prompt` : nom du champ qui reçoit le texte (le prompt, ou le texte à dire).
-//! - `duree` : nom du champ de la durée, ou `{ nom = "duration", forme = "..." }` avec `forme` =
-//!   `nombre` (5), `texte_secondes` (« 5 », par défaut) ou `texte_avec_s` (« 5s »).
-//! - `format` : champ du format d'image (`16:9`…).
-//! - `image` : champ qui reçoit **une** image de référence ; `images` : champ liste qui les reçoit toutes.
-//!   Les images locales partent en URL de données (`data:image/png;base64,…`).
-//! - `voix` : champ de la voix. `nb_images` : champ du nombre d'images.
-//! - `fixes` : valeurs toujours envoyées (`{ resolution = "1080p", generate_audio = false }`) ; la demande
-//!   les remplace si elle renseigne le même champ.
-//! - `sortie` : chemin dans la réponse, segments séparés par des points, nombres pour les listes :
-//!   `video.url`, `images.0.url`, `audio.url`.
+//! | mot | remplacé par |
+//! |---|---|
+//! | `"{duree}"` | la durée, en texte (`"5"`) |
+//! | `"{duree_nombre}"` | la durée, en nombre (`5`) |
+//! | `"{format}"` | le format d'image (`"16:9"`) |
+//! | `"{texte}"` | le prompt ou le texte à dire |
+//! | `"{voix}"` | la voix |
+//! | `"{nb_images}"` | le nombre d'images (nombre) |
 //!
-//! Un champ n'est envoyé que si la demande le renseigne. Défauts par usage, quand `entrees` ne dit rien :
+//! `parametres.durees` : liste fermée des durées permises (Veo : `[4, 6, 8]`) ; le devis refuse les autres.
 //!
-//! | usage | prompt | duree | format | image(s) | autres | sortie |
-//! |---|---|---|---|---|---|---|
-//! | video | `prompt` | `duration` (texte_secondes) | `aspect_ratio` | `image_url` | | `video.url` |
-//! | image | `prompt` | | `aspect_ratio` | `image_urls` (liste) | `num_images` | `images.0.url` |
-//! | voix | `text` | | | | `voice` | `audio.url` |
-//!
-//! Fichier fal complet (le champ `adresse_base` d'un fournisseur fal est `https://queue.fal.run` ; l'`id` du
-//! modèle est son chemin chez fal) :
-//!
-//! ```toml
-//! nom = "fal"
-//! description = "Vidéo, image et voix par la file d'attente fal."
-//! site = "https://fal.ai"
-//! protocole = "fal"
-//! adresse_base = "https://queue.fal.run"
-//! prix_verifies_le = "2026-11-30"
-//!
-//! [cle]
-//! libelle = "Clé API fal"
-//! lien = "https://fal.ai/dashboard/keys"
-//!
-//! [[modeles]]
-//! id = "fal-ai/veo3/fast"
-//! nom = "Veo 3 Fast"
-//! usage = "video"
-//! prix = { regle = "par_seconde", dollars = 0.15 }
-//! parametres = { duree_min_s = 4.0, duree_max_s = 8.0, formats = ["16:9", "9:16"] }
-//! sortie = "video.url"
-//! [modeles.entrees]
-//! prompt = "prompt"
-//! duree = { nom = "duration", forme = "texte_avec_s" }   # « 8s »
-//! format = "aspect_ratio"
-//! image = "image_url"
-//! fixes = { resolution = "1080p", generate_audio = false }
-//!
-//! [[modeles]]
-//! id = "fal-ai/flux/dev"
-//! nom = "Flux dev"
-//! usage = "image"
-//! prix = { regle = "par_image", dollars = 0.025 }
-//! sortie = "images.0.url"
-//! [modeles.entrees]
-//! format = "image_size"      # les autres champs gardent leur défaut
-//! ```
+//! Les anciens fichiers (`protocole = "fal"`, `"gemini"` ou `"openrouter"`, avec `entrees` et `sortie`) se lisent
+//! toujours, mais `entrees` et `sortie` ne servent plus : le SDK connaît les adresses et les formats.
 //!
 //! Règles de prix : `par_seconde`, `par_image`, `par_millier_caracteres`, `fixe` (par appel), toutes avec
 //! `dollars`, et `gratuit`. Combinaisons admises : vidéo et transcription en `par_seconde`, image en
@@ -133,24 +92,48 @@ impl Usage {
     }
 }
 
-/// Le protocole que parle le fournisseur (code Rust écrit à part).
+/// Le protocole que parle le fournisseur : tous passent par le Vercel AI SDK (script Node lancé par le cœur,
+/// voir `crate::sdk`). Les anciens noms `fal`, `gemini` et `openrouter` sont encore lus : ils valent
+/// `ai-sdk` avec le paquet du même nom (`gemini` donne `google`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub enum Protocole {
-    Fal,
-    Gemini,
-    Openrouter,
+    AiSdk,
 }
 
 impl Protocole {
-    pub const TOUS: [Protocole; 3] = [Protocole::Fal, Protocole::Gemini, Protocole::Openrouter];
+    pub const TOUS: [Protocole; 1] = [Protocole::AiSdk];
 
     pub fn nom(self) -> &'static str {
         match self {
-            Protocole::Fal => "fal",
-            Protocole::Gemini => "gemini",
-            Protocole::Openrouter => "openrouter",
+            Protocole::AiSdk => "ai-sdk",
+        }
+    }
+}
+
+/// Le paquet du SDK qui parle au fournisseur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Paquet {
+    /// `@ai-sdk/fal`.
+    Fal,
+    /// `@ai-sdk/google`.
+    Google,
+    /// `@openrouter/ai-sdk-provider`.
+    Openrouter,
+}
+
+impl Paquet {
+    pub const TOUS: [Paquet; 3] = [Paquet::Fal, Paquet::Google, Paquet::Openrouter];
+
+    /// Nom dans les fichiers TOML, dans la requête du script et dans `providerOptions`.
+    pub fn nom(self) -> &'static str {
+        match self {
+            Paquet::Fal => "fal",
+            Paquet::Google => "google",
+            Paquet::Openrouter => "openrouter",
         }
     }
 }
@@ -211,6 +194,9 @@ pub struct Parametres {
     pub formats: Option<Vec<String>>,
     #[serde(default)]
     pub voix: Option<Vec<String>>,
+    /// Liste **fermée** de durées permises, en secondes (ex. Veo : `[4, 6, 8]`). Le devis refuse les autres.
+    #[serde(default)]
+    pub durees: Option<Vec<f64>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -233,6 +219,12 @@ pub struct Modele {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub sortie: Option<String>,
+    /// Table libre passée telle quelle au SDK (`providerOptions.<paquet>`). Les valeurs `"{duree}"`,
+    /// `"{duree_nombre}"`, `"{format}"`, `"{texte}"`, `"{voix}"` et `"{nb_images}"` sont remplacées par celles de
+    /// la demande (la clé est omise si la demande ne les renseigne pas).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub options_fournisseur: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Forme de la durée dans la requête.
@@ -384,6 +376,8 @@ pub struct Fournisseur {
     pub description: String,
     pub site: String,
     pub protocole: Protocole,
+    /// Le paquet du SDK qui parle à ce fournisseur.
+    pub paquet: Paquet,
     pub adresse_base: String,
     pub cle: Cle,
     /// Date (AAAA-MM-JJ) à laquelle les prix ont été relevés.
@@ -436,6 +430,8 @@ struct ModeleBrut {
     entrees: Entrees,
     #[serde(default)]
     sortie: Option<String>,
+    #[serde(default)]
+    options_fournisseur: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -445,6 +441,7 @@ struct FournisseurBrut {
     description: Option<String>,
     site: Option<String>,
     protocole: Option<String>,
+    paquet: Option<String>,
     adresse_base: Option<String>,
     cle: Option<CleBrute>,
     prix_verifies_le: Option<String>,
@@ -486,19 +483,7 @@ pub fn lire_fournisseur(
     let site = requis(brut.site, "site")?;
     verifier_url(&site).map_err(|m| err("site", m))?;
     let protocole_texte = requis(brut.protocole, "protocole")?;
-    let protocole = Protocole::TOUS
-        .into_iter()
-        .find(|p| p.nom() == protocole_texte)
-        .ok_or_else(|| {
-            let connus: Vec<&str> = Protocole::TOUS.iter().map(|p| p.nom()).collect();
-            err(
-                "protocole",
-                format!(
-                    "protocole « {protocole_texte} » inconnu ; protocoles connus : {}",
-                    connus.join(", ")
-                ),
-            )
-        })?;
+    let (protocole, paquet) = lire_protocole(&protocole_texte, brut.paquet.as_deref(), &err)?;
     let adresse_base = requis(brut.adresse_base, "adresse_base")?;
     verifier_url(&adresse_base).map_err(|m| err("adresse_base", m))?;
     let cle_brute = brut
@@ -605,6 +590,7 @@ pub fn lire_fournisseur(
             parametres: m.parametres,
             entrees: m.entrees,
             sortie: m.sortie,
+            options_fournisseur: m.options_fournisseur,
         });
     }
 
@@ -614,11 +600,64 @@ pub fn lire_fournisseur(
         description,
         site,
         protocole,
+        paquet,
         adresse_base,
         cle,
         prix_verifies_le,
         modeles,
     })
+}
+
+/// `protocole = "ai-sdk"` avec `paquet = "fal" | "google" | "openrouter"`, ou un ancien nom de protocole.
+fn lire_protocole(
+    protocole: &str,
+    paquet: Option<&str>,
+    err: &dyn Fn(&str, String) -> ErreurDescription,
+) -> Result<(Protocole, Paquet), ErreurDescription> {
+    let par_nom = |nom: &str| Paquet::TOUS.into_iter().find(|p| p.nom() == nom);
+    let connus = || {
+        Paquet::TOUS
+            .iter()
+            .map(|p| p.nom())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match protocole {
+        "ai-sdk" => {
+            let nom = paquet.ok_or_else(|| {
+                err(
+                    "paquet",
+                    format!(
+                        "obligatoire avec le protocole « ai-sdk » ; paquets connus : {}",
+                        connus()
+                    ),
+                )
+            })?;
+            let p = par_nom(nom).ok_or_else(|| {
+                err(
+                    "paquet",
+                    format!("paquet « {nom} » inconnu ; paquets connus : {}", connus()),
+                )
+            })?;
+            Ok((Protocole::AiSdk, p))
+        }
+        // Anciens noms : le SDK fait désormais tous les appels.
+        "fal" | "gemini" | "openrouter" => {
+            let nom = if protocole == "gemini" {
+                "google"
+            } else {
+                protocole
+            };
+            Ok((Protocole::AiSdk, par_nom(nom).expect("paquet connu")))
+        }
+        autre => Err(err(
+            "protocole",
+            format!(
+                "protocole « {autre} » inconnu ; protocoles connus : ai-sdk (paquets : {})",
+                connus()
+            ),
+        )),
+    }
 }
 
 fn verifier_parametres(p: &Parametres) -> Result<(), (String, String)> {
@@ -640,6 +679,20 @@ fn verifier_parametres(p: &Parametres) -> Result<(), (String, String)> {
             return Err((
                 "parametres.duree_min_s".to_string(),
                 format!("la durée minimale ({min}) dépasse la durée maximale ({max})"),
+            ));
+        }
+    }
+    if let Some(d) = &p.durees {
+        if d.is_empty() {
+            return Err((
+                "parametres.durees".to_string(),
+                "la liste des durées permises ne peut pas être vide".to_string(),
+            ));
+        }
+        if let Some(v) = d.iter().find(|v| !v.is_finite() || **v <= 0.0) {
+            return Err((
+                "parametres.durees".to_string(),
+                format!("chaque durée doit être un nombre fini, supérieur à 0 (reçu {v})"),
             ));
         }
     }
@@ -728,7 +781,8 @@ mod tests {
     fn lit_un_fichier_complet() {
         let f = lire_fournisseur("exemple", "exemple.toml", EXEMPLE).unwrap();
         assert_eq!(f.id, "exemple");
-        assert_eq!(f.protocole, Protocole::Fal);
+        assert_eq!(f.protocole, Protocole::AiSdk);
+        assert_eq!(f.paquet, Paquet::Fal, "ancien nom `fal` lu");
         assert_eq!(f.modeles.len(), 4);
         let v = f.modele("ex/video-1").unwrap();
         assert_eq!(v.prix, RegleDePrix::ParSeconde { dollars: 0.08 });
@@ -748,9 +802,44 @@ mod tests {
         let e = erreur(&EXEMPLE.replace("\"fal\"", "\"zorglub\""));
         assert!(e.contains("protocole"), "{e}");
         assert!(
-            e.contains("zorglub") && e.contains("fal, gemini, openrouter"),
+            e.contains("zorglub") && e.contains("ai-sdk") && e.contains("fal, google, openrouter"),
             "{e}"
         );
+    }
+
+    #[test]
+    fn protocole_ai_sdk_avec_paquet_et_options() {
+        let texte = EXEMPLE.replace(
+            "protocole = \"fal\"",
+            "protocole = \"ai-sdk\"\npaquet = \"google\"",
+        ) + "\n[[modeles]]\nid = \"ex/video-2\"\nnom = \"V2\"\nusage = \"video\"\nprix = { regle = \"par_seconde\", dollars = 0.1 }\nparametres = { durees = [4, 6, 8] }\n[modeles.options_fournisseur]\nresolution = \"720p\"\nduration = \"{duree}\"\n";
+        let f = lire_fournisseur("exemple", "exemple.toml", &texte).unwrap();
+        assert_eq!((f.protocole, f.paquet), (Protocole::AiSdk, Paquet::Google));
+        let m = f.modele("ex/video-2").unwrap();
+        assert_eq!(m.parametres.durees, Some(vec![4.0, 6.0, 8.0]));
+        assert_eq!(m.options_fournisseur["resolution"], "720p");
+        assert_eq!(m.options_fournisseur["duration"], "{duree}");
+        let sans_paquet = EXEMPLE.replace("protocole = \"fal\"", "protocole = \"ai-sdk\"");
+        let e = erreur(&sans_paquet);
+        assert!(
+            e.contains("paquet") && e.contains("fal, google, openrouter"),
+            "{e}"
+        );
+        let e = erreur(&texte.replace("\"google\"", "\"zorglub\""));
+        assert!(e.contains("zorglub"), "{e}");
+        let e = erreur(&texte.replace("durees = [4, 6, 8]", "durees = []"));
+        assert!(e.contains("durees"), "{e}");
+    }
+
+    #[test]
+    fn gemini_est_lu_comme_google() {
+        let f = lire_fournisseur(
+            "exemple",
+            "exemple.toml",
+            &EXEMPLE.replace("\"fal\"", "\"gemini\""),
+        )
+        .unwrap();
+        assert_eq!(f.paquet, Paquet::Google);
     }
 
     #[test]

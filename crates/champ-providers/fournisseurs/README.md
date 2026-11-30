@@ -1,15 +1,19 @@
 # Fournisseurs livrés
 
 Les fichiers `<nom>.toml` de ce dossier sont intégrés à l'application : `fal`, `google`, `openrouter`.
-Le format est décrit en tête de `src/description.rs`.
+Le format est décrit en tête de `src/description.rs`. Les appels passent par le Vercel AI SDK (`sdk/`, versions
+figées dans `sdk/package.json` et `sdk/package-lock.json`).
 
 ## Ajouter un fournisseur
 
 1. Déposer `<nom>.toml` ici (le nom du fichier devient l'identifiant).
 2. Ajouter une ligne à `INTEGRES` dans `src/catalogue.rs` :
    `("<nom>", include_str!("../fournisseurs/<nom>.toml")),`
-3. Pour chaque modèle : identifiant exact, prix et unité relevés sur la page officielle, noms d'entrée
-   (`entrees`, `sortie` pour fal), plages de durée et formats permis. Pas de prix connu, pas de modèle.
+3. Pour chaque modèle : identifiant exact **tel que le SDK l'attend** (paquet `fal`, `google` ou `openrouter`),
+   prix et unité relevés sur la page officielle, plages de durée (`duree_min_s`, `duree_max_s`, ou la liste fermée
+   `durees`) et formats permis. Ce que le SDK n'écrit pas lui-même (résolution, nom de champ propre au modèle)
+   va dans `[modeles.options_fournisseur]`, avec `"{duree}"`, `"{format}"`, `"{texte}"`… pour reprendre la
+   demande. Pas de prix connu, pas de modèle.
 4. Renseigner `cle.lien` (page où créer la clé), une `cle.aide` courte et `prix_verifies_le`.
 5. `cargo test -p champ-providers` (par la gate) : le test `le_catalogue_integre_est_complet_et_chiffrable`
    refuse tout avertissement et calcule un devis pour chaque modèle.
