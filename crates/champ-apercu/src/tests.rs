@@ -586,3 +586,41 @@ async fn substitut_ne_sort_pas_du_projet() {
     let r = get(&s, &url(&s, "p/../secret.mp4")).await;
     assert_eq!(r.statut, 404);
 }
+
+#[tokio::test]
+async fn injection_en_tete_des_pages_html() {
+    let t = tempfile::tempdir().unwrap();
+    fs::write(
+        t.path().join("c.html"),
+        "<!doctype html><html><HEAD lang=\"fr\"><title>x</title></HEAD><body><header>h</header></body></html>",
+    )
+    .unwrap();
+    fs::write(t.path().join("sans-tete.html"), "<div>rien</div>").unwrap();
+    fs::write(
+        t.path().join("deja.html"),
+        "<head><script src=\"x/hyperframe.runtime.iife.js\"></script></head>",
+    )
+    .unwrap();
+    let s = Serveur::demarrer().await.unwrap();
+    s.monter("p", t.path()).unwrap();
+    let frag = "<script src=\"/r/hyperframe.runtime.iife.js\"></script>";
+    s.injecter_en_tete("p", Some((frag.into(), "hyperframe.runtime".into())));
+    let corps = |r: Rep| String::from_utf8(r.corps).unwrap();
+    // Juste après la balise <head …>, casse ignorée ; <header> n'est pas pris pour <head>.
+    let c = corps(get(&s, &url(&s, "p/c.html")).await);
+    assert!(
+        c.starts_with(&format!(
+            "<!doctype html><html><HEAD lang=\"fr\">{frag}<title>"
+        )),
+        "{c}"
+    );
+    assert_eq!(c.matches("hyperframe.runtime").count(), 1);
+    // Sans <head> : au début.
+    assert!(corps(get(&s, &url(&s, "p/sans-tete.html")).await).starts_with(frag));
+    // La page charge déjà le runtime : inchangée.
+    let d = corps(get(&s, &url(&s, "p/deja.html")).await);
+    assert_eq!(d.matches("hyperframe.runtime").count(), 1);
+    // Retirée : page telle quelle.
+    s.injecter_en_tete("p", None);
+    assert!(!corps(get(&s, &url(&s, "p/c.html")).await).contains("hyperframe.runtime"));
+}

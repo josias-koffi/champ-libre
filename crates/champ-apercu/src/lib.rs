@@ -56,7 +56,23 @@ struct Montage {
     dossier: PathBuf,
     /// Paires (texte cherché, remplacement) appliquées aux réponses `.html`.
     reecritures: Vec<(String, String)>,
+    /// Fragment inséré juste après la balise `<head>` des pages `.html`, sauf si la page contient déjà
+    /// le second texte (voir [`Serveur::injecter_en_tete`]).
+    en_tete: Option<(String, String)>,
     substitut: Option<Substitut>,
+}
+
+/// Ce qu'on change dans une page `.html` servie.
+#[derive(Clone, Default)]
+struct Reecriture {
+    regles: Vec<(String, String)>,
+    en_tete: Option<(String, String)>,
+}
+
+impl Reecriture {
+    fn est_vide(&self) -> bool {
+        self.regles.is_empty() && self.en_tete.is_none()
+    }
 }
 
 type Montages = Arc<RwLock<HashMap<String, Montage>>>;
@@ -134,6 +150,7 @@ impl Serveur {
                 Montage {
                     dossier: canon,
                     reecritures: Vec::new(),
+                    en_tete: None,
                     substitut: None,
                 },
             );
@@ -152,6 +169,21 @@ impl Serveur {
             .get_mut(nom)
         {
             m.reecritures = regles;
+        }
+    }
+
+    /// Règle le fragment inséré juste après `<head>` dans les pages `.html` du montage `nom` :
+    /// `Some((fragment, sauf_si))`, où la page n'est pas touchée si elle contient déjà `sauf_si`.
+    /// Sert à charger le runtime HyperFrames local dans l'aperçu. `None` le retire ; sans effet si le
+    /// montage n'existe pas.
+    pub fn injecter_en_tete(&self, nom: &str, en_tete: Option<(String, String)>) {
+        if let Some(m) = self
+            .montages
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(nom)
+        {
+            m.en_tete = en_tete;
         }
     }
 
@@ -246,15 +278,15 @@ async fn repondre(req: Request<Incoming>, jeton: &str, montages: &Montages) -> R
             .insert(hyper::header::ALLOW, HeaderValue::from_static("GET, HEAD"));
         return r;
     }
-    let Some((fichier, reecritures)) = resoudre(req.uri().path(), jeton, montages) else {
+    let Some((fichier, reecriture)) = resoudre(req.uri().path(), jeton, montages) else {
         return vide(StatusCode::NOT_FOUND);
     };
     let est_html = fichier
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
-    if est_html && !reecritures.is_empty() {
-        if let Some(rep) = servir_reecrit(&fichier, &reecritures, tete).await {
+    if est_html && !reecriture.est_vide() {
+        if let Some(rep) = servir_reecrit(&fichier, &reecriture, tete).await {
             return rep;
         }
     }
@@ -267,11 +299,7 @@ async fn repondre(req: Request<Incoming>, jeton: &str, montages: &Montages) -> R
 }
 
 /// Transforme le chemin de la requête en fichier ordinaire situé dans le dossier monté, ou `None` (404).
-fn resoudre(
-    chemin: &str,
-    jeton: &str,
-    montages: &Montages,
-) -> Option<(PathBuf, Vec<(String, String)>)> {
+fn resoudre(chemin: &str, jeton: &str, montages: &Montages) -> Option<(PathBuf, Reecriture)> {
     let mut parties = chemin.strip_prefix('/')?.split('/');
     let recu = parties.next()?;
     if !bool::from(recu.as_bytes().ct_eq(jeton.as_bytes())) {
@@ -281,6 +309,7 @@ fn resoudre(
     let Montage {
         dossier: racine,
         reecritures,
+        en_tete,
         substitut,
     } = montages
         .read()
@@ -331,27 +360,66 @@ fn resoudre(
                         .any(|c| c.as_os_str().to_string_lossy().starts_with('.'))
                 });
             if sur {
-                return Some((autre, reecritures));
+                return Some((
+                    autre,
+                    Reecriture {
+                        regles: reecritures,
+                        en_tete,
+                    },
+                ));
             }
         }
     }
-    Some((canon, reecritures))
+    Some((
+        canon,
+        Reecriture {
+            regles: reecritures,
+            en_tete,
+        },
+    ))
+}
+
+/// Insère `fragment` juste après la balise ouvrante `<head …>` (casse ignorée), sinon au début de la page.
+fn inserer_en_tete(texte: &str, fragment: &str) -> String {
+    let bas = texte.to_ascii_lowercase();
+    let mut depart = 0;
+    while let Some(i) = bas[depart..].find("<head") {
+        let debut = depart + i;
+        let suite = bas.as_bytes().get(debut + 5).copied();
+        // `<header>` n'est pas `<head>`.
+        if matches!(
+            suite,
+            Some(b'>') | Some(b' ') | Some(b'\t') | Some(b'\n') | Some(b'\r')
+        ) {
+            if let Some(fin) = bas[debut..].find('>') {
+                let apres = debut + fin + 1;
+                return format!("{}{}{}", &texte[..apres], fragment, &texte[apres..]);
+            }
+        }
+        depart = debut + 5;
+    }
+    format!("{fragment}{texte}")
 }
 
 /// Sert une page `.html` après réécriture. `None` : fichier trop gros ou illisible comme texte, on la
 /// sert alors normalement.
 async fn servir_reecrit(
     chemin: &Path,
-    regles: &[(String, String)],
+    reecriture: &Reecriture,
     tete: bool,
 ) -> Option<Response<Corps>> {
     if tokio::fs::metadata(chemin).await.ok()?.len() > HTML_REECRIT_MAX {
         return None;
     }
     let mut texte = String::from_utf8(tokio::fs::read(chemin).await.ok()?).ok()?;
-    for (de, vers) in regles {
+    for (de, vers) in &reecriture.regles {
         if !de.is_empty() {
             texte = texte.replace(de.as_str(), vers);
+        }
+    }
+    if let Some((fragment, sauf_si)) = &reecriture.en_tete {
+        if sauf_si.is_empty() || !texte.contains(sauf_si.as_str()) {
+            texte = inserer_en_tete(&texte, fragment);
         }
     }
     let longueur = texte.len() as u64;
