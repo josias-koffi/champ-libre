@@ -58,4 +58,20 @@ Le scénario `video` s'en sert pour repérer la première vidéo de `sources/`, 
 `scenes/16x9/index.html` et `scenes/clips/moment-1/index.html`. `mcp-video-de-test.mjs` est le serveur MCP factice
 des tests (`video.test.mjs`).
 
+## Scénario `marque`
+
+Deux parcours, choisis d'après la réponse de `projet_lire` (la session de marque y ajoute la clé `session`) :
+
+- **Session de marque** : `projet_lire`, puis `marque_proposer` avec la fiche « Atelier Lumen » (graphite `#141110` en fond,
+  papier `#efe7dd` en texte, tungstène `#e9a23b` en accent ; IBM Plex Sans ; un ton ; les règles « Logo toujours en haut à
+  gauche » page 3 et « Jamais de rouge » page 6), puis un message qui reprend la réponse (`{{mcp}}`).
+- **Session de projet** : `marque_lire`. Sans marque (« n'a pas de marque » dans la réponse), le message « Choisis une marque
+  dans l'en-tête du projet pour commencer. » termine le tour. Sinon : `extraire` le chemin du logo (`../../marque/logo.<ext>`,
+  vide s'il n'y en a pas), `ecrire` `scenes/16x9/index.html` (charge `../../marque/polices.css`, un titre en `#ff0000`, volontairement
+  hors charte), `apercu_afficher`, `rendre` en essai (le résumé des écarts revient dans la réponse), `regle_proposer`
+  « Jamais de rouge » avec une raison, puis un message final.
+
+`mcp-video-de-test.mjs` sait aussi répondre à `marque_lire`, `marque_proposer`, `regle_proposer` et `rendre`
+(`FAUX_MCP_MARQUE_LIRE`, `FAUX_MCP_MARQUE_PROPOSER`, `FAUX_MCP_REGLE_PROPOSER`, `FAUX_MCP_RENDRE`). Tests : `video.test.mjs`.
+
 Tests : `node --test crates/champ-agent/tests/faux-agent/`.

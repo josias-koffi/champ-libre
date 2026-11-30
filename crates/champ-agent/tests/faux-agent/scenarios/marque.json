@@ -1,0 +1,182 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde d'abord où on en est. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "si": {
+          "mcp_contient": "\"session\": \"marque"
+        },
+        "alors": [
+          {
+            "dire": "Je regarde la charte déposée. "
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "marque_proposer",
+              "arguments": {
+                "nom": "Atelier Lumen",
+                "couleurs": [
+                  {
+                    "nom": "Graphite",
+                    "hex": "#141110",
+                    "role": "fond"
+                  },
+                  {
+                    "nom": "Papier",
+                    "hex": "#efe7dd",
+                    "role": "texte"
+                  },
+                  {
+                    "nom": "Tungstène",
+                    "hex": "#e9a23b",
+                    "role": "accent"
+                  }
+                ],
+                "polices": [
+                  {
+                    "famille": "IBM Plex Sans",
+                    "usage": "texte"
+                  }
+                ],
+                "ton": "Simple et direct, chaleureux, sans jargon.",
+                "regles": [
+                  {
+                    "texte": "Logo toujours en haut à gauche",
+                    "document": "charte/charte.pdf",
+                    "page": 3
+                  },
+                  {
+                    "texte": "Jamais de rouge",
+                    "document": "charte/charte.pdf",
+                    "page": 6
+                  }
+                ],
+                "note": "Fiche de démonstration, écrite par le faux agent."
+              }
+            }
+          },
+          {
+            "dire": "Voilà ce qui est ressorti de la carte : {{mcp}} "
+          }
+        ],
+        "sinon": [
+          {
+            "dire": "Je regarde la marque du projet. "
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "marque_lire",
+              "arguments": {}
+            }
+          },
+          {
+            "si": {
+              "mcp_contient": "n'a pas de marque"
+            },
+            "alors": [
+              {
+                "dire": "Choisis une marque dans l'en-tête du projet pour commencer."
+              },
+              {
+                "fin": "end_turn"
+              }
+            ]
+          },
+          {
+            "extraire": {
+              "regex": "(?<logo>\\.\\./\\.\\./marque/logo\\.\\w+)",
+              "defauts": {
+                "logo": ""
+              }
+            }
+          },
+          {
+            "dire": "Je fais un titre aux couleurs de la marque. "
+          },
+          {
+            "ecrire": {
+              "chemin": "scenes/16x9/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Titre de marque</title>",
+                "    <link rel=\"stylesheet\" href=\"../../marque/polices.css\" />",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: #141110; }",
+                "      #logo { position: absolute; top: 60px; left: 60px; width: 160px; height: 80px; background: url({{logo}}) no-repeat left top / contain; }",
+                "      #titre { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: \"IBM Plex Sans\", sans-serif; font-size: 96px; color: #ff0000; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"5\">",
+                "      <div id=\"logo\"></div>",
+                "      <div id=\"titre\" class=\"clip\" data-track-index=\"0\" data-start=\"0\" data-duration=\"5\">Bienvenue</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};",
+                "      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, duration: 0.6 }, 0);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "apercu_afficher",
+              "arguments": {}
+            }
+          },
+          {
+            "dire": "L'aperçu est prêt. Je lance un essai. "
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "rendre",
+              "arguments": {
+                "genre": "essai",
+                "secondes": 3
+              }
+            }
+          },
+          {
+            "dire": "Résultat de l'essai : {{mcp}} "
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "regle_proposer",
+              "arguments": {
+                "texte": "Jamais de rouge",
+                "raison": "Le titre est en rouge (#ff0000), hors de la charte."
+              }
+            }
+          },
+          {
+            "dire": "Réponse pour la règle : {{mcp}} Dis-moi ce que tu veux changer."
+          }
+        ]
+      }
+    ]
+  ]
+}

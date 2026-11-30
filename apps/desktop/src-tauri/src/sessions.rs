@@ -722,20 +722,31 @@ impl ProjetEtat {
         Ok(texte)
     }
 
-    /// Rafraîchit `<projet>/marque/` après une écriture depuis un projet ; rend la phrase à ajouter au
-    /// résultat (vide si tout va bien).
+    /// Rafraîchit `<projet>/marque/` après une écriture de la fiche ou des règles : le projet de la session
+    /// (s'il y en a un) et tous les autres projets rattachés à la même marque. Rend la phrase à ajouter
+    /// au résultat (vide si tout va bien).
     fn rafraichir_copie(&self, cible: &CibleMarque) -> String {
-        if cible.projet.is_none() {
-            return String::new();
+        let mut texte = String::new();
+        if cible.projet.is_some() {
+            texte = match marque_fichiers::copier_dans_projet(&cible.dossier_marque, &self.dossier)
+            {
+                Ok(b) if b.manquants.is_empty() => String::new(),
+                Ok(b) => format!(
+                    " Fichiers cités par la fiche mais introuvables : {}.",
+                    b.manquants.join(", ")
+                ),
+                Err(e) => format!(" Mais la copie dans le projet (marque/) a échoué : {e}"),
+            };
         }
-        match marque_fichiers::copier_dans_projet(&cible.dossier_marque, &self.dossier) {
-            Ok(b) if b.manquants.is_empty() => String::new(),
-            Ok(b) => format!(
-                " Fichiers cités par la fiche mais introuvables : {}.",
-                b.manquants.join(", ")
-            ),
-            Err(e) => format!(" Mais la copie dans le projet (marque/) a échoué : {e}"),
+        for autre in projets_rattaches(&cible.dossier_marque) {
+            if autre == self.dossier {
+                continue;
+            }
+            if let Err(e) = marque_fichiers::copier_dans_projet(&cible.dossier_marque, &autre) {
+                eprintln!("Marques : copie dans {} impossible : {e}", autre.display());
+            }
         }
+        texte
     }
 
     /// Les écarts à la charte des compositions rendues (formats et clips), s'il y a une marque lisible.
@@ -1665,6 +1676,49 @@ fn dossier_marque_du_projet(dossier_projet: &Path, nom: &str) -> Option<PathBuf>
     d.join(FICHIER_MARQUE).is_file().then_some(d)
 }
 
+/// Profondeur maximale du parcours du dossier de travail pour trouver les projets.
+const PROFONDEUR_PROJETS: usize = 8;
+
+/// Les projets du dossier de travail dont `projet.json.marque` est le dossier `dossier_marque`.
+/// Parcours comme celui de l'index : pas de descente dans un projet, ni dans les dossiers cachés ni
+/// dans `marques/`.
+fn projets_rattaches(dossier_marque: &Path) -> Vec<PathBuf> {
+    let (Some(nom), Some(travail)) = (
+        dossier_marque
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned()),
+        dossier_marque.parent().and_then(Path::parent),
+    ) else {
+        return Vec::new();
+    };
+    let mut trouves = Vec::new();
+    parcourir_projets(travail, &nom, PROFONDEUR_PROJETS, &mut trouves);
+    trouves.sort();
+    trouves
+}
+
+fn parcourir_projets(dossier: &Path, nom: &str, profondeur: usize, trouves: &mut Vec<PathBuf>) {
+    let Ok(entrees) = std::fs::read_dir(dossier) else {
+        return;
+    };
+    for e in entrees.flatten() {
+        let chemin = e.path();
+        let fichier = e.file_name().to_string_lossy().into_owned();
+        // `is_dir` suit les liens ; on ne suit pas les liens symboliques pour ne pas sortir du travail.
+        let Ok(t) = e.file_type() else { continue };
+        if !t.is_dir() || fichier.starts_with('.') || fichier == DOSSIER_MARQUES {
+            continue;
+        }
+        if projet::est_projet(&chemin) {
+            if projet::lire(&chemin).is_ok_and(|p| p.marque.as_deref() == Some(nom)) {
+                trouves.push(chemin);
+            }
+        } else if profondeur > 0 {
+            parcourir_projets(&chemin, nom, profondeur - 1, trouves);
+        }
+    }
+}
+
 /// Ce que `projet_lire` dit de la marque du projet.
 fn note_marque(dossier: &Path, marque: Option<&str>) -> String {
     let Some(nom) = marque else {
@@ -1915,6 +1969,61 @@ mod tests {
         assert!(v["marque_note"].as_str().unwrap().contains("marque_lire"));
         assert!(v["marque_note"].as_str().unwrap().contains("Acme"));
         assert_eq!(note_marque(&dossier_marque, None), "aucune marque");
+    }
+
+    #[test]
+    fn projets_rattaches_trouve_les_projets_de_la_marque_seulement() {
+        let (t, dossier_marque, projet_dossier) = travail_avec_marque();
+        // Un projet sans marque, un autre d'une autre marque, un sous-dossier caché.
+        let (sans, _) = projet::creer_projet(t.path().join("projets"), "Sans").unwrap();
+        let (autre, mut pa) = projet::creer_projet(t.path().join("projets"), "Autre").unwrap();
+        pa.marque = Some("autre-marque".into());
+        projet::ecrire(&autre, &pa).unwrap();
+        std::fs::create_dir_all(t.path().join("projets/.cache")).unwrap();
+        let (cache, mut pc) = projet::creer_projet(t.path().join("projets/.cache"), "C").unwrap();
+        pc.marque = dossier_marque
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+        projet::ecrire(&cache, &pc).unwrap();
+        // Un second projet de la marque, dans un sous-dossier.
+        std::fs::create_dir_all(t.path().join("projets/clients")).unwrap();
+        let (second, mut p2) =
+            projet::creer_projet(t.path().join("projets/clients"), "Second").unwrap();
+        p2.marque = pc.marque.clone();
+        projet::ecrire(&second, &p2).unwrap();
+        let v = projets_rattaches(&dossier_marque);
+        assert!(v.contains(&projet_dossier) && v.contains(&second), "{v:?}");
+        assert!(
+            !v.contains(&sans) && !v.contains(&autre) && !v.contains(&cache),
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn valider_une_fiche_refait_la_copie_de_tous_les_projets_de_la_marque() {
+        let (t, dossier_marque, projet_dossier) = travail_avec_marque();
+        let (second, mut p2) = projet::creer_projet(t.path().join("projets"), "Second").unwrap();
+        p2.marque = projet::lire(&projet_dossier).unwrap().marque;
+        projet::ecrire(&second, &p2).unwrap();
+        let mut m = marques::lire(&dossier_marque).unwrap();
+        m.ajouter_regle("Jamais de rouge", OrigineRegle::Manuelle);
+        marques::ecrire(&dossier_marque, &m).unwrap();
+        // Depuis la session de marque : tous les projets sont rafraîchis.
+        let etat = etat_de_test(&dossier_marque);
+        let cible = etat.cible_marque().unwrap().unwrap();
+        etat.rafraichir_copie(&cible);
+        for p in [&projet_dossier, &second] {
+            let copie = std::fs::read_to_string(p.join("marque/marque.json")).unwrap();
+            assert!(copie.contains("Jamais de rouge"), "{}", p.display());
+        }
+        // Depuis le premier projet : le second est rafraîchi aussi.
+        m.ajouter_regle("Logo en haut", OrigineRegle::Manuelle);
+        marques::ecrire(&dossier_marque, &m).unwrap();
+        let etat = etat_de_test(&projet_dossier);
+        let cible = etat.cible_marque().unwrap().unwrap();
+        etat.rafraichir_copie(&cible);
+        let copie = std::fs::read_to_string(second.join("marque/marque.json")).unwrap();
+        assert!(copie.contains("Logo en haut"));
     }
 
     fn etat_de_test(dossier: &Path) -> Arc<ProjetEtat> {
