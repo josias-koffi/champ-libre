@@ -112,7 +112,7 @@ validé, puis affiche l'aperçu.
 2. Lancer l'app (build debug) avec la transcription factice, qui ne télécharge rien :
    `CHAMP_FAUX_AGENT=video CHAMP_FAUX_TRANSCRIPTION=1 bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev`.
    Pour la vraie transcription, retire `CHAMP_FAUX_TRANSCRIPTION` : le modèle de 182 Mo est téléchargé au premier usage.
-3. Créer un projet, puis ajouter `essai.mp4` avec le bouton « + » du tiroir Fichiers. La barre d'avancement montre
+3. Créer un projet, puis ajouter `essai.mp4` avec le bouton « + » à gauche du champ de saisie. La barre d’avancement montre
    la préparation et la transcription.
 4. Écrire un message dans la discussion (n'importe lequel : le scénario ne lit pas la réponse). Sans vidéo
    dans `sources/`, l'agent répond « Dépose une vidéo avec le bouton + pour commencer. » et s'arrête.
