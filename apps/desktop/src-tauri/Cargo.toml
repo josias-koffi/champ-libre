@@ -32,11 +32,16 @@ percent-encoding = "2"
 ts-rs = "12"
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+tauri-plugin-process = "2"
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Dates RFC 3339 du journal de discussion.
 time = { version = "0.3", features = ["formatting", "parsing"] }
 tokio = { version = "1", features = ["rt", "net", "io-std", "io-util", "time", "sync", "macros"] }
+
+# Mises à jour : pas de plugin sur mobile.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 # Faux serveur des trois protocoles et faux coffre en mémoire : jamais de vrai appel ni de vrai trousseau.

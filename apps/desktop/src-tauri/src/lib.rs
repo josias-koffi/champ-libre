@@ -69,6 +69,17 @@ fn version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
+/// Un rendu, une préparation des outils ou une génération tourne-t-il ? L'interface s'en sert pour ne pas
+/// installer une mise à jour (qui relance l'app) au milieu d'un travail.
+fn travail_en_cours_de(moteur: &MoteurRendu) -> bool {
+    moteur.occupe() || generation::generation_en_cours()
+}
+
+#[tauri::command]
+fn travail_en_cours(moteur: State<'_, MoteurRendu>) -> bool {
+    travail_en_cours_de(&moteur)
+}
+
 fn texte(chemin: &Path) -> String {
     chemin.to_string_lossy().into_owned()
 }
@@ -775,7 +786,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            // Mises à jour : la vérification se fait côté interface, après le chargement.
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
             let dossier_config = app.path().app_config_dir()?;
             // Réglages illisibles : on démarre quand même, avec les défauts, et on garde le message.
             let (reglages, avertissement) = match reglages::lire(&dossier_config) {
@@ -981,7 +997,8 @@ pub fn run() {
             fournisseurs::couts_lire,
             fournisseurs::voix_ecouter,
             outils_generation::generation_preparer,
-            outils_generation::generation_etat
+            outils_generation::generation_etat,
+            travail_en_cours
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")

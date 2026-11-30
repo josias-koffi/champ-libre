@@ -2,8 +2,9 @@
 #
 # Déclenché par un tag `v*` ou à la main. La release créée est TOUJOURS un brouillon (`releaseDraft: true`) :
 # rien n'est publié sans qu'une personne relise et publie la release elle-même.
-# La signature (Apple, Windows) et l'updater ne sont pas encore branchés : les emplacements sont
-# prévus, en commentaire, dans le bloc `env:` de l'étape tauri-action.
+# Signature (Apple, Windows) et mises à jour automatiques (updater Tauri) : chacune ne s'active que si ses
+# secrets existent dans le dépôt. Sans secret, le paquet est construit quand même, sans signature
+# (voir docs/publier.md pour la liste des secrets et le mode d'emploi).
 name: Release
 
 on:
@@ -104,30 +105,125 @@ jobs:
       - name: Ressources embarquées
         run: node apps/desktop/src-tauri/scripts/preparer-ressources.mjs --cible ${{ matrix.cible }}
 
+      # --- Signature et mises à jour : tout est optionnel, selon les secrets présents ---
+      # Les secrets absents valent la chaîne vide : on n'exporte une variable que si elle a une valeur,
+      # car Tauri échoue sur un certificat ou une clé vides.
+      - name: Réglages de signature et de mise à jour
+        id: signature
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          exporter() { # nom : exporte la variable vers les étapes suivantes
+            { echo "$1<<FIN_DU_SECRET"; printenv "$1"; echo "FIN_DU_SECRET"; } >> "$GITHUB_ENV"
+          }
+          configs=""
+
+          # macOS : signature (certificat + identité), puis notarisation (identifiants Apple).
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+              for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY; do exporter $v; done
+              echo "apple_signe=true" >> "$GITHUB_OUTPUT"
+              if [ -n "$APPLE_ID" ] && [ -n "$APPLE_PASSWORD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+                for v in APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do exporter $v; done
+              else
+                echo "::warning::Secrets de notarisation absents : paquet macOS signé mais non notarisé."
+              fi
+            else
+              echo "::warning::Secrets Apple absents : paquet macOS non signé."
+            fi
+          fi
+
+          # Windows : Azure Artifact Signing (ex-Trusted Signing), via un fichier de configuration de surcharge.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            if [ -n "$AZURE_TENANT_ID" ] && [ -n "$AZURE_CLIENT_ID" ] && [ -n "$AZURE_CLIENT_SECRET" ] \
+               && [ -n "$AZURE_SIGNING_ENDPOINT" ] && [ -n "$AZURE_SIGNING_ACCOUNT" ] && [ -n "$AZURE_SIGNING_PROFILE" ]; then
+              for v in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do exporter $v; done
+              echo "windows_signe=true" >> "$GITHUB_OUTPUT"
+              fichier="$RUNNER_TEMP/tauri.windows.conf.json"
+              printf '{"bundle":{"windows":{"signCommand":{"cmd":"trusted-signing-cli","args":["-e","%s","-a","%s","-c","%s","-d","Champ Libre","%%1"]}}}}' \
+                "$AZURE_SIGNING_ENDPOINT" "$AZURE_SIGNING_ACCOUNT" "$AZURE_SIGNING_PROFILE" > "$fichier"
+              configs="$configs --config $(cygpath -m "$fichier")"
+            else
+              echo "::warning::Secrets Azure absents : paquet Windows non signé (SmartScreen avertira)."
+            fi
+          fi
+
+          # Mises à jour : `createUpdaterArtifacts` exige la clé privée, sinon la construction échoue.
+          # On ne l'active (fichier de surcharge) que si la clé est là.
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            exporter TAURI_SIGNING_PRIVATE_KEY
+            [ -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" ] && exporter TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+            maj="$GITHUB_WORKSPACE/apps/desktop/src-tauri/tauri.maj.conf.json"
+            [ "$RUNNER_OS" = "Windows" ] && maj="$(cygpath -m "$maj")"
+            configs="$configs --config $maj"
+            echo "maj=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY absent : pas de paquets de mise à jour ni de latest.json."
+            echo "maj=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "configs=$configs" >> "$GITHUB_OUTPUT"
+
+      # Outil de signature Windows (installé seulement si les secrets Azure sont là).
+      - name: trusted-signing-cli (Windows)
+        if: steps.signature.outputs.windows_signe == 'true'
+        run: cargo install trusted-signing-cli --locked
+
+      # Les binaires de `ressources/embarques` (esbuild natif, etc.) sont des ressources, pas des exécutables
+      # du paquet : Tauri ne les signe pas, et la notarisation refuse un binaire non signé. On les signe donc
+      # avant le bundle, avec l'option « hardened runtime » et un horodatage.
+      - name: Signer les binaires embarqués (macOS)
+        if: steps.signature.outputs.apple_signe == 'true'
+        shell: bash
+        run: |
+          trousseau="$RUNNER_TEMP/embarques.keychain-db"
+          mot_de_passe="$(uuidgen)"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificat.p12"
+          security create-keychain -p "$mot_de_passe" "$trousseau"
+          security set-keychain-settings -lut 21600 "$trousseau"
+          security unlock-keychain -p "$mot_de_passe" "$trousseau"
+          security import "$RUNNER_TEMP/certificat.p12" -k "$trousseau" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$mot_de_passe" "$trousseau"
+          security list-keychains -d user -s "$trousseau" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/certificat.p12"
+          cd apps/desktop/src-tauri/ressources/embarques
+          # Tout fichier Mach-O (exécutable ou bibliothèque), où qu'il soit.
+          find . -type f -print0 | while IFS= read -r -d '' f; do
+            if file -b "$f" | grep -q "Mach-O"; then
+              echo "signe : $f"
+              codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$f"
+            fi
+          done
+
       - name: Paquets et brouillon de release
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # --- À brancher (lot de signature) : ne rien décommenter avant ---
-          # macOS : signature et notarisation.
-          # APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          # APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          # APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          # APPLE_ID: ${{ secrets.APPLE_ID }}
-          # APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          # Mises à jour automatiques (updater Tauri) : clé de signature des paquets.
-          # TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # Windows : signature du code (selon le service retenu).
+          # Les variables APPLE_*, AZURE_* et TAURI_SIGNING_* sont déjà dans l'environnement (GITHUB_ENV)
+          # quand les secrets existent ; voir l'étape « Réglages de signature et de mise à jour ».
         with:
           projectPath: apps/desktop/src-tauri
           # La CLI Tauri est dans le paquet `ui` (voir apps/desktop/ui/scripts/tauri.mjs).
           tauriScript: pnpm --filter ui tauri
-          args: --target ${{ matrix.cible }}
+          args: --target ${{ matrix.cible }}${{ steps.signature.outputs.configs }}
           tagName: ${{ env.ETIQUETTE }}
           releaseName: Champ Libre ${{ env.ETIQUETTE }}
           releaseBody: "Brouillon, à relire avant publication."
           # Jamais de release publique automatique : une personne la publie après relecture.
           releaseDraft: true
           prerelease: false
+          # latest.json (lu par l'updater) : seulement si les paquets de mise à jour sont signés.
+          includeUpdaterJson: ${{ steps.signature.outputs.maj == 'true' }}

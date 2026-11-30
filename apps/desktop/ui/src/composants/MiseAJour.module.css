@@ -1,0 +1,16 @@
+/* Bandeau discret en bas à droite, au-dessus des écrans (le message `avis` de l'app est au centre). */
+.bandeau {
+  position: fixed;
+  right: var(--espace-4);
+  bottom: var(--espace-4);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  max-width: min(560px, calc(100vw - 2 * var(--espace-4)));
+  padding: var(--espace-2) var(--espace-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-m);
+  background: var(--surface-survol);
+  color: var(--texte);
+}
