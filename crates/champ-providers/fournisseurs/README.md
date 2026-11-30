@@ -1,5 +1,31 @@
 # Fournisseurs livrés
 
-Les fichiers `<nom>.toml` de ce dossier sont intégrés à l'application. Pour en ajouter un :
-déposer le fichier ici, puis ajouter une ligne à `INTEGRES` dans `src/catalogue.rs`.
+Les fichiers `<nom>.toml` de ce dossier sont intégrés à l'application : `fal`, `google`, `openrouter`.
 Le format est décrit en tête de `src/description.rs`.
+
+## Ajouter un fournisseur
+
+1. Déposer `<nom>.toml` ici (le nom du fichier devient l'identifiant).
+2. Ajouter une ligne à `INTEGRES` dans `src/catalogue.rs` :
+   `("<nom>", include_str!("../fournisseurs/<nom>.toml")),`
+3. Pour chaque modèle : identifiant exact, prix et unité relevés sur la page officielle, noms d'entrée
+   (`entrees`, `sortie` pour fal), plages de durée et formats permis. Pas de prix connu, pas de modèle.
+4. Renseigner `cle.lien` (page où créer la clé), une `cle.aide` courte et `prix_verifies_le`.
+5. `cargo test -p champ-providers` (par la gate) : le test `le_catalogue_integre_est_complet_et_chiffrable`
+   refuse tout avertissement et calcule un devis pour chaque modèle.
+
+Prix en jetons : convertir en prix par seconde, image ou millier de caractères avec une hypothèse écrite
+en commentaire dans le fichier, arrondie vers le haut. Le prix affiché est celui du palier payant, même si
+une offre gratuite existe (`gratuit_jusqu_a`).
+
+## Revérifier les prix
+
+Les prix changent : un fichier dont `prix_verifies_le` a plus de quelques semaines est à relire.
+Pages à ouvrir (lecture seule, aucune clé nécessaire) :
+
+- fal : https://fal.ai/pricing, et `https://fal.ai/models/<id>/api` pour les paramètres ;
+- Google : https://ai.google.dev/gemini-api/docs/pricing, `/speech-generation`, `/image-generation` ;
+- OpenRouter : `https://openrouter.ai/<modèle>` (prix par jeton) et https://openrouter.ai/docs.
+
+Puis corriger `dollars`, les commentaires de conversion et `prix_verifies_le` (AAAA-MM-JJ).
+Attention : le tarif Gemini TTS change le 1er janvier 2027 (voir `google.toml`).

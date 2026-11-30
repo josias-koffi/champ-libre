@@ -13,7 +13,14 @@ use crate::description::{lire_fournisseur, Fournisseur, Modele, Usage};
 /// Fichiers livrés : `(nom sans extension, contenu)`. Pour en ajouter un, déposer le fichier dans
 /// `fournisseurs/` et ajouter une ligne, par exemple :
 /// `("fal", include_str!("../fournisseurs/fal.toml")),`
-pub const INTEGRES: &[(&str, &str)] = &[];
+pub const INTEGRES: &[(&str, &str)] = &[
+    ("fal", include_str!("../fournisseurs/fal.toml")),
+    ("google", include_str!("../fournisseurs/google.toml")),
+    (
+        "openrouter",
+        include_str!("../fournisseurs/openrouter.toml"),
+    ),
+];
 
 /// Un fichier qui n'a pas pu être chargé, avec la raison.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -151,11 +158,12 @@ mod tests {
     const EXEMPLE: &str = include_str!("../tests/donnees/exemple.toml");
 
     #[test]
-    fn zero_fichier_integre() {
-        let (c, a) = Catalogue::charger(None);
-        assert!(c.fournisseurs().is_empty() && a.is_empty());
+    fn dossier_personnel_absent() {
+        let (seul, a) = Catalogue::charger(None);
+        assert!(a.is_empty());
         let (c, a) = Catalogue::charger(Some(Path::new("/chemin/qui/n/existe/pas")));
-        assert!(c.fournisseurs().is_empty() && a.is_empty());
+        assert!(a.is_empty());
+        assert_eq!(c, seul);
     }
 
     #[test]

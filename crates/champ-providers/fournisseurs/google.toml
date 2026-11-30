@@ -1,0 +1,40 @@
+# Prix relevés le 2026-11-30 sur https://ai.google.dev/gemini-api/docs/pricing (devenu
+# https://aistudio.google.com/docs/pricing). Voix : https://ai.google.dev/gemini-api/docs/speech-generation.
+nom = "Google"
+description = "Gemini : voix naturelles (offre gratuite) et images Gemini Flash Image."
+site = "https://ai.google.dev"
+protocole = "gemini"
+adresse_base = "https://generativelanguage.googleapis.com"
+prix_verifies_le = "2026-11-30"
+
+[cle]
+libelle = "Clé API Gemini"
+lien = "https://aistudio.google.com/apikey"
+aide = "Dans Google AI Studio, « Créer une clé API ». Elle commence par AIza."
+
+# Gemini 3.8 Flash TTS est facturé au jeton : 0,50 $ le million de jetons de texte en entrée et 9 $ le
+# million de jetons audio en sortie jusqu'au 31/12/2026, puis 1 $ et 18 $ à partir du 01/01/2027.
+# Hypothèses de conversion (on prend le tarif de 2027, plus haut, pour ne pas sous-estimer) :
+#   - 25 jetons audio par seconde (indiqué par Google) ;
+#   - 14 caractères par seconde parlée en français (hypothèse prudente : une voix lente coûte plus) ;
+#   - 1 jeton de texte pour 3 caractères.
+# Pour 1 000 caractères : 1000 / 14 = 71,5 s, soit 1 786 jetons audio = 0,0321 $, plus 333 jetons de
+# texte = 0,0003 $ : 0,0324 $, arrondi vers le haut à 0,033 $. Le prix affiché est celui du palier payant :
+# l'offre gratuite existe mais on ne sait pas si la clé de la personne en bénéficie.
+[[modeles]]
+id = "gemini-3.8-flash-tts"
+nom = "Gemini TTS"
+description = "Voix naturelles, dont « Algieba ». Offre gratuite chez Google, avec des limites."
+usage = "voix"
+prix = { regle = "par_millier_caracteres", dollars = 0.033 }
+gratuit_jusqu_a = "offre gratuite de l'API Gemini, limitée en requêtes par minute et par jour"
+parametres = { voix = ["Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe","Autonoe","Enceladus","Iapetus","Umbriel","Algieba","Despina","Erinome","Algenib","Rasalgethi","Laomedeia","Achernar","Alnilam","Schedar","Gacrux","Pulcherrima","Achird","Zubenelgenubi","Vindemiatrix","Sadachbia","Sadaltager","Sulafat"] }
+
+# Gemini 3.1 Flash Image : 0,067 $ par image en 1K (taille par défaut), pas d'offre gratuite.
+[[modeles]]
+id = "gemini-3.1-flash-image"
+nom = "Gemini Flash Image"
+description = "Visuels et personnages, avec images de référence. Image en 1K."
+usage = "image"
+prix = { regle = "par_image", dollars = 0.067 }
+parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "4:5", "5:4", "3:2", "2:3"] }

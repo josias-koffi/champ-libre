@@ -9,7 +9,7 @@ const EXEMPLE: &str = include_str!("donnees/exemple.toml");
 fn de_la_description_au_devis() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("exemple.toml"), EXEMPLE).unwrap();
-    let (catalogue, avertissements) = Catalogue::charger(Some(dir.path()));
+    let (catalogue, avertissements) = Catalogue::charger_avec(&[], Some(dir.path()));
     assert!(avertissements.is_empty(), "{avertissements:?}");
 
     let f = catalogue.fournisseur("exemple").unwrap();
@@ -29,4 +29,37 @@ fn de_la_description_au_devis() {
     let transcription = catalogue.modele("exemple", "ex/transcription-1").unwrap();
     let d = devis(transcription, &DemandeDevis::default()).unwrap();
     assert_eq!(d.montant, Montant::ZERO);
+}
+
+#[test]
+fn le_catalogue_integre_est_complet_et_chiffrable() {
+    let (catalogue, avertissements) = Catalogue::charger(None);
+    assert!(avertissements.is_empty(), "{avertissements:?}");
+    for id in ["fal", "google", "openrouter"] {
+        let f = catalogue.fournisseur(id).unwrap_or_else(|| panic!("{id}"));
+        assert!(f.cle.lien.starts_with("https://"), "{id}");
+        assert!(f.cle.aide.is_some(), "{id}");
+        assert_eq!(f.prix_verifies_le, "2026-11-30", "{id}");
+    }
+    for usage in [Usage::Video, Usage::Image, Usage::Voix] {
+        assert!(
+            !catalogue.par_usage(usage).is_empty(),
+            "aucun modèle pour {usage:?}"
+        );
+    }
+    let mut nombre = 0;
+    for f in catalogue.fournisseurs() {
+        for m in &f.modeles {
+            let demande = DemandeDevis {
+                duree_s: Some(8.0),
+                nb_images: Some(1),
+                nb_caracteres: Some(300),
+                ..DemandeDevis::pour(m.usage)
+            };
+            let d = devis(m, &demande).unwrap_or_else(|e| panic!("{}/{} : {e}", f.id, m.id));
+            assert!(d.montant > Montant::ZERO, "{}/{}", f.id, m.id);
+            nombre += 1;
+        }
+    }
+    assert!(nombre >= 10, "{nombre} modèles");
 }
