@@ -2,8 +2,9 @@
 //!
 //! Règle produit rappelée à l'agent dans chaque description : **proposer, jamais imposer**.
 
-use crate::fournisseurs::{self, DemandeGenerer, UsageGeneration};
+use crate::fournisseurs::{self, DemandeGenerer, DemandeLot, PropositionVoix, UsageGeneration};
 use crate::marques::{self, DemandeRegle, PropositionMarque};
+use crate::templates::{self, DemandeTemplateLire, PropositionTemplate};
 use champ_core::projet::Format;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -12,6 +13,10 @@ use serde_json::{json, Map, Value};
 pub const LONGUEUR_MAX: usize = 200;
 /// Longueur maximale d'une note ou d'un détail (en caractères).
 pub const LONGUEUR_NOTE_MAX: usize = 1000;
+/// Longueur maximale du texte dit en voix off d'une scène.
+pub const VOIX_OFF_MAX: usize = 2000;
+/// Longueur maximale de la description de ce qu'on voit à l'écran dans une scène.
+pub const VISUEL_MAX: usize = 500;
 /// Nombre maximal d'étapes d'un plan.
 pub const ETAPES_MAX: usize = 30;
 /// Nombre minimal d'options d'un choix.
@@ -26,8 +31,9 @@ pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
 pub const TRANSCRIRE: &str = "transcrire";
 pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
-pub use crate::fournisseurs::{FOURNISSEURS_LIRE, GENERER};
+pub use crate::fournisseurs::{FOURNISSEURS_LIRE, GENERER, GENERER_LOT, VOIX_PROPOSER};
 pub use crate::marques::{MARQUE_LIRE, MARQUE_PROPOSER, REGLE_PROPOSER};
+pub use crate::templates::{TEMPLATE_LIRE, TEMPLATE_PROPOSER};
 
 /// Durée d'un essai par défaut, en secondes.
 pub const ESSAI_DEFAUT_S: u32 = 10;
@@ -70,6 +76,14 @@ pub struct EtapePlan {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(optional = nullable))]
     pub source: Option<String>,
+    /// Pour un script : le texte dit en voix off pendant cette scène.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub voix_off: Option<String>,
+    /// Pour un script : ce qu'on voit à l'écran pendant cette scène (sert au storyboard).
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub visuel: Option<String>,
 }
 
 /// Une vraie question à la personne (données de la carte de choix).
@@ -97,6 +111,23 @@ pub struct ReponsePlan {
     pub validee: bool,
     pub etapes_gardees: Vec<usize>,
     pub remarque: Option<String>,
+    /// Textes retouchés par la personne avant de valider (scènes d'un script).
+    #[serde(default)]
+    pub retouches: Vec<RetoucheEtape>,
+}
+
+/// Le texte d'une scène retouché par la personne. Un champ absent n'a pas été retouché.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct RetoucheEtape {
+    /// Indice de l'étape, à partir de 0.
+    pub indice: usize,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub voix_off: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(optional = nullable))]
+    pub visuel: Option<String>,
 }
 
 /// Réponse de la personne à un choix. `choix` est l'indice (à partir de 0) de l'option retenue ;
@@ -220,9 +251,13 @@ pub enum AppelOutil {
     MarqueLire,
     MarqueProposer(PropositionMarque),
     RegleProposer(DemandeRegle),
+    TemplateLire(DemandeTemplateLire),
+    TemplateProposer(PropositionTemplate),
     /// Usage demandé, ou `None` pour tous.
     FournisseursLire(Option<UsageGeneration>),
     Generer(DemandeGenerer),
+    GenererLot(DemandeLot),
+    VoixProposer(PropositionVoix),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -242,7 +277,10 @@ pub fn definitions() -> Vec<Value> {
                 Attend la personne sans limite de temps. Règle du produit : tu proposes, tu n'imposes jamais ; \
                 si elle refuse, propose autre chose au lieu d'insister. \
                 Pour un résumé de vidéo, remplis « cible_s » (durée visée) et, pour chaque étape, \
-                « duree_s » (durée), « debut_s » (timecode dans la source) et « source » (chemin relatif de la source).",
+                « duree_s » (durée), « debut_s » (timecode dans la source) et « source » (chemin relatif de la source). \
+                Pour un script, mets le texte dit dans voix_off et ce qu'on voit dans visuel, une étape par scène ; \
+                la durée estimée de chaque scène dans duree_s. La personne peut retoucher ces textes : \
+                sa réponse les rend, et le plan validé est écrit dans plan.md.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -257,7 +295,9 @@ pub fn definitions() -> Vec<Value> {
                                 "duree_s": {"type": "integer", "minimum": 0, "description": "Durée estimée, en secondes."},
                                 "cochee": {"type": "boolean", "default": true},
                                 "debut_s": {"type": "number", "minimum": 0, "description": "Timecode de début du passage dans la source, en secondes (ex. 724 pour 12:04). À remplir pour un résumé de vidéo."},
-                                "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source du passage, ex. « sources/formation.mp4 ». À remplir pour un résumé de vidéo."}
+                                "source": {"type": "string", "maxLength": LONGUEUR_MAX, "description": "Chemin relatif de la source du passage, ex. « sources/formation.mp4 ». À remplir pour un résumé de vidéo."},
+                                "voix_off": {"type": "string", "maxLength": VOIX_OFF_MAX, "description": "Script : le texte dit en voix off pendant cette scène."},
+                                "visuel": {"type": "string", "maxLength": VISUEL_MAX, "description": "Script : ce qu'on voit à l'écran pendant cette scène (pour le storyboard)."}
                             },
                             "required": ["libelle"],
                             "additionalProperties": false
@@ -391,6 +431,7 @@ pub fn definitions() -> Vec<Value> {
     ]
     .into_iter()
     .chain(marques::definitions())
+    .chain(templates::definitions())
     .chain(fournisseurs::definitions())
     .collect()
 }
@@ -409,8 +450,12 @@ fn noms() -> String {
         MARQUE_LIRE,
         MARQUE_PROPOSER,
         REGLE_PROPOSER,
+        TEMPLATE_LIRE,
+        TEMPLATE_PROPOSER,
         FOURNISSEURS_LIRE,
         GENERER,
+        GENERER_LOT,
+        VOIX_PROPOSER,
     ]
     .join(", ")
 }
@@ -429,8 +474,12 @@ impl AppelOutil {
             Self::MarqueLire => MARQUE_LIRE,
             Self::MarqueProposer(_) => MARQUE_PROPOSER,
             Self::RegleProposer(_) => REGLE_PROPOSER,
+            Self::TemplateLire(_) => TEMPLATE_LIRE,
+            Self::TemplateProposer(_) => TEMPLATE_PROPOSER,
             Self::FournisseursLire(_) => FOURNISSEURS_LIRE,
             Self::Generer(_) => GENERER,
+            Self::GenererLot(_) => GENERER_LOT,
+            Self::VoixProposer(_) => VOIX_PROPOSER,
         }
     }
 
@@ -456,8 +505,12 @@ impl AppelOutil {
             }
             MARQUE_PROPOSER => marques::decoder_marque(arguments).map(Self::MarqueProposer),
             REGLE_PROPOSER => marques::decoder_regle(arguments).map(Self::RegleProposer),
+            TEMPLATE_LIRE => templates::decoder_lire(arguments).map(Self::TemplateLire),
+            TEMPLATE_PROPOSER => templates::decoder_proposer(arguments).map(Self::TemplateProposer),
             FOURNISSEURS_LIRE => fournisseurs::decoder_lire(arguments).map(Self::FournisseursLire),
             GENERER => fournisseurs::decoder_generer(arguments).map(Self::Generer),
+            GENERER_LOT => fournisseurs::decoder_lot(arguments).map(Self::GenererLot),
+            VOIX_PROPOSER => fournisseurs::decoder_voix(arguments).map(Self::VoixProposer),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -478,9 +531,16 @@ impl AppelOutil {
             Self::MarqueLire => json!({}),
             Self::MarqueProposer(m) => serde_json::to_value(m).unwrap_or(Value::Null),
             Self::RegleProposer(r) => serde_json::to_value(r).unwrap_or(Value::Null),
+            Self::TemplateLire(d) => match &d.template {
+                Some(t) => json!({"template": t}),
+                None => json!({}),
+            },
+            Self::TemplateProposer(p) => serde_json::to_value(p).unwrap_or(Value::Null),
             Self::FournisseursLire(None) => json!({}),
             Self::FournisseursLire(Some(u)) => json!({"usage": u}),
             Self::Generer(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::GenererLot(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::VoixProposer(d) => serde_json::to_value(d).unwrap_or(Value::Null),
         }
     }
 }
@@ -607,7 +667,9 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
         let o = element(v, &ctx)?;
         inconnus(
             &o,
-            &["libelle", "duree_s", "cochee", "debut_s", "source"],
+            &[
+                "libelle", "duree_s", "cochee", "debut_s", "source", "voix_off", "visuel",
+            ],
             &ctx,
         )?;
         let duree_s =
@@ -639,6 +701,8 @@ fn decoder_plan(arguments: &Value) -> Result<PropositionPlan, String> {
             cochee: booleen(&o, "cochee", &ctx)?,
             debut_s,
             source: texte_optionnel(&o, "source", &ctx, LONGUEUR_MAX)?,
+            voix_off: texte_optionnel(&o, "voix_off", &ctx, VOIX_OFF_MAX)?,
+            visuel: texte_optionnel(&o, "visuel", &ctx, VISUEL_MAX)?,
         });
     }
     let cible_s = match obj.get("cible_s") {
@@ -1030,6 +1094,26 @@ impl ReponsePlan {
         if let Some(r) = self.remarque.as_deref().filter(|r| !r.trim().is_empty()) {
             t.push_str(&format!(" Remarque : {}", r.trim()));
         }
+        if self.validee && !self.retouches.is_empty() {
+            let scenes: Vec<String> = self
+                .retouches
+                .iter()
+                .map(|r| {
+                    let mut morceaux = Vec::new();
+                    if let Some(v) = &r.voix_off {
+                        morceaux.push(format!("voix off : « {} »", v.trim()));
+                    }
+                    if let Some(v) = &r.visuel {
+                        morceaux.push(format!("visuel : « {} »", v.trim()));
+                    }
+                    format!("étape {} ({})", r.indice + 1, morceaux.join(" ; "))
+                })
+                .collect();
+            t.push_str(&format!(
+                " La personne a retouché le texte de : {}. Utilise ces versions, pas les tiennes.",
+                scenes.join(", ")
+            ));
+        }
         t
     }
 }
@@ -1073,7 +1157,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn definitions_contiennent_les_douze_outils() {
+    fn definitions_contiennent_tous_les_outils() {
         let d = definitions();
         let noms: Vec<_> = d.iter().map(|o| o["name"].as_str().unwrap()).collect();
         assert_eq!(
@@ -1089,8 +1173,12 @@ mod tests {
                 MARQUE_LIRE,
                 MARQUE_PROPOSER,
                 REGLE_PROPOSER,
+                TEMPLATE_LIRE,
+                TEMPLATE_PROPOSER,
                 FOURNISSEURS_LIRE,
-                GENERER
+                GENERER,
+                GENERER_LOT,
+                VOIX_PROPOSER
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
@@ -1317,6 +1405,7 @@ mod tests {
             validee: true,
             etapes_gardees: vec![0, 1, 3],
             remarque: Some("Plus court".into()),
+            retouches: vec![],
         };
         assert_eq!(
             r.texte(),
@@ -1326,10 +1415,69 @@ mod tests {
             validee: false,
             etapes_gardees: vec![],
             remarque: Some("Trop long".into()),
+            retouches: vec![RetoucheEtape {
+                indice: 0,
+                voix_off: Some("ignoré".into()),
+                visuel: None,
+            }],
         };
         assert_eq!(
             r.texte(),
             "La personne refuse ce plan : propose autre chose. Remarque : Trop long"
+        );
+        let r = ReponsePlan {
+            validee: true,
+            etapes_gardees: vec![0, 1],
+            remarque: None,
+            retouches: vec![
+                RetoucheEtape {
+                    indice: 1,
+                    voix_off: Some(" Bonjour à tous ".into()),
+                    visuel: Some("Un bureau".into()),
+                },
+                RetoucheEtape {
+                    indice: 0,
+                    voix_off: None,
+                    visuel: Some("Logo".into()),
+                },
+            ],
+        };
+        assert_eq!(
+            r.texte(),
+            "La personne valide le plan. Étapes gardées : 1, 2. La personne a retouché le texte de : \
+             étape 2 (voix off : « Bonjour à tous » ; visuel : « Un bureau »), étape 1 (visuel : « Logo »). \
+             Utilise ces versions, pas les tiennes."
+        );
+    }
+
+    #[test]
+    fn plan_script_voix_off_et_visuel() {
+        let a = AppelOutil::decoder(
+            PROPOSER_PLAN,
+            &json!({"titre": "Script", "etapes": [
+                {"libelle": "Scène 1", "duree_s": 8, "voix_off": "Bonjour.", "visuel": "Plan large"},
+                "Scène 2"]}),
+        )
+        .unwrap();
+        let AppelOutil::ProposerPlan(p) = a.clone() else {
+            panic!()
+        };
+        assert_eq!(p.etapes[0].voix_off.as_deref(), Some("Bonjour."));
+        assert_eq!(p.etapes[0].visuel.as_deref(), Some("Plan large"));
+        assert_eq!(p.etapes[1].voix_off, None);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let essai = |v: Value| AppelOutil::decoder(PROPOSER_PLAN, &v);
+        let plan = |champ: &str, n: usize| json!({"titre": "t", "etapes": [{"libelle": "a", champ: "x".repeat(n)}]});
+        assert!(essai(plan("voix_off", 2000)).is_ok());
+        assert!(essai(plan("voix_off", 2001))
+            .unwrap_err()
+            .contains("voix_off"));
+        assert!(essai(plan("visuel", 500)).is_ok());
+        assert!(essai(plan("visuel", 501)).unwrap_err().contains("visuel"));
+        assert!(
+            essai(json!({"titre": "t", "etapes": [{"libelle": "a", "voix_off": 3}]}))
+                .unwrap_err()
+                .contains("voix_off")
         );
     }
 

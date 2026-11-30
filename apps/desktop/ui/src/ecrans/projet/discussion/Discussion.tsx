@@ -4,8 +4,10 @@ import { Bouton } from '../../../composants/Bouton'
 import { Icone } from '../../../composants/Icone'
 import {
   CarteChoix,
+  CarteChoixVoix,
   CarteCleManquante,
   CarteCout,
+  CarteCoutLot,
   CarteEcarts,
   CarteGeneration,
   LignePreparation,
@@ -14,6 +16,7 @@ import {
   CartePermission,
   CartePlan,
   CarteRegle,
+  CarteTemplate,
 } from '../cartes'
 import type { CibleDiscussion } from './cible'
 import { PHRASES_FIN, regrouperActions, resumeActions, type GroupeActions, type Ligne, type LigneAction } from './fil'
@@ -254,6 +257,36 @@ function LigneFil({
             etat={etat}
             reponse={reponse?.type === 'regle' ? reponse.reponse : undefined}
             onRepondre={(r) => onRepondre(carte.id, { type: 'regle', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'template') {
+        return (
+          <CarteTemplate
+            proposition={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'template' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'template', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'cout_lot') {
+        return (
+          <CarteCoutLot
+            carte={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'cout_lot' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'cout_lot', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'choix_voix') {
+        return (
+          <CarteChoixVoix
+            carte={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'choix_voix' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'choix_voix', reponse: r })}
           />
         )
       }

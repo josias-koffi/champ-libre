@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 
 use champ_core::budget::{self, JournalApp, LigneCout, Montant, StatutCout};
 use champ_core::marques::Voix;
-use champ_mcp::{DemandeGenerer, UsageGeneration};
+use champ_mcp::{DemandeGenerer, DemandeLot, PropositionVoix, UsageGeneration};
 use champ_providers::{
     generer, Annulation, Avancement, Catalogue, DemandeDevis, DemandeGeneration, Devis,
     ErreurGeneration, Fournisseur, Modele, RegleDePrix, Usage,
@@ -35,7 +35,7 @@ use champ_providers::{
 use serde_json::json;
 use time::OffsetDateTime;
 
-use crate::cartes::OptionCle;
+use crate::cartes::{CarteChoixVoix, OptionCle, VoixCarte};
 
 /// Durée d'une vidéo quand rien ne la fixe, en secondes.
 pub const DUREE_PAR_DEFAUT_S: f64 = 5.0;
@@ -251,7 +251,7 @@ fn voix_par_defaut(
 }
 
 /// « Google Gemini TTS » (dans la marque) désigne-t-il le fournisseur « gemini » (nom « Gemini ») ?
-fn meme_fournisseur(texte: &str, f: &Fournisseur) -> bool {
+pub fn meme_fournisseur(texte: &str, f: &Fournisseur) -> bool {
     let t = texte.trim().to_lowercase();
     [f.id.to_lowercase(), f.nom.to_lowercase()]
         .iter()
@@ -819,6 +819,143 @@ fn ecrire_fiche(e: &Execution, res: &champ_providers::Resultat, date: OffsetDate
         .and_then(|t| std::fs::write(&chemin, t + "\n").map_err(|err| err.to_string()));
     if let Err(err) = ecrit {
         eprintln!("Génération : fiche {} non écrite : {err}", chemin.display());
+    }
+}
+
+// ------------------------------------------------------------------------------------ Lot d'images
+
+/// Les fichiers d'un storyboard : `(dossier, un chemin sans extension par image)`.
+///
+/// Le dossier est `sources/genere/storyboard`, ou `storyboard-2`, `storyboard-3`… s'il contient déjà des
+/// fichiers : un storyboard précédent n'est jamais écrasé. Chaque image prend son `nom`, sinon son rang sur
+/// deux chiffres (`01`, `02`…) ; deux images ne portent jamais le même nom.
+pub fn destinations_lot(dossier_projet: &Path, lot: &DemandeLot) -> (PathBuf, Vec<PathBuf>) {
+    let genere = dossier_projet.join(champ_mcp::fournisseurs::DOSSIER_GENERE);
+    let base = champ_mcp::fournisseurs::DOSSIER_STORYBOARD;
+    let est_libre = |nom: &str| {
+        let d = genere.join(nom);
+        !d.exists() || std::fs::read_dir(&d).is_ok_and(|mut e| e.next().is_none())
+    };
+    let mut nom = base.to_string();
+    let mut n = 2;
+    while !est_libre(&nom) {
+        nom = format!("{base}-{n}");
+        n += 1;
+    }
+    let dossier = genere.join(nom);
+    let mut pris: Vec<String> = Vec::new();
+    let chemins = lot
+        .images
+        .iter()
+        .enumerate()
+        .map(|(i, image)| {
+            let souhaite = image.nom.clone().unwrap_or_else(|| format!("{:02}", i + 1));
+            let mut nom = souhaite.clone();
+            let mut n = 2;
+            while pris.iter().any(|p| p.eq_ignore_ascii_case(&nom)) {
+                nom = format!("{souhaite}-{n}");
+                n += 1;
+            }
+            pris.push(nom.clone());
+            dossier.join(nom)
+        })
+        .collect();
+    (dossier, chemins)
+}
+
+// ------------------------------------------------------------------------------------- Choix de voix
+
+fn fournisseur_de_voix<'a>(catalogue: &'a Catalogue, texte: &str) -> Option<&'a Fournisseur> {
+    let voix: Vec<&Fournisseur> = catalogue
+        .fournisseurs()
+        .iter()
+        .filter(|f| f.modeles.iter().any(|m| m.usage == Usage::Voix))
+        .collect();
+    let t = texte.trim().to_lowercase();
+    voix.iter()
+        .find(|f| f.id.to_lowercase() == t || f.nom.to_lowercase() == t)
+        .or_else(|| voix.iter().find(|f| meme_fournisseur(texte, f)))
+        .copied()
+}
+
+fn voix_carte(
+    catalogue: &Catalogue,
+    fournisseur: &str,
+    voix: &str,
+    modele: Option<&str>,
+) -> VoixCarte {
+    let f = fournisseur_de_voix(catalogue, fournisseur);
+    let m = f.and_then(|f| {
+        modele.and_then(|x| {
+            f.modeles.iter().find(|m| {
+                m.usage == Usage::Voix && (m.id == x || m.nom.eq_ignore_ascii_case(x.trim()))
+            })
+        })
+    });
+    VoixCarte {
+        fournisseur: f.map_or_else(|| fournisseur.to_string(), |f| f.id.clone()),
+        nom_fournisseur: f.map_or_else(|| fournisseur.to_string(), |f| f.nom.clone()),
+        connu: f.is_some(),
+        voix: voix.to_string(),
+        modele: m
+            .map(|m| m.id.clone())
+            .or_else(|| modele.map(str::to_string)),
+        nom_modele: m
+            .map(|m| m.nom.clone())
+            .or_else(|| modele.map(str::to_string)),
+        pourquoi: None,
+        marque: false,
+    }
+}
+
+/// La carte « Choisis une voix » : les voix de l'agent, les fournisseurs reconnus dans le catalogue, et la
+/// voix de la marque présélectionnée (si elle est déjà dans la liste) ou ajoutée en tête.
+pub fn carte_choix_voix(
+    catalogue: &Catalogue,
+    proposition: &PropositionVoix,
+    voix_marque: Option<&Voix>,
+) -> CarteChoixVoix {
+    let mut voix: Vec<VoixCarte> = proposition
+        .voix
+        .iter()
+        .map(|v| VoixCarte {
+            pourquoi: v.pourquoi.clone(),
+            ..voix_carte(catalogue, &v.fournisseur, &v.voix, v.modele.as_deref())
+        })
+        .collect();
+    let mut preselection = None;
+    if let Some(m) = voix_marque.filter(|v| !v.nom.trim().is_empty()) {
+        let marque = voix_carte(catalogue, &m.fournisseur, m.nom.trim(), None);
+        let deja = voix.iter().position(|v| {
+            v.voix.eq_ignore_ascii_case(&marque.voix)
+                && if marque.connu && v.connu {
+                    v.fournisseur == marque.fournisseur
+                } else {
+                    v.fournisseur.eq_ignore_ascii_case(&marque.fournisseur)
+                }
+        });
+        match deja {
+            Some(i) => {
+                voix[i].marque = true;
+                preselection = Some(i);
+            }
+            None => {
+                voix.insert(
+                    0,
+                    VoixCarte {
+                        marque: true,
+                        pourquoi: Some("La voix de la marque.".into()),
+                        ..marque
+                    },
+                );
+                preselection = Some(0);
+            }
+        }
+    }
+    CarteChoixVoix {
+        voix,
+        texte_essai: proposition.texte_essai.clone(),
+        preselection,
     }
 }
 

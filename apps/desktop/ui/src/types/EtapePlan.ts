@@ -11,4 +11,12 @@ debut_s?: number | null,
 /**
  * Chemin relatif de la source dans le dossier du projet (ex. `sources/formation.mp4`).
  */
-source?: string | null, };
+source?: string | null, 
+/**
+ * Pour un script : le texte dit en voix off pendant cette scène.
+ */
+voix_off?: string | null, 
+/**
+ * Pour un script : ce qu'on voit à l'écran pendant cette scène (sert au storyboard).
+ */
+visuel?: string | null, };

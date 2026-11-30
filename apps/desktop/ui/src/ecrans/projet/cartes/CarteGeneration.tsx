@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Bouton } from '../../../composants/Bouton'
-import type { EtapeGeneration, IssueGeneration, UsageGeneration } from '../../../types'
+import type { EtapeGeneration, IndiceLot, IssueGeneration, UsageGeneration } from '../../../types'
 import { Carte } from './Carte'
 import { NOM_USAGE } from './CarteCout'
 import styles from './Carte.module.css'
@@ -12,6 +12,8 @@ export type VueGeneration = {
   message: string | null
   nom_fournisseur: string
   nom_modele: string
+  /** Quelle image d'un lot (« Image 2 sur 5 »). */
+  lot?: IndiceLot
   fin: {
     issue: IssueGeneration
     fichier: string | null
@@ -50,6 +52,12 @@ export function CarteGeneration({ generation: g, onArreter }: { generation: VueG
   const etiquette = `Génération ${NOM_USAGE[g.usage].toLowerCase()} · ${g.nom_fournisseur} · ${g.nom_modele}`
   const modele = (
     <p className={styles.resume}>
+      {g.lot && (
+        <>
+          <strong>{`Image ${g.lot.rang} sur ${g.lot.total}`}</strong>
+          {' · '}
+        </>
+      )}
       {g.nom_fournisseur} · {g.nom_modele}
     </p>
   )

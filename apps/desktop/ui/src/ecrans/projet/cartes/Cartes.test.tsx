@@ -117,13 +117,76 @@ describe('CartePlan', () => {
     expect(screen.queryByText('Durée')).toBeNull()
   })
 
+  describe('script', () => {
+    const SCRIPT: PropositionPlan = {
+      titre: 'Présentation',
+      note: null,
+      etapes: [
+        { libelle: 'Accroche', duree_s: 8, cochee: true, voix_off: 'Bonjour à toutes et à tous.', visuel: 'Plan large du bureau' },
+        // 11 mots → 5 s à 2,5 mots par seconde
+        { libelle: 'Offre', duree_s: null, cochee: true, voix_off: 'Un outil simple pour monter vos vidéos sans prise de tête.' },
+        { libelle: 'Fin', duree_s: 5, cochee: false, voix_off: 'Merci.' },
+      ],
+    }
+
+    it('montre le script : numéro, ce qu’on voit, le texte dit, durées et total estimé', () => {
+      render(<CartePlan proposition={SCRIPT} etat="en_attente" onRepondre={vi.fn()} />)
+      expect(screen.getByText('Scène 1')).toBeInTheDocument()
+      expect(screen.getByText('Plan large du bureau')).toBeInTheDocument()
+      expect(screen.getByText('Bonjour à toutes et à tous.')).toBeInTheDocument()
+      expect(screen.getByText('0:08')).toBeInTheDocument()
+      expect(screen.getByText('≈ 0:05')).toBeInTheDocument() // 11 mots → 5 s
+      expect(screen.getByText('≈ 0:13')).toBeInTheDocument() // total des scènes gardées : 8 + 5
+    })
+
+    it('envoie les textes retouchés des scènes gardées', async () => {
+      const onRepondre = vi.fn()
+      render(<CartePlan proposition={SCRIPT} etat="en_attente" onRepondre={onRepondre} />)
+      await userEvent.click(screen.getByRole('button', { name: 'Retoucher la scène 1' }))
+      const champ = screen.getByRole('textbox', { name: /Texte dit · scène 1/ })
+      await userEvent.clear(champ)
+      await userEvent.type(champ, 'Salut !')
+      await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
+      expect(onRepondre).toHaveBeenCalledWith({
+        validee: true,
+        etapes_gardees: [0, 1],
+        remarque: null,
+        retouches: [{ indice: 0, voix_off: 'Salut !' }],
+      })
+    })
+
+    it('n’envoie aucune retouche si rien n’a changé', async () => {
+      const onRepondre = vi.fn()
+      render(<CartePlan proposition={SCRIPT} etat="en_attente" onRepondre={onRepondre} />)
+      await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
+      expect(onRepondre).toHaveBeenCalledWith({ validee: true, etapes_gardees: [0, 1], remarque: null, retouches: [] })
+    })
+
+    it('recalcule la durée estimée quand le texte change', async () => {
+      render(<CartePlan proposition={SCRIPT} etat="en_attente" onRepondre={vi.fn()} />)
+      await userEvent.click(screen.getByRole('button', { name: 'Retoucher la scène 2' }))
+      const champ = screen.getByRole('textbox', { name: /Texte dit · scène 2/ })
+      await userEvent.clear(champ)
+      await userEvent.type(champ, 'Un deux trois quatre cinq')
+      expect(screen.getByText('≈ 0:02')).toBeInTheDocument() // 5 mots → 2 s
+    })
+
+    it('laisse décocher une scène', async () => {
+      const onRepondre = vi.fn()
+      render(<CartePlan proposition={SCRIPT} etat="en_attente" onRepondre={onRepondre} />)
+      await userEvent.click(screen.getByRole('checkbox', { name: /Accroche/ }))
+      await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
+      expect(onRepondre).toHaveBeenCalledWith(expect.objectContaining({ etapes_gardees: [1] }))
+    })
+  })
+
   it('valide avec les indices cochés', async () => {
     const onRepondre = vi.fn()
     render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={onRepondre} />)
     await userEvent.click(screen.getByRole('checkbox', { name: /Démo/ }))
     await userEvent.click(screen.getByRole('checkbox', { name: /Questions/ }))
     await userEvent.click(screen.getByRole('button', { name: 'Valider' }))
-    expect(onRepondre).toHaveBeenCalledWith({ validee: true, etapes_gardees: [0, 2], remarque: null })
+    expect(onRepondre).toHaveBeenCalledWith({ validee: true, etapes_gardees: [0, 2], remarque: null, retouches: [] })
   })
 
   it('désactive Valider sans coche', async () => {
@@ -139,7 +202,7 @@ describe('CartePlan', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Fais autrement' }))
     await userEvent.type(screen.getByRole('textbox'), ' Plus court ')
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
-    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: 'Plus court' })
+    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: 'Plus court', retouches: [] })
   })
 
   it('« Fais autrement » accepte une remarque vide', async () => {
@@ -147,7 +210,7 @@ describe('CartePlan', () => {
     render(<CartePlan proposition={PLAN} etat="en_attente" onRepondre={onRepondre} />)
     await userEvent.click(screen.getByRole('button', { name: 'Fais autrement' }))
     await userEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
-    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: null })
+    expect(onRepondre).toHaveBeenCalledWith({ validee: false, etapes_gardees: [], remarque: null, retouches: [] })
   })
 
   it('se pilote au clavier : Tab, Espace et Entrée', async () => {
@@ -165,7 +228,7 @@ describe('CartePlan', () => {
 
   it('résume un plan validé', () => {
     render(
-      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: true, etapes_gardees: [0, 1], remarque: null }} onRepondre={vi.fn()} />,
+      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: true, etapes_gardees: [0, 1], remarque: null, retouches: [] }} onRepondre={vi.fn()} />,
     )
     expect(screen.getByText(/2 étapes gardées : Accueil, Démo/)).toBeInTheDocument()
     expect(screen.queryByRole('button')).toBeNull()
@@ -174,7 +237,7 @@ describe('CartePlan', () => {
 
   it('résume « autre chose »', () => {
     render(
-      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: false, etapes_gardees: [], remarque: null }} onRepondre={vi.fn()} />,
+      <CartePlan proposition={PLAN} etat="repondue" reponse={{ validee: false, etapes_gardees: [], remarque: null, retouches: [] }} onRepondre={vi.fn()} />,
     )
     expect(screen.getByText('Tu as demandé autre chose')).toBeInTheDocument()
   })

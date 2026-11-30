@@ -166,6 +166,155 @@ fn rattacher_marque(
     projet::ecrire(dossier_projet, &fiche).map_err(|e| e.to_string())
 }
 
+// --------------------------------------------------------------------------- Outils de l'agent
+
+/// Nombre maximal de templates cités à l'agent quand le projet n'en a pas.
+const LISTE_AGENT_MAX: usize = 20;
+
+/// Longueur maximale d'une description dans cette liste (en caractères).
+const DESCRIPTION_LISTE_MAX: usize = 120;
+
+/// La liste courte des templates du dossier de travail, pour l'agent (une ligne par template).
+fn liste_pour_agent(travail: &Path) -> String {
+    let liste: Vec<ResumeTemplate> = templates::lister(travail.join(DOSSIER_TEMPLATES))
+        .into_iter()
+        .filter(|t| t.erreur.is_none())
+        .collect();
+    if liste.is_empty() {
+        return "Il n'y a aucun template dans le dossier de travail.".to_string();
+    }
+    let mut t = String::from(
+        "Templates disponibles (propose-les, ne les impose pas ; template_lire avec « template » \
+         en lit un) :",
+    );
+    for r in liste.iter().take(LISTE_AGENT_MAX) {
+        let description: String = r
+            .description
+            .trim()
+            .chars()
+            .take(DESCRIPTION_LISTE_MAX)
+            .collect();
+        t.push_str(&format!("\n- {} : {}", r.dossier, r.nom));
+        if !description.is_empty() {
+            t.push_str(&format!(" — {description}"));
+        }
+    }
+    if liste.len() > LISTE_AGENT_MAX {
+        t.push_str(&format!("\n… et {} autres.", liste.len() - LISTE_AGENT_MAX));
+    }
+    t
+}
+
+/// `template_lire` : le template demandé, à défaut celui dont le projet est parti (`projet.json`), en
+/// texte pour l'agent. Sans template : le dit, avec la liste courte des templates disponibles.
+pub(crate) fn lire_pour_agent(
+    travail: &Path,
+    dossier_projet: &Path,
+    demande: Option<&str>,
+) -> Result<String, String> {
+    let (dossier, demande_explicite) = match demande {
+        Some(d) => (valider_dossier(d, "template")?.to_string(), true),
+        None => {
+            let fiche = projet::lire(dossier_projet).map_err(|e| e.to_string())?;
+            match fiche.template {
+                Some(d) => (d, false),
+                None => {
+                    return Ok(format!(
+                        "Le projet n'est pas parti d'un template.\n{}",
+                        liste_pour_agent(travail)
+                    ))
+                }
+            }
+        }
+    };
+    let chemin = travail.join(DOSSIER_TEMPLATES).join(&dossier);
+    if !chemin.join(FICHIER_TEMPLATE).is_file() {
+        let quoi = if demande_explicite {
+            format!("Le template « {dossier} » n'existe pas.")
+        } else {
+            format!("Le projet est parti du template « {dossier} », qui n'existe plus.")
+        };
+        return Err(format!("{quoi}\n{}", liste_pour_agent(travail)));
+    }
+    let template = templates::lire(&chemin).map_err(|e| e.to_string())?;
+    Ok(template.texte_pour_agent())
+}
+
+/// L'aperçu d'un projet : l'image PNG de son rendu le plus récent qui en a une (`rendus/vN/image.png`, ou
+/// la première PNG de la version). Pas d'aperçu si les rendus sont des vidéos : Champ n'en extrait pas
+/// d'image ici.
+fn apercu_recent(dossier_projet: &Path) -> Option<PathBuf> {
+    let versions = champ_core::versions::lister(dossier_projet).ok()?;
+    versions.iter().rev().find_map(|v| {
+        let png =
+            |f: &&champ_core::versions::FichierRendu| f.fichier.to_lowercase().ends_with(".png");
+        let fichier = v
+            .fichiers
+            .iter()
+            .filter(png)
+            .find(|f| f.fichier == "image.png")
+            .or_else(|| v.fichiers.iter().find(png))?;
+        let chemin = dossier_projet
+            .join(format!("rendus/v{}", v.numero))
+            .join(&fichier.fichier);
+        chemin.is_file().then_some(chemin)
+    })
+}
+
+/// Avant d'ouvrir la carte : le projet a-t-il de quoi faire un template ?
+pub(crate) fn verifier_projet_enregistrable(dossier_projet: &Path) -> Result<(), String> {
+    if dossier_projet
+        .join(champ_core::templates::DOSSIER_SCENES)
+        .is_dir()
+    {
+        return Ok(());
+    }
+    Err(
+        "Le projet n'a pas encore de compositions (scenes/) : il n'y a rien à garder comme \
+         template. N'insiste pas."
+            .to_string(),
+    )
+}
+
+/// Enregistre le projet comme template avec la fiche relue par la personne : `scenes/` copiées, fiche,
+/// et l'aperçu du rendu le plus récent s'il y en a un. Renvoie le nom du dossier créé et, si besoin, une
+/// remarque pour l'agent (pas d'aperçu).
+pub(crate) fn enregistrer_proposition(
+    travail: &Path,
+    dossier_projet: &Path,
+    p: &champ_mcp::PropositionTemplate,
+) -> Result<(String, Option<String>), String> {
+    let (chemin, _) =
+        templates::enregistrer_depuis_projet(
+            travail.join(DOSSIER_TEMPLATES),
+            dossier_projet,
+            &p.nom,
+            &p.description,
+            p.emplacements.clone(),
+            p.notes.clone(),
+        )
+        .map_err(|e| match e {
+            templates::ErreurTemplate::DejaExistant(c) => format!(
+            "La personne a accepté, mais un template occupe déjà le dossier « {} » : rien n'a été \
+             enregistré. Propose-le de nouveau avec un autre nom.",
+            c.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        ),
+            autre => format!("Champ n'a pas pu enregistrer le template : {autre}"),
+        })?;
+    let remarque = match apercu_recent(dossier_projet) {
+        Some(png) => match templates::copier_apercu(&chemin, png) {
+            Ok(()) => None,
+            Err(e) => Some(format!("Pas d'aperçu : {e}.")),
+        },
+        None => Some(
+            "Pas d'aperçu : le projet n'a pas de rendu en image ; la personne peut en ajouter un \
+             plus tard."
+                .to_string(),
+        ),
+    };
+    Ok((nom_du_dossier(&chemin)?, remarque))
+}
+
 /// Les templates du dossier de travail, triés par nom.
 #[tauri::command]
 pub async fn templates_lister(

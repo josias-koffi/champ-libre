@@ -118,7 +118,7 @@ describe('Discussion', () => {
     expect(invoke).toHaveBeenCalledWith('agent_repondre', {
       projet: PROJET,
       id: 'p1',
-      reponse: { type: 'plan', reponse: { validee: true, etapes_gardees: [0, 1], remarque: null } },
+      reponse: { type: 'plan', reponse: { validee: true, etapes_gardees: [0, 1], remarque: null, retouches: [] } },
     })
     expect(await screen.findByText('Plan validé')).toBeInTheDocument()
   })
