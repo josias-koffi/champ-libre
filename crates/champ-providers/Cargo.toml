@@ -1,0 +1,25 @@
+[package]
+name = "champ-providers"
+description = "Fournisseurs de génération : fichiers de description, catalogue et devis avant appel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
+ts = ["dep:ts-rs", "champ-core/ts"]
+
+[dependencies]
+champ-core = { path = "../champ-core" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+toml = "1.2.3"
+ts-rs = { version = "12", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

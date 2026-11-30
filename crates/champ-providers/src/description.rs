@@ -1,0 +1,587 @@
+//! Description d'un fournisseur : types et lecture d'un fichier `fournisseurs/<nom>.toml`.
+//!
+//! Exemple (le nom du fichier, sans `.toml`, devient l'identifiant du fournisseur) :
+//!
+//! ```toml
+//! nom = "Exemple Vidéo"
+//! description = "Fournisseur d'essai."
+//! site = "https://exemple.test"
+//! protocole = "fal"                          # fal, gemini ou openrouter
+//! adresse_base = "https://api.exemple.test"  # https, ou http://127.0.0.1 / localhost pour les tests
+//! prix_verifies_le = "2026-11-30"            # AAAA-MM-JJ
+//!
+//! [cle]
+//! libelle = "Clé API Exemple"
+//! lien = "https://exemple.test/cles"         # « Où trouver ma clé ? »
+//! aide = "Copiez la clé qui commence par ex_."   # facultatif
+//!
+//! [[modeles]]
+//! id = "ex/video-1"                          # identifiant chez le fournisseur
+//! nom = "Vidéo 1"
+//! usage = "video"                            # video, image, voix ou transcription
+//! prix = { regle = "par_seconde", dollars = 0.08 }
+//! gratuit_jusqu_a = "offre gratuite, limitée par jour"   # facultatif
+//! parametres = { duree_min_s = 2.0, duree_max_s = 10.0, formats = ["16:9", "9:16"] }
+//! ```
+//!
+//! Règles de prix : `par_seconde`, `par_image`, `par_millier_caracteres`, `fixe` (par appel), toutes avec
+//! `dollars`, et `gratuit`. Combinaisons admises : vidéo et transcription en `par_seconde`, image en
+//! `par_image`, voix en `par_millier_caracteres` ou `par_seconde` ; `fixe` et `gratuit` partout. Les autres
+//! sont refusées.
+//!
+//! **Pas de prix connu, pas d'appel** : un modèle sans `prix` rend tout le fichier invalide (il est listé
+//! dans les avertissements du catalogue et le fournisseur n'est pas utilisable).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Usage {
+    Video,
+    Image,
+    Voix,
+    Transcription,
+}
+
+impl Usage {
+    pub const TOUS: [Usage; 4] = [
+        Usage::Video,
+        Usage::Image,
+        Usage::Voix,
+        Usage::Transcription,
+    ];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Usage::Video => "video",
+            Usage::Image => "image",
+            Usage::Voix => "voix",
+            Usage::Transcription => "transcription",
+        }
+    }
+
+    fn depuis_nom(nom: &str) -> Option<Usage> {
+        Usage::TOUS.into_iter().find(|u| u.nom() == nom)
+    }
+}
+
+/// Le protocole que parle le fournisseur (code Rust écrit à part).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum Protocole {
+    Fal,
+    Gemini,
+    Openrouter,
+}
+
+impl Protocole {
+    pub const TOUS: [Protocole; 3] = [Protocole::Fal, Protocole::Gemini, Protocole::Openrouter];
+
+    pub fn nom(self) -> &'static str {
+        match self {
+            Protocole::Fal => "fal",
+            Protocole::Gemini => "gemini",
+            Protocole::Openrouter => "openrouter",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "regle", rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum RegleDePrix {
+    ParSeconde {
+        dollars: f64,
+    },
+    ParImage {
+        dollars: f64,
+    },
+    ParMillierCaracteres {
+        dollars: f64,
+    },
+    /// Un prix par appel.
+    Fixe {
+        dollars: f64,
+    },
+    Gratuit,
+}
+
+impl RegleDePrix {
+    fn dollars(&self) -> Option<f64> {
+        match self {
+            RegleDePrix::ParSeconde { dollars }
+            | RegleDePrix::ParImage { dollars }
+            | RegleDePrix::ParMillierCaracteres { dollars }
+            | RegleDePrix::Fixe { dollars } => Some(*dollars),
+            RegleDePrix::Gratuit => None,
+        }
+    }
+
+    fn convient_a(&self, usage: Usage) -> bool {
+        match self {
+            RegleDePrix::Fixe { .. } | RegleDePrix::Gratuit => true,
+            RegleDePrix::ParSeconde { .. } => {
+                matches!(usage, Usage::Video | Usage::Voix | Usage::Transcription)
+            }
+            RegleDePrix::ParImage { .. } => usage == Usage::Image,
+            RegleDePrix::ParMillierCaracteres { .. } => usage == Usage::Voix,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Parametres {
+    #[serde(default)]
+    pub duree_min_s: Option<f64>,
+    #[serde(default)]
+    pub duree_max_s: Option<f64>,
+    /// Formats d'image acceptés (`16:9`, `9:16`…).
+    #[serde(default)]
+    pub formats: Option<Vec<String>>,
+    #[serde(default)]
+    pub voix: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Modele {
+    /// Identifiant chez le fournisseur (ex. `fal-ai/veo3`).
+    pub id: String,
+    pub nom: String,
+    pub usage: Usage,
+    pub description: Option<String>,
+    pub prix: RegleDePrix,
+    /// Texte libre, ex. « offre gratuite, limitée par jour ».
+    pub gratuit_jusqu_a: Option<String>,
+    pub parametres: Parametres,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Cle {
+    pub libelle: String,
+    /// « Où trouver ma clé ? »
+    pub lien: String,
+    pub aide: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Fournisseur {
+    /// Nom du fichier, sans `.toml`.
+    pub id: String,
+    pub nom: String,
+    pub description: String,
+    pub site: String,
+    pub protocole: Protocole,
+    pub adresse_base: String,
+    pub cle: Cle,
+    /// Date (AAAA-MM-JJ) à laquelle les prix ont été relevés.
+    pub prix_verifies_le: String,
+    pub modeles: Vec<Modele>,
+}
+
+impl Fournisseur {
+    pub fn modele(&self, id: &str) -> Option<&Modele> {
+        self.modeles.iter().find(|m| m.id == id)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+pub enum ErreurDescription {
+    #[error("{fichier} : fichier illisible ({message})")]
+    Lecture { fichier: String, message: String },
+    #[error("{fichier} : {message}")]
+    Toml { fichier: String, message: String },
+    #[error("{fichier}, champ « {champ} » : {message}")]
+    Champ {
+        fichier: String,
+        champ: String,
+        message: String,
+    },
+}
+
+// ---- Lecture : structures brutes (tout est facultatif pour dire précisément ce qui manque) ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CleBrute {
+    libelle: Option<String>,
+    lien: Option<String>,
+    aide: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModeleBrut {
+    id: Option<String>,
+    nom: Option<String>,
+    usage: Option<String>,
+    description: Option<String>,
+    prix: Option<RegleDePrix>,
+    gratuit_jusqu_a: Option<String>,
+    #[serde(default)]
+    parametres: Parametres,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FournisseurBrut {
+    nom: Option<String>,
+    description: Option<String>,
+    site: Option<String>,
+    protocole: Option<String>,
+    adresse_base: Option<String>,
+    cle: Option<CleBrute>,
+    prix_verifies_le: Option<String>,
+    #[serde(default)]
+    modeles: Vec<ModeleBrut>,
+}
+
+/// Lit et valide un fichier de description. `id` est le nom du fichier sans extension ; `fichier` sert aux
+/// messages d'erreur.
+pub fn lire_fournisseur(
+    id: &str,
+    fichier: &str,
+    texte: &str,
+) -> Result<Fournisseur, ErreurDescription> {
+    let brut: FournisseurBrut = toml::from_str(texte).map_err(|e| ErreurDescription::Toml {
+        fichier: fichier.to_string(),
+        message: e.message().to_string(),
+    })?;
+    let err = |champ: &str, message: String| ErreurDescription::Champ {
+        fichier: fichier.to_string(),
+        champ: champ.to_string(),
+        message,
+    };
+    let requis = |v: Option<String>, champ: &str| -> Result<String, ErreurDescription> {
+        match v {
+            Some(s) if !s.trim().is_empty() => Ok(s),
+            _ => Err(err(champ, "obligatoire, à renseigner".to_string())),
+        }
+    };
+
+    if id.is_empty() || id.chars().any(char::is_whitespace) {
+        return Err(err(
+            "id",
+            "le nom du fichier doit être non vide et sans espace".to_string(),
+        ));
+    }
+    let nom = requis(brut.nom, "nom")?;
+    let description = brut.description.unwrap_or_default();
+    let site = requis(brut.site, "site")?;
+    verifier_url(&site).map_err(|m| err("site", m))?;
+    let protocole_texte = requis(brut.protocole, "protocole")?;
+    let protocole = Protocole::TOUS
+        .into_iter()
+        .find(|p| p.nom() == protocole_texte)
+        .ok_or_else(|| {
+            let connus: Vec<&str> = Protocole::TOUS.iter().map(|p| p.nom()).collect();
+            err(
+                "protocole",
+                format!(
+                    "protocole « {protocole_texte} » inconnu ; protocoles connus : {}",
+                    connus.join(", ")
+                ),
+            )
+        })?;
+    let adresse_base = requis(brut.adresse_base, "adresse_base")?;
+    verifier_url(&adresse_base).map_err(|m| err("adresse_base", m))?;
+    let cle_brute = brut
+        .cle
+        .ok_or_else(|| err("cle", "table [cle] obligatoire".to_string()))?;
+    let cle = Cle {
+        libelle: requis(cle_brute.libelle, "cle.libelle")?,
+        lien: requis(cle_brute.lien, "cle.lien")?,
+        aide: cle_brute.aide,
+    };
+    verifier_url(&cle.lien).map_err(|m| err("cle.lien", m))?;
+    let prix_verifies_le = requis(brut.prix_verifies_le, "prix_verifies_le")?;
+    verifier_date(&prix_verifies_le).map_err(|m| err("prix_verifies_le", m))?;
+
+    if brut.modeles.is_empty() {
+        return Err(err(
+            "modeles",
+            "au moins un modèle est obligatoire".to_string(),
+        ));
+    }
+    let mut modeles: Vec<Modele> = Vec::new();
+    for (i, m) in brut.modeles.into_iter().enumerate() {
+        let id_modele = requis(m.id, &format!("modeles[{i}].id"))?;
+        let champ = |c: &str| format!("modeles[{id_modele}].{c}");
+        if id_modele.chars().any(char::is_whitespace) {
+            return Err(err(&format!("modeles[{i}].id"), "sans espace".to_string()));
+        }
+        if modeles.iter().any(|x| x.id == id_modele) {
+            return Err(err(
+                &format!("modeles[{i}].id"),
+                format!("identifiant « {id_modele} » en double"),
+            ));
+        }
+        let nom_modele = requis(m.nom, &champ("nom"))?;
+        let usage_texte = requis(m.usage, &champ("usage"))?;
+        let usage = Usage::depuis_nom(&usage_texte).ok_or_else(|| {
+            err(
+                &champ("usage"),
+                format!(
+                    "usage « {usage_texte} » inconnu ; usages : video, image, voix, transcription"
+                ),
+            )
+        })?;
+        let prix = m.prix.ok_or_else(|| {
+            err(
+                &champ("prix"),
+                "pas de prix connu, pas d'appel : le modèle doit avoir un prix (ou `regle = \"gratuit\"`)"
+                    .to_string(),
+            )
+        })?;
+        if let Some(d) = prix.dollars() {
+            if !d.is_finite() || d < 0.0 {
+                return Err(err(
+                    &champ("prix.dollars"),
+                    format!("doit être un nombre fini, supérieur ou égal à 0 (reçu {d})"),
+                ));
+            }
+        }
+        if !prix.convient_a(usage) {
+            return Err(err(
+                &champ("prix.regle"),
+                format!(
+                    "cette règle de prix ne convient pas à l'usage « {} »",
+                    usage.nom()
+                ),
+            ));
+        }
+        verifier_parametres(&m.parametres).map_err(|(c, msg)| err(&champ(&c), msg))?;
+        modeles.push(Modele {
+            id: id_modele,
+            nom: nom_modele,
+            usage,
+            description: m.description,
+            prix,
+            gratuit_jusqu_a: m.gratuit_jusqu_a,
+            parametres: m.parametres,
+        });
+    }
+
+    Ok(Fournisseur {
+        id: id.to_string(),
+        nom,
+        description,
+        site,
+        protocole,
+        adresse_base,
+        cle,
+        prix_verifies_le,
+        modeles,
+    })
+}
+
+fn verifier_parametres(p: &Parametres) -> Result<(), (String, String)> {
+    for (nom, v) in [
+        ("duree_min_s", p.duree_min_s),
+        ("duree_max_s", p.duree_max_s),
+    ] {
+        if let Some(v) = v {
+            if !v.is_finite() || v <= 0.0 {
+                return Err((
+                    format!("parametres.{nom}"),
+                    format!("doit être un nombre fini, supérieur à 0 (reçu {v})"),
+                ));
+            }
+        }
+    }
+    if let (Some(min), Some(max)) = (p.duree_min_s, p.duree_max_s) {
+        if min > max {
+            return Err((
+                "parametres.duree_min_s".to_string(),
+                format!("la durée minimale ({min}) dépasse la durée maximale ({max})"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// https, ou http en local (`127.0.0.1`, `localhost`) pour les tests.
+fn verifier_url(url: &str) -> Result<(), String> {
+    if url.chars().any(char::is_whitespace) {
+        return Err(format!("adresse « {url} » invalide : pas d'espace permis"));
+    }
+    if let Some(reste) = url.strip_prefix("https://") {
+        let hote = reste.split(['/', ':', '?', '#']).next().unwrap_or("");
+        if hote.is_empty() {
+            return Err(format!("adresse « {url} » invalide : nom d'hôte manquant"));
+        }
+        return Ok(());
+    }
+    if let Some(reste) = url.strip_prefix("http://") {
+        let hote = reste.split(['/', ':', '?', '#']).next().unwrap_or("");
+        if hote == "127.0.0.1" || hote == "localhost" {
+            return Ok(());
+        }
+        return Err(format!(
+            "adresse « {url} » refusée : http n'est permis qu'en local (127.0.0.1, localhost)"
+        ));
+    }
+    Err(format!(
+        "adresse « {url} » invalide : elle doit commencer par https://"
+    ))
+}
+
+fn verifier_date(date: &str) -> Result<(), String> {
+    let faux = || format!("date « {date} » invalide : format attendu AAAA-MM-JJ, jour existant");
+    let parties: Vec<&str> = date.split('-').collect();
+    if parties.len() != 3
+        || parties[0].len() != 4
+        || parties[1].len() != 2
+        || parties[2].len() != 2
+        || !parties
+            .iter()
+            .all(|p| p.chars().all(|c| c.is_ascii_digit()))
+    {
+        return Err(faux());
+    }
+    let (a, m, j): (u32, u32, u32) = (
+        parties[0].parse().map_err(|_| faux())?,
+        parties[1].parse().map_err(|_| faux())?,
+        parties[2].parse().map_err(|_| faux())?,
+    );
+    let bissextile = (a % 4 == 0 && a % 100 != 0) || a % 400 == 0;
+    let max = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if bissextile => 29,
+        2 => 28,
+        _ => return Err(faux()),
+    };
+    if j == 0 || j > max {
+        return Err(faux());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) const EXEMPLE: &str = include_str!("../tests/donnees/exemple.toml");
+
+    fn sans(ligne_debut: &str) -> String {
+        EXEMPLE
+            .lines()
+            .filter(|l| !l.starts_with(ligne_debut))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn erreur(texte: &str) -> String {
+        lire_fournisseur("exemple", "exemple.toml", texte)
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn lit_un_fichier_complet() {
+        let f = lire_fournisseur("exemple", "exemple.toml", EXEMPLE).unwrap();
+        assert_eq!(f.id, "exemple");
+        assert_eq!(f.protocole, Protocole::Fal);
+        assert_eq!(f.modeles.len(), 4);
+        let v = f.modele("ex/video-1").unwrap();
+        assert_eq!(v.prix, RegleDePrix::ParSeconde { dollars: 0.08 });
+        assert_eq!(v.parametres.duree_max_s, Some(10.0));
+        assert_eq!(
+            f.cle.aide.as_deref(),
+            Some("Copiez la clé commençant par ex_.")
+        );
+        assert_eq!(
+            f.modele("ex/transcription-1").unwrap().prix,
+            RegleDePrix::Gratuit
+        );
+    }
+
+    #[test]
+    fn protocole_inconnu_nomme_les_connus() {
+        let e = erreur(&EXEMPLE.replace("\"fal\"", "\"zorglub\""));
+        assert!(e.contains("protocole"), "{e}");
+        assert!(
+            e.contains("zorglub") && e.contains("fal, gemini, openrouter"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn modele_sans_prix_refuse() {
+        let e = erreur(&sans("prix = { regle = \"par_image\""));
+        assert!(
+            e.contains("ex/image-1") && e.contains("pas de prix connu"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn ids_de_modeles_en_double() {
+        let e = erreur(&EXEMPLE.replace("ex/image-1", "ex/video-1"));
+        assert!(e.contains("en double"), "{e}");
+    }
+
+    #[test]
+    fn urls_invalides() {
+        assert!(
+            erreur(&EXEMPLE.replace("https://api.exemple.test", "ftp://x"))
+                .contains("adresse_base")
+        );
+        assert!(
+            erreur(&EXEMPLE.replace("https://api.exemple.test", "http://exemple.test"))
+                .contains("http n'est permis qu'en local")
+        );
+        let local = EXEMPLE.replace("https://api.exemple.test", "http://127.0.0.1:8080");
+        assert!(lire_fournisseur("e", "e.toml", &local).is_ok());
+        let local = EXEMPLE.replace("https://api.exemple.test", "http://localhost");
+        assert!(lire_fournisseur("e", "e.toml", &local).is_ok());
+    }
+
+    #[test]
+    fn dates_invalides() {
+        for mauvaise in ["2026-13-01", "2026-02-30", "30/11/2026", "2026-1-1"] {
+            let e = erreur(&EXEMPLE.replace("2026-11-30", mauvaise));
+            assert!(e.contains("prix_verifies_le"), "{mauvaise} : {e}");
+        }
+        assert!(
+            lire_fournisseur("e", "e.toml", &EXEMPLE.replace("2026-11-30", "2028-02-29")).is_ok()
+        );
+    }
+
+    #[test]
+    fn prix_et_durees_incoherents() {
+        let e = erreur(&EXEMPLE.replace("dollars = 0.08", "dollars = -1.0"));
+        assert!(e.contains("prix.dollars"), "{e}");
+        let e = erreur(&EXEMPLE.replace("duree_min_s = 2.0", "duree_min_s = 20.0"));
+        assert!(e.contains("durée minimale"), "{e}");
+        let e = erreur(&EXEMPLE.replace(
+            "regle = \"par_image\"",
+            "regle = \"par_millier_caracteres\"",
+        ));
+        assert!(e.contains("ne convient pas"), "{e}");
+    }
+
+    #[test]
+    fn champs_manquants_et_inconnus() {
+        assert!(erreur(&sans("nom = \"Exemple")).contains("nom"));
+        assert!(erreur(&format!("{EXEMPLE}\nbidule = 1")).contains("bidule"));
+        assert!(erreur("nom = \"x\"\nmodeles = []").contains("site"));
+        let sans_modeles = EXEMPLE.split("[[modeles]]").next().unwrap();
+        assert!(erreur(sans_modeles).contains("au moins un modèle"));
+    }
+
+    #[test]
+    fn id_de_fichier_avec_espace() {
+        let e = lire_fournisseur("a b", "a b.toml", EXEMPLE)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("sans espace"), "{e}");
+    }
+}

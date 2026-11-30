@@ -1,0 +1,38 @@
+nom = "Exemple Vidéo"
+description = "Fournisseur d'essai."
+site = "https://exemple.test"
+protocole = "fal"
+adresse_base = "https://api.exemple.test"
+prix_verifies_le = "2026-11-30"
+
+[cle]
+libelle = "Clé API Exemple"
+lien = "https://exemple.test/cles"
+aide = "Copiez la clé commençant par ex_."
+
+[[modeles]]
+id = "ex/video-1"
+nom = "Vidéo 1"
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.08 }
+parametres = { duree_min_s = 2.0, duree_max_s = 10.0, formats = ["16:9", "9:16"] }
+
+[[modeles]]
+id = "ex/image-1"
+nom = "Image 1"
+usage = "image"
+gratuit_jusqu_a = "offre gratuite, limitée par jour"
+prix = { regle = "par_image", dollars = 0.04 }
+
+[[modeles]]
+id = "ex/voix-1"
+nom = "Voix 1"
+usage = "voix"
+prix = { regle = "par_millier_caracteres", dollars = 0.30 }
+parametres = { voix = ["Ava", "Léo"] }
+
+[[modeles]]
+id = "ex/transcription-1"
+nom = "Transcription 1"
+usage = "transcription"
+prix = { regle = "gratuit" }
