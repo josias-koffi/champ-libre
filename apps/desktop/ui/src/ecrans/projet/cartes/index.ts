@@ -1,3 +1,7 @@
 export { CartePermission } from './CartePermission'
 export { CartePlan } from './CartePlan'
 export { CarteChoix } from './CarteChoix'
+export { CarteMarque } from './CarteMarque'
+export { CarteRegle } from './CarteRegle'
+export { CarteEcarts } from './CarteEcarts'
+export { ListeEcarts, phraseEcarts } from './ListeEcarts'

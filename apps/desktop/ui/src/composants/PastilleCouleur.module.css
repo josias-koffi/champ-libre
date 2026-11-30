@@ -1,0 +1,7 @@
+.pastille {
+  display: inline-block;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--bordure);
+  box-sizing: border-box;
+}

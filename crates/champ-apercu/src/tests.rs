@@ -284,6 +284,30 @@ async fn lien_symbolique_sortant() {
 }
 
 #[tokio::test]
+async fn sert_la_marque_copiee_dans_le_projet() {
+    // Une page `scenes/16x9/index.html` cite `../../marque/...` : le dossier `marque/` du projet
+    // doit être servi au même titre que `scenes/`.
+    let t = tempfile::tempdir().unwrap();
+    fs::create_dir_all(t.path().join("scenes/16x9")).unwrap();
+    fs::create_dir_all(t.path().join("marque/polices")).unwrap();
+    fs::write(t.path().join("scenes/16x9/index.html"), "<p>x</p>").unwrap();
+    fs::write(t.path().join("marque/logo.svg"), "<svg/>").unwrap();
+    fs::write(t.path().join("marque/polices.css"), "@font-face{}").unwrap();
+    fs::write(t.path().join("marque/polices/Syne.woff2"), "w").unwrap();
+    let s = Serveur::demarrer().await.unwrap();
+    s.monter("projet", t.path()).unwrap();
+    for (chemin, mime) in [
+        ("projet/marque/logo.svg", "image/svg+xml"),
+        ("projet/marque/polices.css", "text/css; charset=utf-8"),
+        ("projet/marque/polices/Syne.woff2", "font/woff2"),
+    ] {
+        let r = get(&s, &url(&s, chemin)).await;
+        assert_eq!(r.statut, 200, "{chemin}");
+        assert_eq!(r.entete("content-type").unwrap(), mime, "{chemin}");
+    }
+}
+
+#[tokio::test]
 async fn dossiers_et_index() {
     let (s, _t) = avec_projet().await;
     let r = get(&s, &url(&s, "projet/avec-index")).await;

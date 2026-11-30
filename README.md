@@ -124,6 +124,27 @@ validé, puis affiche l'aperçu.
 Les valeurs lues dans la réponse de `projet_lire` (source, durée) passent par les gabarits du faux agent :
 voir `crates/champ-agent/tests/faux-agent/README.md`.
 
+### Essayer les marques à la main
+
+Le scénario `marque` du faux agent joue les deux parcours des marques, sans vrai Claude : dans une session de
+marque, il propose la fiche « Atelier Lumen » (graphite, papier, tungstène, IBM Plex Sans, deux règles) ; dans un
+projet rattaché à une marque, il écrit un titre avec une couleur hors charte, montre l'aperçu, lance un essai, puis
+propose la règle « Jamais de rouge ».
+
+1. Lancer l'app (build debug) :
+   `CHAMP_FAUX_AGENT=marque bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev`.
+2. Aller dans Marques, puis « + Nouvelle marque ». Déposer un fichier quelconque (le faux agent ne le lit pas).
+3. La fiche proposée arrive sur une carte : la valider. Elle apparaît dans la fiche de la marque, avec ses trois
+   couleurs, sa police et ses deux règles d'origine « charte » (pages 3 et 6).
+4. Créer un projet, puis rattacher la marque dans le menu de l'en-tête du projet. Le dossier `marque/` du projet
+   reçoit la copie (`polices.css`, `marque.json`, et le logo s'il y en a un).
+   Sans marque, l'agent répond « Choisis une marque dans l'en-tête du projet pour commencer. » et s'arrête.
+5. Écrire un message (n'importe lequel). L'agent écrit `scenes/16x9/index.html`, affiche l'aperçu, puis lance un
+   essai : le résultat signale l'écart `#ff0000`, hors de la charte.
+6. Accepter la carte « Je retiens ça pour la marque ? ». Retourner dans Marques : la règle « Jamais de rouge »
+   apparaît dans la fiche, avec le nom du projet comme origine. Elle est aussi copiée dans les autres projets de
+   la marque.
+
 ### Journal de la discussion
 
 Chaque projet garde sa discussion dans `<projet>/.champ/discussion.jsonl`, une ligne JSON par entrée. La session

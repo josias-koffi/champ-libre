@@ -105,14 +105,14 @@ pas besoin.
 
 Le serveur MCP est déclaré en **stdio** : l'agent lance `champ mcp`, qui relaie chaque appel au cœur par une
 socket sur `127.0.0.1`, protégée par un jeton propre à la session. Le stdio est accepté par tous les agents
-ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; les autres arrivent
-avec leurs lots (`marque_lire` en L5, `generer` en L6). `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
+ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; `marque_lire`, `marque_proposer` et `regle_proposer` sont livrés au lot L5 ; `generer` arrive en L6. `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
 Outils prévus :
 
 | Outil | Effet |
 |---|---|
 | `projet_lire` | Formats, marque, autonomie, fichiers, versions, et (depuis L4) les sources (chemin, durée, dimensions, audio, état de la transcription) |
-| `marque_lire` | Charte, règles actives, voix |
+| `marque_lire` | La fiche de la marque du projet (couleurs, polices, logo, ton, voix, règles actives) et où trouver logo et polices dans les compositions (`../../marque/…`). « Le projet n'a pas de marque » n'est pas une erreur |
+| `marque_proposer` | Carte de la fiche d'une marque (couleurs, polices, logo, ton, règles lues dans la charte avec leur page) ; si la personne valide, la fiche est écrite dans `marque.json`. Sert à la session d'import |
 | `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne. Pour un résumé de vidéo : `cible_s` (durée visée) et, par étape, `debut_s` et `source` ; la carte montre le total face à la cible |
 | `demander_choix` | Affiche des options (template ou mise en page libre, par exemple) et attend |
 | `apercu_afficher` | Recharge l'aperçu, place la tête de lecture, affiche le cadre d'un format |
@@ -120,7 +120,7 @@ Outils prévus :
 | `transcrire` | Lance la transcription locale d'une source et attend la fin |
 | `transcription_lire` | Lit une transcription par plage de temps (`debut_s`, `fin_s`), limitée à 20 min ou 6000 mots par appel, avec la suite à demander |
 | `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/`. Depuis L4 : `sous_titres` (incrustés, fichier `.srt`, ou les deux ; sans ce paramètre, rien) et `clips` |
-| `regle_proposer` | « Je retiens ça pour la marque ? » |
+| `regle_proposer` | « Je retiens ça pour la marque ? » : toujours une carte, quel que soit le niveau d'autonomie. Si la personne retient la règle, elle entre dans `marque.json` (origine « appris », avec le nom du projet) |
 
 L'agent garde ses outils habituels (lire, écrire, lancer des commandes) dans le dossier du projet.
 
@@ -274,6 +274,36 @@ Le crate `champ-transcribe` transcrit en local. Rien ne part sur le réseau, sau
 - Aucune parole réelle n'a été vérifiée en local ; la CI utilise une voix de synthèse.
 - Mac et Windows n'ont pas été essayés à la main.
 
+### 2.9 Marques
+
+**Disposition.** `marques/<dossier>/marque.json` est la seule source de vérité de la fiche : nom, couleurs
+(rôle fond, texte, accent, second ou autre), polices (usage titres, texte ou autre), logo, ton, voix, règles. À côté :
+`charte/` (documents d'origine : PDF, images, notes), `logo.<ext>` et `polices/`. Les règles gardent leur origine :
+lue dans la charte (document et page), apprise dans un projet, ou écrite à la main ; elles s'activent et se retirent.
+Les champs inconnus de `marque.json` sont conservés à la réécriture. L'index SQLite suit les marques sur le disque.
+
+**Copie dans le projet.** Une composition ne lit que le dossier du projet : au rattachement (`projet.json.marque`,
+menu de l'en-tête du projet), la marque est copiée dans `<projet>/marque/` (logo, polices, `polices.css` avec un
+`@font-face` par fichier, `marque.json`). La copie se fait dans un dossier voisin puis remplace l'ancien d'un coup.
+Chaque version rendue emporte aussi `marque/` avec `scenes/` : elle garde la charte de son époque. Toute écriture de
+la marque (commande, fiche validée par l'agent, règle apprise) refait la copie de **tous** les projets rattachés.
+
+**Outils.** `marque_lire`, `marque_proposer` et `regle_proposer` (§2.4). Une règle proposée n'entre jamais sans l'accord
+de la personne.
+
+**Session d'import.** « + Nouvelle marque » crée le dossier, y range les fichiers déposés et ouvre une session
+d'agent dont le dossier est celui de la marque (sa discussion est dans `<marque>/.champ/discussion.jsonl`). L'agent lit
+`charte/`, puis propose la fiche avec `marque_proposer` ; les outils propres au projet (`rendre`, `apercu_afficher`,
+`transcrire`) répondent qu'il n'y a pas de projet. Les règles lues dans la charte arrivent avec l'origine « charte ».
+
+**Contrôle de charte.** `champ_core::controle` relit les compositions du projet (formats et clips) et signale les
+couleurs et les polices hors de la fiche. Avant un rendu complet et avant l'export, une carte « écarts » laisse la
+personne corriger ou rendre quand même ; pour un essai, le résumé des écarts revient dans le résultat de `rendre`.
+
+**Tests.** `crates/champ-agent/tests/faux-agent/scenarios/marque.json` joue les deux parcours (session de marque et
+session de projet) ; `apps/desktop/src-tauri/tests/agent.rs` vérifie la fiche validée, la règle apprise et la copie
+dans les projets rattachés.
+
 ## 3. Sur le disque
 
 ```
@@ -281,11 +311,13 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
 ├── AGENTS.md, CLAUDE.md          consignes de l'agent, écrites par l'app
 ├── .champ-libre/hyperframes.md   guide de composition HyperFrames (l'app ne le réécrit plus si on le modifie)
 ├── .claude/skills/hyperframes/   skill qui renvoie vers ce guide (SKILL.md)
-├── marques/<marque>/             charte.md, logo, polices/, regles.md, voix
+├── marques/<marque>/             marque.json (la fiche : couleurs, polices, logo, ton, voix, règles), charte/ (documents d'origine),
+│                                 logo.<ext>, polices/
 ├── templates/<template>/         structure, exemples, notes
 └── projets/                      rangés librement, sur autant de niveaux qu'on veut
     └── <client>/<projet>/
-        ├── projet.json           marque, formats, autonomie, fournisseurs préférés
+        ├── projet.json           marque (nom du dossier), formats, autonomie, fournisseurs préférés
+        ├── marque/               copie de la marque : logo, polices/, polices.css, marque.json (les compositions la citent en ../../marque/…)
         ├── sources/              fichiers déposés, et genere/ pour les générations
         ├── proxys/               copies légères 720p pour l'aperçu (régénérables) : <chemin>.mp4 et <chemin>.json (empreinte)
         ├── transcriptions/       <chemin sous sources>.json ; .brut/ (original avant correction), .travail/ (reprise)
@@ -294,7 +326,7 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
         │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun), clips/<nom>/index.html
         ├── rendus/
         │   ├── essais/           essais courts (<date>-<format>.mp4), pas des versions
-        │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), scenes/ (copie), version.json, et selon
+        │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), scenes/ et marque/ (copies), version.json, et selon
         │                         l'export clips/, resume.md, transcriptions/
         └── .champ/               discussion.jsonl (le journal de la discussion), journal des coûts, état local
 ```
@@ -355,7 +387,7 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | L2 | Agent : client ACP, discussion en flux, permissions, autonomie, outils MCP de base, cartes |
 | L3 | Aperçu et rendu : aperçu en direct, formats et cadre, plein champ, essai, versions, export |
 | L4 | Partir d'une vidéo : import, proxys, transcription, sous-titres, résumé, clips. Livré ; ce qui reste ouvert est en §2.8 |
-| L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu |
+| L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu. Livré, voir §2.9 |
 | L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment |
 | L7 | Créer depuis un texte, campagne (carrousel et image), templates |
 | L8 | Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour |

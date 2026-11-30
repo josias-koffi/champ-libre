@@ -194,3 +194,86 @@ test('video : plan refusé, rien n’est écrit', async () => {
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+// ---------- Scénario marque ----------
+
+const MARQUE = join(ici, 'scenarios', 'marque.json');
+const SESSION_MARQUE = JSON.stringify({ marque: 'Atelier Lumen', session: 'marque : lis les documents de charte/ et propose la fiche avec marque_proposer' }, null, 2);
+
+test('marque : session de marque, la fiche est proposée avec les couleurs, la police et les deux règles', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: SESSION_MARQUE },
+      { name: 'FAUX_MCP_MARQUE_PROPOSER', value: 'La personne valide la fiche.' },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(MARQUE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'marque_proposer']);
+    const fiche = appels[1].arguments;
+    assert.equal(fiche.nom, 'Atelier Lumen');
+    assert.deepEqual(fiche.couleurs.map((c) => [c.hex, c.role]), [['#141110', 'fond'], ['#efe7dd', 'texte'], ['#e9a23b', 'accent']]);
+    assert.equal(fiche.polices[0].famille, 'IBM Plex Sans');
+    assert.deepEqual(fiche.regles.map((x) => [x.texte, x.page]), [['Logo toujours en haut à gauche', 3], ['Jamais de rouge', 6]]);
+    assert.ok(fiche.ton.length > 0);
+    assert.match(r.texte, /La personne valide la fiche\./);
+    assert.equal(existsSync(join(d, 'scenes')), false);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('marque : projet sans marque, invite à en choisir une et s’arrête', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: JSON.stringify({ nom: 'essai', marque: null, marque_note: 'aucune marque' }) },
+      { name: 'FAUX_MCP_MARQUE_LIRE', value: "Le projet n'a pas de marque." },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(MARQUE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.ok(r.texte.endsWith("Choisis une marque dans l'en-tête du projet pour commencer."));
+    assert.deepEqual(lireJournal(journal).map((x) => x.outil), ['projet_lire', 'marque_lire']);
+    assert.equal(existsSync(join(d, 'scenes')), false);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('marque : projet rattaché, composition avec #ff0000, essai puis règle proposée', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [
+      { name: 'FAUX_MCP_PROJET', value: JSON.stringify({ nom: 'essai', marque: 'atelier-lumen', marque_note: 'Marque « Atelier Lumen » : appelle marque_lire.' }) },
+      { name: 'FAUX_MCP_MARQUE_LIRE', value: 'Marque : Atelier Lumen. Logo : ../../marque/logo.svg ; polices : ../../marque/polices.css' },
+      { name: 'FAUX_MCP_RENDRE', value: 'Essai prêt. Écarts à la charte : #ff0000 hors charte.' },
+      { name: 'FAUX_MCP_REGLE_PROPOSER', value: 'La personne retient la règle « Jamais de rouge ».' },
+      { name: 'FAUX_MCP_JOURNAL', value: journal },
+    ];
+    const r = await jouer(MARQUE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'marque_lire', 'apercu_afficher', 'rendre', 'regle_proposer']);
+    assert.deepEqual(appels[3].arguments, { genre: 'essai', secondes: 3 });
+    assert.equal(appels[4].arguments.texte, 'Jamais de rouge');
+    assert.ok(appels[4].arguments.raison.length > 0);
+    const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+    assert.match(html, /href="\.\.\/\.\.\/marque\/polices\.css"/);
+    assert.match(html, /url\(\.\.\/\.\.\/marque\/logo\.svg\)/);
+    assert.match(html, /#ff0000/);
+    assert.match(html, /data-composition-id="principal"[^>]*data-width="1920" data-height="1080"/);
+    assert.match(html, /window\.__timelines = window\.__timelines \|\| \{\};/);
+    assert.match(html, /window\.__timelines\["principal"\] = tl;/);
+    assert.doesNotMatch(html, /\{\{|\}\}/);
+    assert.match(r.texte, /Écarts à la charte : #ff0000/);
+    assert.match(r.texte, /retient la règle/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

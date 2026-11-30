@@ -4,6 +4,13 @@
 use std::path::{Path, PathBuf};
 
 use champ_agent::CommandeAgent;
+use champ_core::marques::{DOSSIER_CHARTE, DOSSIER_MARQUES};
+use tauri::State;
+
+use crate::cartes::ReponseCarte;
+use crate::discussion::{self, EntreeDiscussion};
+use crate::sessions::{est_dossier_de_marque, EtatAgents, StatutSession};
+use crate::EtatReglages;
 use champ_core::agents::{adaptateur_present, AgentTrouve, GenreAgent, Outils};
 use champ_core::reglages::choisir_agent;
 use serde::Serialize;
@@ -87,6 +94,164 @@ fn probleme(
     None
 }
 
+/// Le dossier d'une marque du dossier de travail (`dossier` : son nom de dossier) et la clé de sa session
+/// (`marques/<dossier>`, comme le chemin relatif d'un projet).
+///
+/// # Erreurs
+/// Nom dangereux, ou pas de marque de ce nom.
+pub fn dossier_de_session_marque(
+    dossier_travail: &Path,
+    dossier: &str,
+) -> Result<(String, PathBuf), String> {
+    let nom = dossier.trim();
+    if nom.is_empty() || nom == ".." || nom == "." || nom.contains(['/', '\\']) {
+        return Err(format!("« {dossier} » n'est pas un nom de marque."));
+    }
+    let chemin = dossier_travail.join(DOSSIER_MARQUES).join(nom);
+    if !est_dossier_de_marque(&chemin) {
+        return Err(format!("La marque « {nom} » n'existe pas."));
+    }
+    Ok((format!("{DOSSIER_MARQUES}/{nom}"), chemin))
+}
+
+/// Les fichiers de `charte/` et le logo, en phrases pour le premier message de l'import.
+fn liste_de_la_charte(dossier_marque: &Path) -> (Vec<String>, Option<String>) {
+    let mut fichiers: Vec<String> = std::fs::read_dir(dossier_marque.join(DOSSIER_CHARTE))
+        .map(|l| {
+            l.flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| e.file_name().to_str().map(str::to_string))
+                .filter(|n| !n.starts_with('.'))
+                .map(|n| format!("{DOSSIER_CHARTE}/{n}"))
+                .collect()
+        })
+        .unwrap_or_default();
+    fichiers.sort();
+    let logo = champ_core::marques::lire(dossier_marque)
+        .ok()
+        .and_then(|m| m.logo);
+    (fichiers, logo)
+}
+
+/// Le premier message de l'import d'une charte : ce qui a été déposé, le site si donné, et la demande.
+pub fn message_d_import(dossier_marque: &Path, adresse: Option<&str>) -> String {
+    let (fichiers, logo) = liste_de_la_charte(dossier_marque);
+    let mut t = String::from("Voici la marque à importer.\n");
+    if fichiers.is_empty() {
+        t.push_str("Documents de charte : aucun.\n");
+    } else {
+        t.push_str(&format!("Documents de charte : {}.\n", fichiers.join(", ")));
+    }
+    match logo {
+        Some(l) => t.push_str(&format!("Logo : {l}.\n")),
+        None => t.push_str("Logo : aucun.\n"),
+    }
+    if let Some(a) = adresse.map(str::trim).filter(|a| !a.is_empty()) {
+        t.push_str(&format!("Site de la marque : {a}\n"));
+    }
+    t.push_str(
+        "Lis ces documents et propose la fiche de la marque avec marque_proposer. N'invente ni couleur \
+         ni police absente des documents : dis ce qui manque.",
+    );
+    t
+}
+
+fn dossier_travail_regle(reglages: &EtatReglages) -> Result<PathBuf, String> {
+    reglages
+        .reglages
+        .lock()
+        .map_err(|_| "les réglages sont inaccessibles".to_string())?
+        .dossier_travail
+        .clone()
+        .ok_or_else(|| "Aucun dossier de travail n'est choisi.".to_string())
+}
+
+/// Ouvre la session d'import d'une marque (dossier `marques/<dossier>/`) et envoie son premier message.
+/// Le tour se suit par les événements `agent:*`, avec la clé `marques/<dossier>`.
+#[tauri::command]
+pub(crate) async fn marque_lancer_import(
+    dossier: String,
+    adresse: Option<String>,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<String, String> {
+    let travail = dossier_travail_regle(&reglages)?;
+    let (cle, chemin) = dossier_de_session_marque(&travail, &dossier)?;
+    let message = message_d_import(&chemin, adresse.as_deref());
+    agents.envoyer(&cle, &chemin, &message, &[])?;
+    Ok(cle)
+}
+
+/// Envoie un message de la personne dans la session d'une marque (après le premier message d'import).
+#[tauri::command]
+pub(crate) async fn marque_agent_envoyer(
+    dossier: String,
+    texte: String,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<(), String> {
+    let (cle, chemin) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    agents.envoyer(&cle, &chemin, &texte, &[])
+}
+
+/// Arrête le tour en cours d'une session de marque.
+#[tauri::command]
+pub(crate) async fn marque_agent_annuler(
+    dossier: String,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<(), String> {
+    let (cle, _) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    agents.annuler(&cle).await;
+    Ok(())
+}
+
+/// Ferme la session d'une marque (la discussion écrite reste).
+#[tauri::command]
+pub(crate) async fn marque_agent_fermer(
+    dossier: String,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<(), String> {
+    let (cle, _) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    agents.fermer(&cle).await;
+    Ok(())
+}
+
+/// Répond à une carte de la session d'une marque.
+#[tauri::command]
+pub(crate) async fn marque_agent_repondre(
+    dossier: String,
+    id: String,
+    reponse: ReponseCarte,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<(), String> {
+    let (cle, _) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    agents.repondre(&cle, &id, reponse)
+}
+
+/// Où en est la session d'une marque : tour en cours, cartes en attente.
+#[tauri::command]
+pub(crate) async fn marque_agent_statut(
+    dossier: String,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<StatutSession, String> {
+    let (cle, _) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    Ok(agents.statut(&cle))
+}
+
+/// Le journal de discussion d'une marque (`<marque>/.champ/discussion.jsonl`).
+#[tauri::command]
+pub(crate) async fn marque_discussion_lire(
+    dossier: String,
+    reglages: State<'_, EtatReglages>,
+) -> Result<Vec<EntreeDiscussion>, String> {
+    let (_, chemin) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    discussion::lire(&chemin).map_err(|e| format!("Impossible de lire la discussion : {e}"))
+}
+
 /// Dossier du faux agent ACP (Node, sans modèle ni réseau), dans le dépôt.
 fn dossier_faux_agent() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/champ-agent/tests/faux-agent")
@@ -146,6 +311,26 @@ pub fn faux_agent_de_dev(valeur: &str) -> Result<(CommandeAgent, Detection), Str
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn le_message_d_import_liste_la_charte_le_logo_et_le_site() {
+        let t = tempfile::tempdir().unwrap();
+        let (dossier, mut m) =
+            champ_core::marques::creer(t.path().join("marques"), "Acme").unwrap();
+        std::fs::write(dossier.join("charte/guide.pdf"), "x").unwrap();
+        m.logo = Some("logo.svg".into());
+        champ_core::marques::ecrire(&dossier, &m).unwrap();
+        let msg = message_d_import(&dossier, Some(" https://acme.example "));
+        assert!(msg.contains("charte/guide.pdf") && msg.contains("Logo : logo.svg"));
+        assert!(msg.contains("https://acme.example") && msg.contains("marque_proposer"));
+        let sans = message_d_import(&dossier, None);
+        assert!(!sans.contains("Site de la marque"));
+        let (cle, chemin) = dossier_de_session_marque(t.path(), "acme").unwrap();
+        assert_eq!(cle, "marques/acme");
+        assert_eq!(chemin, dossier);
+        assert!(dossier_de_session_marque(t.path(), "../x").is_err());
+        assert!(dossier_de_session_marque(t.path(), "autre").is_err());
+    }
 
     fn trouve(genre: GenreAgent) -> AgentTrouve {
         AgentTrouve {

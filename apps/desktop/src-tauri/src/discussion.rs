@@ -23,6 +23,7 @@ pub const FICHIER_DISCUSSION: &str = "discussion.jsonl";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
+#[allow(clippy::large_enum_variant)]
 pub enum ContenuEntree {
     /// Un message de la personne.
     Personne {

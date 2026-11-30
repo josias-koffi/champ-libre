@@ -11,6 +11,7 @@ import { deuxDerniers } from './projet/format'
 import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
 import { MenuAutonomie } from './projet/MenuAutonomie'
 import { MenuFormats } from './projet/MenuFormats'
+import { MenuMarque } from './projet/MenuMarque'
 import { TiroirFichiers } from './projet/TiroirFichiers'
 import { BarreLecture, CadreApercu, EtatVideApercu } from './projet/apercu/Apercu'
 import { EssaiCourt } from './projet/apercu/EssaiCourt'
@@ -38,6 +39,8 @@ export type PropsProjet = {
   onCheminChange: (nouveau: string) => void
   /** Le projet a été supprimé : retour à Projets avec ce message. */
   onDisparu: (message: string) => void
+  /** Ouvre l'écran Marques (lien « Créer une marque » du menu) ; masqué s'il manque. */
+  onOuvrirMarques?: () => void
 }
 
 /** Format que remplit l'écran en plein fond : un autre format s'affiche en guide pointillé. */
@@ -51,7 +54,7 @@ function dernierSegment(chemin: string): string {
   return chemin.split('/').filter(Boolean).pop() ?? chemin
 }
 
-export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu }: PropsProjet) {
+export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques }: PropsProjet) {
   const [projet, setProjet] = useState<DonneesProjet | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [format, setFormat] = useState<Format | null>(null)
@@ -288,6 +291,13 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     })
   }
 
+  // Le rattachement est fait côté Rust (copie dans <projet>/marque/) : on met l'état à jour et on recharge l'aperçu.
+  function changerMarque(marque: string | null) {
+    setErreurOuvrir(null)
+    setProjet((p) => (p ? { ...p, marque } : p))
+    void apercu.recharger().catch(() => {})
+  }
+
   function ouvrirDossier() {
     setErreurOuvrir(null)
     invoke('ouvrir_dans_gestionnaire', { chemin }).catch((e: unknown) => setErreurOuvrir(String(e)))
@@ -411,6 +421,13 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             <IconeOuvrir />
             Ouvrir le dossier
           </Bouton>
+          <MenuMarque
+            projet={chemin}
+            marque={projet?.marque}
+            onChange={changerMarque}
+            onErreur={setErreurOuvrir}
+            onOuvrirMarques={onOuvrirMarques}
+          />
           <MenuAutonomie valeur={autonomie} onChoisir={choisirAutonomie} />
           <div role="radiogroup" aria-label="Mise en page" className={styles.choixAffichage}>
             <button
@@ -521,6 +538,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
 
   const boiteExport = rendu.exportEtat && (
     <Export
+      projet={chemin}
       nomProjet={nom}
       prochaineVersion={rendu.prochaineVersion}
       dureeS={apercu.dureeComposition}

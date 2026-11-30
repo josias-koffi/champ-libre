@@ -23,7 +23,7 @@ const FICHIER_GUIDE_HYPERFRAMES: &str = ".champ-libre/hyperframes.md";
 const FICHIER_SKILL_HYPERFRAMES: &str = ".claude/skills/hyperframes/SKILL.md";
 
 const DEBUT_MARQUEUR: &str = "<!-- champ-libre consignes v";
-const VERSION_MODELE: u32 = 2;
+const VERSION_MODELE: u32 = 3;
 const SEPARATEUR_EMPREINTE: &str = " · empreinte ";
 
 /// Ce qui s'est passé pour un fichier.
@@ -288,7 +288,24 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
-        assert!(MODELE_AGENTS.lines().count() <= 90);
+        assert!(MODELE_AGENTS.lines().count() <= 120);
+    }
+
+    #[test]
+    fn agents_md_explique_les_marques() {
+        for mot in [
+            "## Marques",
+            "marque_lire",
+            "marque_proposer",
+            "regle_proposer",
+            "../../marque/logo.svg",
+            "../../marque/polices.css",
+            "charte/",
+            "marques/",
+            "N'invente jamais",
+        ] {
+            assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
+        }
     }
 
     #[test]

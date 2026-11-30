@@ -76,6 +76,9 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                 AppelOutil::Rendre(_) => Ok("Essai prêt.".into()),
                 AppelOutil::Transcrire(_) => Ok("Transcription prête.".into()),
                 AppelOutil::TranscriptionLire(_) => Ok("[00:00] Salut.".into()),
+                AppelOutil::MarqueLire => Ok("Le projet n'a pas de marque.".into()),
+                AppelOutil::MarqueProposer(_) => Ok("Fiche validée.".into()),
+                AppelOutil::RegleProposer(_) => Ok("Règle retenue.".into()),
             }
         })
     })
@@ -160,7 +163,10 @@ async fn initialize_ping_liste_et_notification() {
             "apercu_afficher",
             "rendre",
             "transcrire",
-            "transcription_lire"
+            "transcription_lire",
+            "marque_lire",
+            "marque_proposer",
+            "regle_proposer"
         ]
     );
 

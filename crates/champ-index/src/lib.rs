@@ -10,12 +10,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use champ_core::marques::{Marque, DOSSIER_MARQUES, FICHIER_MARQUE};
 use champ_core::projet::{self, FICHIER_PROJET};
 use rusqlite::{params, Connection, Transaction};
 use serde::{Deserialize, Serialize};
 
 /// Version du schéma. Si la version enregistrée diffère, tout est supprimé puis recréé (c'est un cache).
-const VERSION_SCHEMA: i64 = 2;
+const VERSION_SCHEMA: i64 = 3;
 
 /// Durée visée d'un passage, en secondes : on coupe à la fin d'une phrase passé le minimum, et de force
 /// passé le maximum.
@@ -51,6 +52,18 @@ pub struct Resultat {
     pub nom: String,
     /// Marque du projet, si elle est renseignée.
     pub marque: Option<String>,
+    /// Extrait de la zone qui correspond, mots trouvés entre `[` et `]`.
+    pub extrait: String,
+}
+
+/// Une marque trouvée par [`Index::chercher_marques`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ResultatMarque {
+    /// Dossier de la marque relatif à la racine, séparateur `/` (ex. `marques/atelier-lumen`).
+    pub dossier: String,
+    /// Nom affiché de la marque.
+    pub nom: String,
     /// Extrait de la zone qui correspond, mots trouvés entre `[` et `]`.
     pub extrait: String,
 }
@@ -119,6 +132,8 @@ impl Index {
                  DROP TABLE IF EXISTS transcriptions_fts;
                  DROP TABLE IF EXISTS passages_fts;
                  DROP TABLE IF EXISTS projets;
+                 DROP TABLE IF EXISTS marques_fts;
+                 DROP TABLE IF EXISTS marques;
                  CREATE TABLE meta (version INTEGER NOT NULL);
                  CREATE TABLE projets (
                      chemin_relatif TEXT PRIMARY KEY,
@@ -129,6 +144,20 @@ impl Index {
                  );
                  CREATE VIRTUAL TABLE projets_fts USING fts5(
                      nom, marque, dossier_parent,
+                     tokenize = 'unicode61 remove_diacritics 2'
+                 );
+                 CREATE TABLE marques (
+                     dossier TEXT PRIMARY KEY,
+                     nom TEXT NOT NULL,
+                     ton TEXT,
+                     regles TEXT NOT NULL,
+                     nb_regles_actives INTEGER NOT NULL,
+                     couleurs TEXT NOT NULL,
+                     polices TEXT NOT NULL,
+                     mis_a_jour INTEGER NOT NULL
+                 );
+                 CREATE VIRTUAL TABLE marques_fts USING fts5(
+                     nom, dossier_nom, ton, regles, couleurs, polices,
                      tokenize = 'unicode61 remove_diacritics 2'
                  );
                  CREATE VIRTUAL TABLE passages_fts USING fts5(
@@ -144,7 +173,8 @@ impl Index {
     /// Vide l'index et le remplit depuis le disque, en une transaction.
     ///
     /// Un dossier est un projet s'il contient `projet.json`. On ne descend pas dans un projet et on ignore
-    /// les dossiers cachés.
+    /// les dossiers cachés. `racine` est le dossier de travail : les marques sont lues dans
+    /// `racine/marques/<dossier>/marque.json` (voir [`Index::reconstruire_marques`]).
     pub fn reconstruire(&mut self, racine: &Path) -> ResultatIndex<()> {
         let mut trouves = Vec::new();
         parcourir(racine, "", &mut trouves)?;
@@ -157,8 +187,129 @@ impl Index {
             inserer(&tx, chemin, &nom, marque.as_deref())?;
             indexer_passages_projet(&tx, racine, chemin)?;
         }
+        remplir_marques(&tx, &racine.join(DOSSIER_MARQUES))?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Vide la table des marques et la remplit depuis `dossier_marques` (le dossier qui contient les
+    /// dossiers de marques, normalement `<dossier de travail>/marques`). Les projets ne sont pas touchés.
+    /// Un dossier absent donne simplement un index de marques vide. Les marques sont toujours stockées
+    /// sous `marques/<dossier>`.
+    pub fn reconstruire_marques(&mut self, dossier_marques: &Path) -> ResultatIndex<()> {
+        let tx = self.conn.transaction()?;
+        remplir_marques(&tx, dossier_marques)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Indexe (ou met à jour) une marque en relisant son `marque.json` dans `racine/marques/<dossier>`.
+    /// `dossier` s'écrit `atelier-lumen` ou `marques/atelier-lumen`. Si le fichier a disparu ou est
+    /// illisible, la marque est retirée de l'index, sans erreur.
+    pub fn indexer_marque(&mut self, racine: &Path, dossier: &str) -> ResultatIndex<()> {
+        let Some(dossier) = dossier_marque(dossier) else {
+            return Ok(());
+        };
+        let fichier = racine
+            .join(DOSSIER_MARQUES)
+            .join(nom_du_dossier(&dossier))
+            .join(FICHIER_MARQUE);
+        let tx = self.conn.transaction()?;
+        match lire_marque(&fichier) {
+            Some(marque) => inserer_marque(&tx, &dossier, &marque)?,
+            None => retirer_marque_tx(&tx, &dossier)?,
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Retire une marque de l'index (`atelier-lumen` ou `marques/atelier-lumen`).
+    pub fn retirer_marque(&mut self, dossier: &str) -> ResultatIndex<()> {
+        let Some(dossier) = dossier_marque(dossier) else {
+            return Ok(());
+        };
+        let tx = self.conn.transaction()?;
+        retirer_marque_tx(&tx, &dossier)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Cherche des marques par nom, nom de dossier, ton, texte d'une règle (actives ou non), nom d'une
+    /// couleur ou famille de police. Mêmes règles de saisie que [`Index::chercher`] : préfixes, accents et
+    /// casse ignorés, jamais d'erreur sur une saisie.
+    pub fn chercher_marques(
+        &self,
+        texte: &str,
+        limite: usize,
+    ) -> ResultatIndex<Vec<ResultatMarque>> {
+        let Some(requete) = requete_fts(texte) else {
+            return Ok(Vec::new());
+        };
+        let mut req = self.conn.prepare(
+            "SELECT m.dossier, m.nom, snippet(marques_fts, -1, '[', ']', '…', 12)
+             FROM marques_fts
+             JOIN marques m ON m.rowid = marques_fts.rowid
+             WHERE marques_fts MATCH ?1
+             ORDER BY bm25(marques_fts), m.dossier
+             LIMIT ?2",
+        )?;
+        let lignes = req.query_map(params![requete, limite as i64], |l| {
+            Ok(ResultatMarque {
+                dossier: l.get(0)?,
+                nom: l.get(1)?,
+                extrait: l.get(2)?,
+            })
+        })?;
+        Ok(lignes.collect::<Result<_, _>>()?)
+    }
+
+    /// Projets rattachés à une marque : ceux dont le champ `marque` de `projet.json` vaut le nom du
+    /// dossier de la marque (ex. `atelier-lumen`), ou son nom affiché, casse et accents ignorés.
+    /// `nom_ou_dossier` accepte le nom affiché, le nom du dossier ou `marques/<dossier>`. Si la marque
+    /// n'est pas dans l'index, on compare simplement la valeur donnée. Triés par chemin ; `extrait` est vide.
+    pub fn projets_de_la_marque(&self, nom_ou_dossier: &str) -> ResultatIndex<Vec<Resultat>> {
+        let saisie = nom_ou_dossier.replace('\\', "/");
+        let saisie = saisie.trim_matches('/');
+        let saisie = saisie
+            .strip_prefix(&format!("{DOSSIER_MARQUES}/"))
+            .unwrap_or(saisie);
+        let mut valeurs = vec![replier(saisie)];
+        let mut req = self.conn.prepare("SELECT dossier, nom FROM marques")?;
+        let marques =
+            req.query_map([], |l| Ok((l.get::<_, String>(0)?, l.get::<_, String>(1)?)))?;
+        for marque in marques {
+            let (dossier, nom) = marque?;
+            let slug = replier(nom_du_dossier(&dossier));
+            let nom = replier(&nom);
+            if valeurs.contains(&slug) || valeurs.contains(&nom) {
+                valeurs.push(slug);
+                valeurs.push(nom);
+            }
+        }
+        let mut req = self.conn.prepare(
+            "SELECT chemin_relatif, nom, marque FROM projets
+             WHERE marque IS NOT NULL ORDER BY chemin_relatif",
+        )?;
+        let lignes = req.query_map([], |l| {
+            Ok(Resultat {
+                chemin_relatif: l.get(0)?,
+                nom: l.get(1)?,
+                marque: l.get(2)?,
+                extrait: String::new(),
+            })
+        })?;
+        let mut trouves = Vec::new();
+        for ligne in lignes {
+            let ligne = ligne?;
+            if ligne
+                .marque
+                .as_deref()
+                .is_some_and(|m| valeurs.contains(&replier(m)))
+            {
+                trouves.push(ligne);
+            }
+        }
+        Ok(trouves)
     }
 
     /// Indexe (ou met à jour) un projet en relisant son `projet.json`. Si le fichier n'existe plus, le
@@ -309,6 +460,136 @@ impl Index {
         })?;
         Ok(lignes.collect::<Result<_, _>>()?)
     }
+}
+
+/// Minuscules et sans accents courants, pour comparer des noms de marque.
+fn replier(texte: &str) -> String {
+    texte
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à' | 'â' | 'ä' => 'a',
+            'ç' => 'c',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            c => c,
+        })
+        .collect()
+}
+
+/// `atelier-lumen` ou `marques/atelier-lumen` donne `marques/atelier-lumen` ; `None` si vide, caché ou
+/// plus profond.
+fn dossier_marque(dossier: &str) -> Option<String> {
+    let d = normaliser(dossier);
+    let d = d.strip_prefix(&format!("{DOSSIER_MARQUES}/")).unwrap_or(&d);
+    (!d.is_empty() && !d.contains('/') && !d.starts_with('.'))
+        .then(|| format!("{DOSSIER_MARQUES}/{d}"))
+}
+
+/// Lit un `marque.json` ; `None` s'il manque ou est illisible.
+fn lire_marque(fichier: &Path) -> Option<Marque> {
+    let texte = fs::read_to_string(fichier).ok()?;
+    serde_json::from_str::<Marque>(&texte).ok()
+}
+
+/// Vide les marques et les relit depuis `dossier_marques`. Un dossier absent ou illisible : aucune marque.
+fn remplir_marques(tx: &Transaction, dossier_marques: &Path) -> rusqlite::Result<()> {
+    tx.execute("DELETE FROM marques_fts", [])?;
+    tx.execute("DELETE FROM marques", [])?;
+    let Ok(entrees) = fs::read_dir(dossier_marques) else {
+        return Ok(());
+    };
+    let mut noms: Vec<String> = entrees
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    noms.sort();
+    for nom in noms {
+        if let Some(marque) = lire_marque(&dossier_marques.join(&nom).join(FICHIER_MARQUE)) {
+            inserer_marque(tx, &format!("{DOSSIER_MARQUES}/{nom}"), &marque)?;
+        }
+    }
+    Ok(())
+}
+
+/// Insère ou met à jour une marque et sa ligne FTS (même `rowid`). Toutes les règles sont indexées,
+/// actives ou non ; le nombre de règles actives est gardé à part.
+fn inserer_marque(tx: &Transaction, dossier: &str, marque: &Marque) -> rusqlite::Result<()> {
+    let nom = if marque.nom.trim().is_empty() {
+        nom_du_dossier(dossier)
+    } else {
+        marque.nom.trim()
+    };
+    let ton = marque
+        .ton
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty());
+    let regles = marque
+        .regles
+        .iter()
+        .map(|r| r.texte.trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let actives = marque.regles.iter().filter(|r| r.active).count() as i64;
+    let couleurs = marque
+        .couleurs
+        .iter()
+        .map(|c| c.nom.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let polices = marque
+        .polices
+        .iter()
+        .map(|p| p.famille.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let maintenant = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    tx.execute(
+        "INSERT INTO marques (dossier, nom, ton, regles, nb_regles_actives, couleurs, polices, mis_a_jour)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT(dossier) DO UPDATE SET
+             nom = ?2, ton = ?3, regles = ?4, nb_regles_actives = ?5,
+             couleurs = ?6, polices = ?7, mis_a_jour = ?8",
+        params![dossier, nom, ton, regles, actives, couleurs, polices, maintenant],
+    )?;
+    let rowid: i64 = tx.query_row(
+        "SELECT rowid FROM marques WHERE dossier = ?1",
+        [dossier],
+        |l| l.get(0),
+    )?;
+    tx.execute("DELETE FROM marques_fts WHERE rowid = ?1", [rowid])?;
+    tx.execute(
+        "INSERT INTO marques_fts (rowid, nom, dossier_nom, ton, regles, couleurs, polices)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            rowid,
+            nom,
+            nom_du_dossier(dossier),
+            ton.unwrap_or(""),
+            regles,
+            couleurs,
+            polices
+        ],
+    )?;
+    Ok(())
+}
+
+fn retirer_marque_tx(tx: &Transaction, dossier: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "DELETE FROM marques_fts WHERE rowid IN (SELECT rowid FROM marques WHERE dossier = ?1)",
+        [dossier],
+    )?;
+    tx.execute("DELETE FROM marques WHERE dossier = ?1", [dossier])?;
+    Ok(())
 }
 
 /// Transforme la saisie en requête FTS5 : chaque mot devient un terme entre guillemets, avec préfixe.
@@ -885,6 +1166,222 @@ mod tests {
         i.indexer_projet(r, "solo").unwrap();
         assert_eq!(passages(&i, "zebre").len(), 1);
         assert_eq!(passages(&i, "equipe").len(), 1);
+    }
+
+    fn marque(racine: &Path, dossier: &str, json: &str) {
+        let d = racine.join(DOSSIER_MARQUES).join(dossier);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join(FICHIER_MARQUE), json).unwrap();
+    }
+
+    const LUMEN: &str = r##"{"nom":"Atelier Lumen","ton":"Chaleureux, direct, jamais familier",
+        "couleurs":[{"nom":"Bleu nuit","hex":"#112233","role":"fond"}],
+        "polices":[{"famille":"IBM Plex Sans","usage":"texte"}],
+        "regles":[
+          {"id":"r1","texte":"Jamais de rouge","origine":{"genre":"manuelle"},"active":true,"ajoutee_le":"2026-11-01T10:00:00Z"},
+          {"id":"r2","texte":"Logo toujours en haut à gauche","origine":{"genre":"manuelle"},"active":false,"ajoutee_le":"2026-11-01T10:00:00Z"}
+        ]}"##;
+    const BORNE: &str = r#"{"nom":"Maison Borne","ton":"Sobre et précis"}"#;
+
+    fn avec_marques() -> TempDir {
+        let t = TempDir::new().unwrap();
+        let r = t.path();
+        marque(r, "atelier-lumen", LUMEN);
+        marque(r, "maison-borne", BORNE);
+        marque(r, "cassee", "{pas du json");
+        marque(r, ".cachee", BORNE);
+        projet(
+            r,
+            "projets/a",
+            r#"{"nom":"Lancement","marque":"atelier-lumen"}"#,
+        );
+        projet(
+            r,
+            "projets/b",
+            r#"{"nom":"Interview","marque":"Atelier Lumen"}"#,
+        );
+        projet(r, "projets/c", r#"{"nom":"Autre","marque":"maison-borne"}"#);
+        projet(r, "projets/d", r#"{"nom":"Sans marque"}"#);
+        t
+    }
+
+    fn marques(i: &Index, q: &str) -> Vec<String> {
+        i.chercher_marques(q, 20)
+            .unwrap()
+            .into_iter()
+            .map(|r| r.dossier)
+            .collect()
+    }
+
+    #[test]
+    fn marques_reconstruction_et_recherche() {
+        let t = avec_marques();
+        let i = index(&t);
+        let n: i64 = i
+            .conn
+            .query_row("SELECT count(*) FROM marques", [], |l| l.get(0))
+            .unwrap();
+        assert_eq!(n, 2); // fiche illisible et dossier caché ignorés
+                          // par nom, avec préfixes
+        assert_eq!(marques(&i, "atelier lum"), ["marques/atelier-lumen"]);
+        assert_eq!(marques(&i, "BORNE"), ["marques/maison-borne"]);
+        // par nom de dossier
+        assert_eq!(marques(&i, "lumen"), ["marques/atelier-lumen"]);
+        // par mot du ton
+        assert_eq!(marques(&i, "chaleureux"), ["marques/atelier-lumen"]);
+        assert_eq!(marques(&i, "precis"), ["marques/maison-borne"]);
+        // par mot d'une règle, active ou non
+        assert_eq!(marques(&i, "rouge"), ["marques/atelier-lumen"]);
+        assert_eq!(marques(&i, "gauche"), ["marques/atelier-lumen"]);
+        // couleur et police
+        assert_eq!(marques(&i, "bleu nuit"), ["marques/atelier-lumen"]);
+        assert_eq!(marques(&i, "plex"), ["marques/atelier-lumen"]);
+        let r = i.chercher_marques("rouge", 5).unwrap();
+        assert_eq!(r[0].nom, "Atelier Lumen");
+        assert!(r[0].extrait.contains("[rouge]"), "{}", r[0].extrait);
+        // projets et marques restent séparés : un projet n'est pas une marque, et la recherche de projets
+        // ne trouve une marque qu'à travers le champ `marque` d'un projet
+        assert!(marques(&i, "lancement").is_empty());
+        assert_eq!(chemins(&i, "borne"), ["projets/c"]);
+    }
+
+    #[test]
+    fn marques_accents_prefixes_et_saisies() {
+        let i = index(&avec_marques());
+        assert_eq!(marques(&i, "PRÉCIS"), ["marques/maison-borne"]);
+        assert_eq!(marques(&i, "sob"), ["marques/maison-borne"]);
+        assert_eq!(marques(&i, "logo haut"), ["marques/atelier-lumen"]);
+        assert!(i.chercher_marques("", 5).unwrap().is_empty());
+        assert!(i.chercher_marques("   ", 5).unwrap().is_empty());
+        for q in [
+            "\"",
+            "*",
+            "NEAR(",
+            "a OR",
+            ":",
+            "(",
+            "AND",
+            "nom:lumen",
+            "🙂",
+        ] {
+            i.chercher_marques(q, 10)
+                .unwrap_or_else(|e| panic!("{q:?} : {e}"));
+        }
+    }
+
+    #[test]
+    fn marques_reindexation_et_retrait() {
+        let t = avec_marques();
+        let mut i = index(&t);
+        marque(
+            t.path(),
+            "maison-borne",
+            r#"{"nom":"Maison Borne","ton":"Vif"}"#,
+        );
+        // pas encore réindexé
+        assert_eq!(marques(&i, "sobre").len(), 1);
+        i.indexer_marque(t.path(), "maison-borne").unwrap();
+        assert!(marques(&i, "sobre").is_empty());
+        assert_eq!(marques(&i, "vif"), ["marques/maison-borne"]);
+        // nouvelle marque, avec le préfixe `marques/` accepté
+        marque(t.path(), "neuve", r#"{"nom":"Neuve"}"#);
+        i.indexer_marque(t.path(), "marques/neuve").unwrap();
+        assert_eq!(marques(&i, "neuve"), ["marques/neuve"]);
+        // fiche devenue illisible : retirée sans erreur
+        fs::write(t.path().join("marques/neuve").join(FICHIER_MARQUE), "{x").unwrap();
+        i.indexer_marque(t.path(), "neuve").unwrap();
+        assert!(marques(&i, "neuve").is_empty());
+        // dossier supprimé
+        fs::remove_dir_all(t.path().join("marques/atelier-lumen")).unwrap();
+        i.indexer_marque(t.path(), "atelier-lumen").unwrap();
+        assert!(marques(&i, "lumen").is_empty());
+        // retrait explicite
+        i.retirer_marque("marques/maison-borne").unwrap();
+        assert!(marques(&i, "borne").is_empty());
+        // un chemin profond ou vide est ignoré
+        i.indexer_marque(t.path(), "").unwrap();
+        i.indexer_marque(t.path(), "a/b").unwrap();
+        i.retirer_marque("a/b").unwrap();
+        let n: i64 = i
+            .conn
+            .query_row("SELECT count(*) FROM marques_fts", [], |l| l.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn reconstruire_marques_depuis_un_autre_dossier() {
+        let t = TempDir::new().unwrap();
+        let ailleurs = TempDir::new().unwrap();
+        projet(t.path(), "p", r#"{"nom":"Projet"}"#);
+        let d = ailleurs.path().join("x");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join(FICHIER_MARQUE), BORNE).unwrap();
+        let mut i = index(&t);
+        assert!(marques(&i, "borne").is_empty());
+        i.reconstruire_marques(ailleurs.path()).unwrap();
+        assert_eq!(marques(&i, "borne"), ["marques/x"]);
+        assert_eq!(chemins(&i, "projet"), ["p"]); // les projets restent
+                                                  // dossier absent : plus de marques, sans erreur
+        i.reconstruire_marques(&t.path().join("absent")).unwrap();
+        assert!(marques(&i, "borne").is_empty());
+    }
+
+    #[test]
+    fn projets_de_la_marque() {
+        let i = index(&avec_marques());
+        let chemins_de = |q: &str| -> Vec<String> {
+            i.projets_de_la_marque(q)
+                .unwrap()
+                .into_iter()
+                .map(|r| r.chemin_relatif)
+                .collect()
+        };
+        // le dossier, le nom affiché et le chemin donnent le même résultat (a : dossier, b : nom affiché)
+        for q in [
+            "atelier-lumen",
+            "Atelier Lumen",
+            "marques/atelier-lumen",
+            "ATELIER-LUMEN",
+        ] {
+            assert_eq!(chemins_de(q), ["projets/a", "projets/b"], "{q}");
+        }
+        assert_eq!(chemins_de("maison-borne"), ["projets/c"]);
+        assert_eq!(chemins_de("Maison Borne"), ["projets/c"]);
+        assert!(chemins_de("inconnue").is_empty());
+        assert!(chemins_de("").is_empty());
+    }
+
+    #[test]
+    fn ancien_cache_v2_recree() {
+        let t = avec_marques();
+        let fichier = t.path().join("vieux.db");
+        {
+            // cache v2 : ni table ni FTS des marques
+            let conn = Connection::open(&fichier).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE meta (version INTEGER NOT NULL);
+                 INSERT INTO meta (version) VALUES (2);
+                 CREATE TABLE projets (
+                     chemin_relatif TEXT PRIMARY KEY, nom TEXT NOT NULL, marque TEXT,
+                     dossier_parent TEXT NOT NULL, mis_a_jour INTEGER NOT NULL);
+                 CREATE VIRTUAL TABLE projets_fts USING fts5(nom, marque, dossier_parent);
+                 CREATE VIRTUAL TABLE passages_fts USING fts5(
+                     chemin_projet UNINDEXED, source UNINDEXED, debut_s UNINDEXED, texte);
+                 INSERT INTO projets VALUES ('vieux', 'Vieux', NULL, '', 0);",
+            )
+            .unwrap();
+        }
+        let mut i = Index::ouvrir(&fichier).unwrap();
+        let v: i64 = i
+            .conn
+            .query_row("SELECT version FROM meta", [], |l| l.get(0))
+            .unwrap();
+        assert_eq!(v, 3);
+        assert!(chemins(&i, "vieux").is_empty()); // recréé vide
+        assert!(i.chercher_marques("lumen", 5).unwrap().is_empty());
+        i.reconstruire(t.path()).unwrap();
+        assert_eq!(marques(&i, "lumen"), ["marques/atelier-lumen"]);
     }
 
     #[test]

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { DemandeRendu, EtapeRendu, Format, ModeSousTitres, ProgressionRendu, Qualite, ResultatRendu } from '../../../types'
-import { phraseResume, type EtatResume } from './demandeResume'
+import { invoke } from '@tauri-apps/api/core'
+import type { DemandeRendu, RapportControle, EtapeRendu, Format, ModeSousTitres, ProgressionRendu, Qualite, ResultatRendu } from '../../../types'
+import { demanderCorrectionEcarts, phraseResume, type EtatResume } from './demandeResume'
+import { ListeEcarts, phraseEcarts } from '../cartes'
 import { Bouton } from '../../../composants/Bouton'
 import styles from './Export.module.css'
 
@@ -12,6 +14,8 @@ export type EtatExport =
 
 export type PropsExport = {
   nomProjet: string
+  /** Chemin du projet : sert au contrôle de la charte avant l'export. Sans lui, pas de contrôle. */
+  projet?: string
   prochaineVersion: number
   dureeS: number | null
   /** Formats cochés par défaut. */
@@ -146,7 +150,7 @@ function versionFinie(r: ResultatRendu, repli: number): number {
   return r.type === 'version' ? r.numero : repli
 }
 
-function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, clips = [], onExporter, onFermer }: PropsExport) {
+function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = false, clips = [], onExporter, onFermer }: PropsExport) {
   const [choisis, setChoisis] = useState<Format[]>(() => FORMATS.map((f) => f.id).filter((f) => formatsProjet.includes(f)))
   const [qualite, setQualite] = useState<Qualite>('hd1080')
   const [sousTitres, setSousTitres] = useState<ChoixSousTitres>('sans')
@@ -154,6 +158,18 @@ function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, cl
   // Clips décochés ; tout est coché par défaut, y compris un clip qui arrive plus tard.
   const [ecartes, setEcartes] = useState<string[]>([])
   const clipsChoisis = clips.filter((c) => !ecartes.includes(c))
+  // Contrôle de la charte : en cours, écarts trouvés (l'export attend la décision), ou erreur discrète.
+  const [controle, setControle] = useState(false)
+  const [rapport, setRapport] = useState<RapportControle | null>(null)
+  const [noteControle, setNoteControle] = useState<string | null>(null)
+  const [erreurCorrection, setErreurCorrection] = useState<string | null>(null)
+  const vivant = useRef(true)
+  useEffect(() => {
+    vivant.current = true
+    return () => {
+      vivant.current = false
+    }
+  }, [])
 
   const quatreK = qualite === 'uhd4k'
   const quatreCinq = choisis.includes('4:5')
@@ -169,6 +185,31 @@ function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, cl
   if (transcrit && sousTitres !== 'sans') demande.sous_titres = sousTitres
   if (clipsChoisis.length > 0) demande.clips = clipsChoisis
   if (resume) demande.transcription = true
+  async function lancer() {
+    setNoteControle(null)
+    setErreurCorrection(null)
+    if (!projet) return onExporter(demande)
+    setControle(true)
+    let trouve: RapportControle | null = null
+    try {
+      trouve = await invoke<RapportControle | null>('charte_controler', { projet })
+    } catch (e) {
+      if (vivant.current) setNoteControle(`Contrôle de la charte impossible : ${e instanceof Error ? e.message : String(e)}`)
+    }
+    if (!vivant.current) return
+    setControle(false)
+    if (trouve && trouve.ecarts.length > 0) setRapport(trouve)
+    else onExporter(demande)
+  }
+
+  async function corriger() {
+    if (!projet || !rapport) return
+    const echec = await demanderCorrectionEcarts(projet, rapport)
+    if (!vivant.current) return
+    if (echec === null) onFermer()
+    else setErreurCorrection(`Je n’ai pas pu prévenir l’agent : ${echec}`)
+  }
+
   const secondes = nFormats > 0 ? estimer(demande) : null
   const estimation =
     nFormats === 0 ? 'choisis au moins un format' : `${secondes === null ? '≈ durée inconnue' : texteEstimation(secondes)} sur ton ordinateur · gratuit`
@@ -299,6 +340,29 @@ function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, cl
         </section>
       </div>
 
+      {rapport && (
+        <section className={styles.bloc} aria-label="Écarts à la charte avant l’export">
+          <h3 className={styles.etiquette}>Écarts à la charte · {phraseEcarts(rapport.ecarts.length)}</h3>
+          <ListeEcarts ecarts={rapport.ecarts} />
+          {erreurCorrection && (
+            <p role="alert" className={styles.aide}>
+              {erreurCorrection}
+            </p>
+          )}
+          <div className={styles.actions}>
+            <Bouton variante="principal" onClick={() => void corriger()}>
+              Corriger d’abord
+            </Bouton>
+            <Bouton onClick={() => onExporter(demande)}>Exporter quand même</Bouton>
+          </div>
+        </section>
+      )}
+      {noteControle && (
+        <p role="status" className={styles.aideDiscrete}>
+          {noteControle}
+        </p>
+      )}
+
       <footer className={styles.pied}>
         <div className={styles.infos}>
           <span className={styles.destination}>vers rendus / v{prochaineVersion} /</span>
@@ -306,7 +370,7 @@ function Choix({ prochaineVersion, formatsProjet, estimer, transcrit = false, cl
         </div>
         <div className={styles.actions}>
           <Bouton onClick={onFermer}>Annuler</Bouton>
-          <Bouton variante="principal" disabled={nFormats === 0} onClick={() => onExporter(demande)}>
+          <Bouton variante="principal" disabled={nFormats === 0 || controle || rapport !== null} onClick={() => void lancer()}>
             {nFormats === 0 ? 'Exporter' : `Exporter ${n} ${n > 1 ? 'fichiers' : 'fichier'}`}
           </Bouton>
         </div>

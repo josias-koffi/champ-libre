@@ -11,6 +11,12 @@
 //! - Les outils `apercu_afficher` et `rendre` passent par ce module : le premier émet `apercu:afficher`, le
 //!   second lance le rendu du [`MoteurRendu`] (mêmes événements `rendu:*` que la commande `rendu_lancer`) et
 //!   attend sa fin, sans délai. Un rendu complet est d'abord proposé à la personne, sauf en `fais_et_montre`.
+//! - Les outils de marque (`marque_lire`, `marque_proposer`, `regle_proposer`) lisent et écrivent
+//!   `marques/<dossier>/marque.json` du dossier de travail ; la fiche validée est copiée dans `<projet>/marque/`.
+//!   Un rendu complet est précédé d'un contrôle des couleurs et polices (carte « écarts »).
+//! - Une **session de marque** a pour dossier celui d'une marque (`marques/<dossier>/`, avec `marque.json`) :
+//!   c'est l'import d'une charte par l'agent. Pas de `projet.json` : autonomie par défaut, journal dans
+//!   `<marque>/.champ/discussion.jsonl`, et les outils propres au projet répondent qu'il n'y en a pas.
 //! - Tout est écrit au fil de l'eau dans `<projet>/.champ/discussion.jsonl` (voir `discussion`).
 
 use std::collections::HashMap;
@@ -27,11 +33,16 @@ use champ_agent::{
 };
 use champ_core::agents::{self, GenreAgent, Recherche};
 use champ_core::autonomie::{decider, Decision, GenreAction};
+use champ_core::controle::{self, RapportControle};
+use champ_core::marque_fichiers::{self, DOSSIER_MARQUE_PROJET, FICHIER_POLICES_CSS};
+use champ_core::marques::{
+    self, Marque, OrigineRegle, DOSSIER_CHARTE, DOSSIER_MARQUES, DOSSIER_POLICES, FICHIER_MARQUE,
+};
 use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
 use champ_mcp::{
-    AppelOutil, DemandeApercu, DemandeChoix, DemandeRendre, GenreDemande, Gestionnaire,
-    OptionChoix, QualiteDemandee, Relais, SousTitresDemandes,
+    AppelOutil, DemandeApercu, DemandeChoix, DemandeRegle, DemandeRendre, GenreDemande,
+    Gestionnaire, OptionChoix, PropositionMarque, QualiteDemandee, Relais, SousTitresDemandes,
 };
 use champ_render::rendu::{
     nom_de_format, DemandeRendu, GenreRendu, ModeSousTitres, Qualite, ResultatRendu,
@@ -59,6 +70,12 @@ pub const NOM_SERVEUR_MCP: &str = "champ";
 const DELAI_DETECTION: Duration = Duration::from_secs(30);
 /// Délai accordé à un tour pour s'arrêter à la fermeture d'une session.
 const DELAI_ARRET_TOUR: Duration = Duration::from_secs(10);
+/// Réponse de l'agent annulé par la personne.
+const ANNULE: &str = "La personne a annulé : ne continue pas cette demande.";
+/// Réponse des outils de projet dans une session de marque.
+const PAS_DE_PROJET: &str =
+    "Il n'y a pas de projet dans une session de marque : cet outil sert dans un \
+                             projet. Ici, lis la charte et propose la fiche avec marque_proposer.";
 /// Nombre maximal d'éléments donnés à l'agent par `projet_lire`.
 const FICHIERS_MAX: usize = 300;
 
@@ -395,6 +412,8 @@ struct ProjetEtat {
     commun: Arc<Commun>,
     cle: String,
     dossier: PathBuf,
+    /// Session d'import d'une marque : le dossier est celui d'une marque, pas d'un projet.
+    session_de_marque: bool,
     /// Un tour est en cours, ou la session s'ouvre.
     occupe: AtomicBool,
     annulation: AtomicBool,
@@ -436,9 +455,13 @@ impl ProjetEtat {
     /// L'autonomie est relue à chaque demande : la personne peut la changer en cours de route. Si
     /// `projet.json` est illisible, on demande tout.
     async fn permission(self: &Arc<Self>, d: DemandePermission) -> ChoixPermission {
-        let autonomie = projet::lire(&self.dossier)
-            .map(|p| p.autonomie)
-            .unwrap_or(Autonomie::DemandeTout);
+        let autonomie = if self.session_de_marque {
+            Autonomie::default()
+        } else {
+            projet::lire(&self.dossier)
+                .map(|p| p.autonomie)
+                .unwrap_or(Autonomie::DemandeTout)
+        };
         match decider(autonomie, &self.dossier, d.genre, &d.chemins) {
             Decision::Accepter => {
                 verrou(&self.journal).entree(ContenuEntree::AccordeSeul {
@@ -538,8 +561,8 @@ impl ProjetEtat {
     }
 
     async fn appel_outil(self: &Arc<Self>, appel: AppelOutil) -> Result<String, String> {
-        const ANNULE: &str = "La personne a annulé : ne continue pas cette demande.";
         match appel {
+            AppelOutil::ProjetLire if self.session_de_marque => texte_marque(&self.dossier),
             AppelOutil::ProjetLire => {
                 let sources = verrou(&self.commun.sources).clone();
                 texte_projet_avec(
@@ -557,9 +580,20 @@ impl ProjetEtat {
                     _ => Err(ANNULE.to_string()),
                 }
             }
+            AppelOutil::ApercuAfficher(_)
+            | AppelOutil::Rendre(_)
+            | AppelOutil::Transcrire(_)
+            | AppelOutil::TranscriptionLire(_)
+                if self.session_de_marque =>
+            {
+                Err(PAS_DE_PROJET.to_string())
+            }
             AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
             AppelOutil::Rendre(demande) => self.rendre(demande).await,
             AppelOutil::Transcrire(d) => self.transcrire(&d.source).await,
+            AppelOutil::MarqueLire => self.marque_lire(),
+            AppelOutil::MarqueProposer(p) => self.marque_proposer(p).await,
+            AppelOutil::RegleProposer(d) => self.regle_proposer(d).await,
             AppelOutil::TranscriptionLire(d) => {
                 match lire_transcription(&self.dossier, &d.source) {
                     Ok(t) => Ok(champ_mcp::formater_lecture(&d.source, &t, &d)),
@@ -567,6 +601,198 @@ impl ProjetEtat {
                 }
             }
         }
+    }
+
+    /// La marque que concerne la session : celle du projet, ou celle du dossier d'une session de marque.
+    /// `Ok(None)` : le projet n'a pas de marque.
+    fn cible_marque(&self) -> Result<Option<CibleMarque>, String> {
+        if self.session_de_marque {
+            return Ok(Some(CibleMarque {
+                dossier_marque: self.dossier.clone(),
+                projet: None,
+            }));
+        }
+        let p = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+        let Some(nom) = p.marque.clone() else {
+            return Ok(None);
+        };
+        match dossier_marque_du_projet(&self.dossier, &nom) {
+            Some(d) => Ok(Some(CibleMarque {
+                dossier_marque: d,
+                projet: Some(p.nom),
+            })),
+            None => Err(format!(
+                "La marque « {nom} » du projet est introuvable dans le dossier de travail \
+                 (marques/{nom}). Dis-le à la personne."
+            )),
+        }
+    }
+
+    /// `marque_lire` : la fiche, et où trouver logo et polices dans les compositions.
+    fn marque_lire(&self) -> Result<String, String> {
+        let Some(cible) = self.cible_marque()? else {
+            return Ok("Le projet n'a pas de marque.".to_string());
+        };
+        let marque = marques::lire(&cible.dossier_marque).map_err(|e| e.to_string())?;
+        let mut texte = marque.texte_pour_agent();
+        if cible.projet.is_some() {
+            texte.push_str(&rappel_chemins(&marque));
+        }
+        Ok(texte)
+    }
+
+    /// `marque_proposer` : carte ; si la personne valide, la fiche retenue est fusionnée dans `marque.json`.
+    async fn marque_proposer(
+        self: &Arc<Self>,
+        proposition: PropositionMarque,
+    ) -> Result<String, String> {
+        let Some(cible) = self.cible_marque()? else {
+            return Err(
+                "Le projet n'a pas de marque : la fiche d'une marque se propose depuis \
+                        l'import d'une charte, pas depuis un projet. Dis-le à la personne."
+                    .to_string(),
+            );
+        };
+        let reponse = match self
+            .demander(ContenuCarte::Marque(proposition.clone()))
+            .await
+        {
+            Some(ReponseCarte::Marque(r)) => r,
+            _ => return Err(ANNULE.to_string()),
+        };
+        let mut texte = reponse.texte();
+        if reponse.validee {
+            let retenue = reponse.fiche.clone().unwrap_or(proposition);
+            let ecriture = marques::lire(&cible.dossier_marque).and_then(|mut m| {
+                fusionner_fiche(&mut m, &retenue);
+                marques::ecrire(&cible.dossier_marque, &m)
+            });
+            match ecriture {
+                Ok(()) => texte.push_str(&self.rafraichir_copie(&cible)),
+                Err(e) => texte.push_str(&format!(
+                    " Mais Champ n'a pas pu enregistrer la fiche : {e}"
+                )),
+            }
+        }
+        Ok(texte)
+    }
+
+    /// `regle_proposer` : toujours une carte, quel que soit le niveau d'autonomie.
+    async fn regle_proposer(self: &Arc<Self>, demande: DemandeRegle) -> Result<String, String> {
+        let Some(cible) = self.cible_marque()? else {
+            return Err(
+                "Le projet n'a pas de marque : ne propose pas de règle de marque, et \
+                        n'insiste pas."
+                    .to_string(),
+            );
+        };
+        let Some(nom_projet) = cible.projet.clone() else {
+            return Err(
+                "Dans une session de marque, les règles se lisent dans la charte : \
+                        mets-les dans la fiche avec marque_proposer."
+                    .to_string(),
+            );
+        };
+        let reponse = match self.demander(ContenuCarte::Regle(demande.clone())).await {
+            Some(ReponseCarte::Regle(r)) => r,
+            _ => return Err(ANNULE.to_string()),
+        };
+        let mut texte = reponse.texte();
+        if reponse.retenue {
+            let retenue = reponse
+                .texte
+                .as_deref()
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .unwrap_or(demande.texte.trim())
+                .to_string();
+            let ecriture = marques::lire(&cible.dossier_marque).and_then(|mut m| {
+                if !m.regles.iter().any(|r| r.texte.trim() == retenue) {
+                    m.ajouter_regle(retenue, OrigineRegle::Appris { projet: nom_projet });
+                }
+                marques::ecrire(&cible.dossier_marque, &m)
+            });
+            match ecriture {
+                Ok(()) => texte.push_str(&self.rafraichir_copie(&cible)),
+                Err(e) => texte.push_str(&format!(
+                    " Mais Champ n'a pas pu enregistrer la règle : {e}"
+                )),
+            }
+        }
+        Ok(texte)
+    }
+
+    /// Rafraîchit `<projet>/marque/` après une écriture de la fiche ou des règles : le projet de la session
+    /// (s'il y en a un) et tous les autres projets rattachés à la même marque. Rend la phrase à ajouter
+    /// au résultat (vide si tout va bien).
+    fn rafraichir_copie(&self, cible: &CibleMarque) -> String {
+        let mut texte = String::new();
+        if cible.projet.is_some() {
+            texte = match marque_fichiers::copier_dans_projet(&cible.dossier_marque, &self.dossier)
+            {
+                Ok(b) if b.manquants.is_empty() => String::new(),
+                Ok(b) => format!(
+                    " Fichiers cités par la fiche mais introuvables : {}.",
+                    b.manquants.join(", ")
+                ),
+                Err(e) => format!(" Mais la copie dans le projet (marque/) a échoué : {e}"),
+            };
+        }
+        for autre in projets_rattaches(&cible.dossier_marque) {
+            if autre == self.dossier {
+                continue;
+            }
+            if let Err(e) = marque_fichiers::copier_dans_projet(&cible.dossier_marque, &autre) {
+                eprintln!("Marques : copie dans {} impossible : {e}", autre.display());
+            }
+        }
+        texte
+    }
+
+    /// Les écarts à la charte des compositions rendues (formats et clips), s'il y a une marque lisible.
+    fn controle_charte(&self, formats: &[Format], clips: &[String]) -> Option<RapportControle> {
+        let cible = self.cible_marque().ok().flatten()?;
+        cible.projet.as_ref()?;
+        let marque = marques::lire(&cible.dossier_marque).ok()?;
+        let principal = projet::lire(&self.dossier)
+            .ok()
+            .and_then(|p| p.formats.first().copied());
+        let mut rapport = RapportControle::default();
+        let mut ajouter = |r: Result<RapportControle, controle::ErreurControle>| match r {
+            Ok(r) => {
+                rapport.ecarts.extend(r.ecarts);
+                for f in r.fichiers_controles {
+                    if !rapport.fichiers_controles.contains(&f) {
+                        rapport.fichiers_controles.push(f);
+                    }
+                }
+            }
+            Err(e) => eprintln!("Contrôle de la charte : {e}"),
+        };
+        for &f in formats {
+            let scene = format!("scenes/{}", nom_de_format(f));
+            if self.dossier.join(&scene).join("index.html").is_file() {
+                ajouter(controle::controler_composition(
+                    &self.dossier,
+                    Path::new(&scene),
+                    &marque,
+                ));
+            } else if principal == Some(f) {
+                ajouter(controle::controler_fichiers(
+                    &self.dossier,
+                    &[PathBuf::from("scenes/index.html")],
+                    &marque,
+                ));
+            }
+        }
+        for c in clips {
+            ajouter(controle::controler_composition(
+                &self.dossier,
+                &Path::new("scenes/clips").join(c),
+                &marque,
+            ));
+        }
+        Some(rapport)
     }
 
     /// `transcrire` : lance la transcription si elle n'est ni faite ni en cours, attend la fin (sans
@@ -659,6 +885,7 @@ impl ProjetEtat {
         for &f in &formats {
             verifier_composition(&self.dossier, f, projet.formats.first() == Some(&f))?;
         }
+        let clips_demandes = d.clips.clone();
         let demande = match d.genre {
             GenreDemande::Essai { secondes } => DemandeRendu {
                 genre: GenreRendu::Essai { secondes },
@@ -694,9 +921,37 @@ impl ProjetEtat {
                 }
             }
         };
+        // Charte : couleurs et polices hors marque. Avant un rendu complet, la personne décide ; pour un essai,
+        // le résumé part avec le résultat.
+        let ecarts = self
+            .controle_charte(&formats, &clips_demandes)
+            .filter(|r| !r.ecarts.is_empty());
+        let mut note_charte = String::new();
+        // « Rendre quand même » vaut accord pour le rendu : pas de seconde carte juste après.
+        let mut deja_accepte = false;
+        if let Some(rapport) = ecarts {
+            if matches!(d.genre, GenreDemande::Complet { .. }) {
+                let resume = rapport.resume();
+                match self.demander(ContenuCarte::Ecarts(rapport)).await {
+                    Some(ReponseCarte::Ecarts(r)) if r.rendre_quand_meme => {}
+                    Some(ReponseCarte::Ecarts(_)) => {
+                        return Err(format!(
+                            "Le rendu n'est pas lancé : {resume} La personne préfère corriger avant le \
+                             rendu : corrige ces écarts, montre l'aperçu, puis relance."
+                        ))
+                    }
+                    _ => return Err("La personne a annulé : ne continue pas cette demande.".into()),
+                }
+                deja_accepte = true;
+                note_charte =
+                    format!(" Écarts à la charte (rendu accepté par la personne) : {resume}");
+            } else {
+                note_charte = format!(" Écarts à la charte : {}", rapport.resume());
+            }
+        }
         // L'autonomie est relue à chaque demande. Un essai est gratuit, local et court : il part seul.
         if let GenreDemande::Complet { qualite } = d.genre {
-            if projet.autonomie != Autonomie::FaisEtMontre {
+            if projet.autonomie != Autonomie::FaisEtMontre && !deja_accepte {
                 let question = format!(
                     "Lancer le rendu complet ? {}, {}, durée inconnue.",
                     libelles_formats(&formats),
@@ -736,7 +991,9 @@ impl ProjetEtat {
         };
         let issue = attente.await;
         garde.fini = true;
-        texte_issue(issue.map_err(|_| "Le rendu s'est arrêté sans résultat.".to_string())?)
+        let texte =
+            texte_issue(issue.map_err(|_| "Le rendu s'est arrêté sans résultat.".to_string())?)?;
+        Ok(format!("{texte}{note_charte}"))
     }
 
     /// La commande de l'agent : celle qui est imposée, sinon celle de l'agent détecté. Si l'adaptateur
@@ -1097,6 +1354,7 @@ impl EtatAgents {
                         commun: self.commun.clone(),
                         cle: cle.to_string(),
                         dossier: dossier.to_path_buf(),
+                        session_de_marque: est_dossier_de_marque(dossier),
                         occupe: AtomicBool::new(false),
                         annulation: AtomicBool::new(false),
                         ferme: AtomicBool::new(false),
@@ -1167,7 +1425,13 @@ impl EtatAgents {
     pub async fn fermer_orphelines(&self) {
         let cles: Vec<String> = verrou(&self.commun.projets)
             .iter()
-            .filter(|(_, e)| !projet::est_projet(&e.dossier))
+            .filter(|(_, e)| {
+                if e.session_de_marque {
+                    !est_dossier_de_marque(&e.dossier)
+                } else {
+                    !projet::est_projet(&e.dossier)
+                }
+            })
             .map(|(k, _)| k.clone())
             .collect();
         for c in cles {
@@ -1368,11 +1632,187 @@ fn texte_projet_avec(
         "formats": p.formats,
         "autonomie": p.autonomie,
         "marque": p.marque,
+        "marque_note": note_marque(dossier, p.marque.as_deref()),
         "fichiers": lister_fichiers(dossier),
     });
     if !lignes.is_empty() {
         v["sources"] = json!(lignes);
     }
+    serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
+}
+
+/// La marque que vise une session : son dossier, et le nom du projet (absent dans une session de marque).
+struct CibleMarque {
+    dossier_marque: PathBuf,
+    projet: Option<String>,
+}
+
+/// Le dossier est-il celui d'une marque (`<travail>/marques/<dossier>/` avec un `marque.json`) ?
+pub fn est_dossier_de_marque(dossier: &Path) -> bool {
+    dossier
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|n| n == DOSSIER_MARQUES)
+        && dossier.join(FICHIER_MARQUE).is_file()
+}
+
+/// Le dossier de travail d'un projet : le premier dossier au-dessus qui contient `marques/`.
+fn dossier_travail_de(dossier_projet: &Path) -> Option<PathBuf> {
+    dossier_projet
+        .ancestors()
+        .skip(1)
+        .find(|a| a.join(DOSSIER_MARQUES).is_dir())
+        .map(Path::to_path_buf)
+}
+
+/// Le dossier de la marque `nom` (`projet.json.marque`) du projet, si elle existe.
+fn dossier_marque_du_projet(dossier_projet: &Path, nom: &str) -> Option<PathBuf> {
+    if nom.is_empty() || nom == ".." || nom.contains(['/', '\\']) {
+        return None;
+    }
+    let d = dossier_travail_de(dossier_projet)?
+        .join(DOSSIER_MARQUES)
+        .join(nom);
+    d.join(FICHIER_MARQUE).is_file().then_some(d)
+}
+
+/// Profondeur maximale du parcours du dossier de travail pour trouver les projets.
+const PROFONDEUR_PROJETS: usize = 8;
+
+/// Les projets du dossier de travail dont `projet.json.marque` est le dossier `dossier_marque`.
+/// Parcours comme celui de l'index : pas de descente dans un projet, ni dans les dossiers cachés ni
+/// dans `marques/`.
+fn projets_rattaches(dossier_marque: &Path) -> Vec<PathBuf> {
+    let (Some(nom), Some(travail)) = (
+        dossier_marque
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned()),
+        dossier_marque.parent().and_then(Path::parent),
+    ) else {
+        return Vec::new();
+    };
+    let mut trouves = Vec::new();
+    parcourir_projets(travail, &nom, PROFONDEUR_PROJETS, &mut trouves);
+    trouves.sort();
+    trouves
+}
+
+fn parcourir_projets(dossier: &Path, nom: &str, profondeur: usize, trouves: &mut Vec<PathBuf>) {
+    let Ok(entrees) = std::fs::read_dir(dossier) else {
+        return;
+    };
+    for e in entrees.flatten() {
+        let chemin = e.path();
+        let fichier = e.file_name().to_string_lossy().into_owned();
+        // `is_dir` suit les liens ; on ne suit pas les liens symboliques pour ne pas sortir du travail.
+        let Ok(t) = e.file_type() else { continue };
+        if !t.is_dir() || fichier.starts_with('.') || fichier == DOSSIER_MARQUES {
+            continue;
+        }
+        if projet::est_projet(&chemin) {
+            if projet::lire(&chemin).is_ok_and(|p| p.marque.as_deref() == Some(nom)) {
+                trouves.push(chemin);
+            }
+        } else if profondeur > 0 {
+            parcourir_projets(&chemin, nom, profondeur - 1, trouves);
+        }
+    }
+}
+
+/// Ce que `projet_lire` dit de la marque du projet.
+fn note_marque(dossier: &Path, marque: Option<&str>) -> String {
+    let Some(nom) = marque else {
+        return "aucune marque".to_string();
+    };
+    match dossier_marque_du_projet(dossier, nom).map(marques::lire) {
+        Some(Ok(m)) => format!(
+            "Marque « {} » : appelle marque_lire pour la fiche (couleurs, polices, règles).",
+            m.nom
+        ),
+        Some(Err(e)) => format!("Marque « {nom} » : fiche illisible ({e})."),
+        None => format!("Marque « {nom} » introuvable dans le dossier de travail."),
+    }
+}
+
+/// Où trouver logo et polices depuis une composition (`scenes/<format>/index.html`).
+fn rappel_chemins(m: &Marque) -> String {
+    let mut t = format!(
+        "\nDans les compositions (depuis scenes/<format>/) : polices à charger avec \
+         `../../{DOSSIER_MARQUE_PROJET}/{FICHIER_POLICES_CSS}`"
+    );
+    match m
+        .logo
+        .as_deref()
+        .and_then(|l| Path::new(l).extension())
+        .and_then(|e| e.to_str())
+    {
+        Some(ext) => t.push_str(&format!(
+            ", logo `../../{DOSSIER_MARQUE_PROJET}/logo.{ext}`."
+        )),
+        None => t.push_str(". La marque n'a pas de logo."),
+    }
+    t.push('\n');
+    t
+}
+
+/// Fusionne une fiche proposée dans la fiche existante. Nom, couleurs et polices sont remplacés ; logo, ton
+/// et voix le sont s'ils sont donnés. Les règles existantes sont gardées ; celles de la proposition sont
+/// ajoutées (origine : la charte) si aucun texte identique n'existe déjà.
+fn fusionner_fiche(marque: &mut Marque, p: &PropositionMarque) {
+    marque.nom.clone_from(&p.nom);
+    marque.couleurs.clone_from(&p.couleurs);
+    marque.polices.clone_from(&p.polices);
+    if p.logo.is_some() {
+        marque.logo.clone_from(&p.logo);
+    }
+    if p.ton.is_some() {
+        marque.ton.clone_from(&p.ton);
+    }
+    if p.voix.is_some() {
+        marque.voix.clone_from(&p.voix);
+    }
+    for r in &p.regles {
+        let texte = r.texte.trim();
+        if texte.is_empty() || marque.regles.iter().any(|x| x.texte.trim() == texte) {
+            continue;
+        }
+        marque.ajouter_regle(
+            texte,
+            OrigineRegle::Charte {
+                document: r.document.clone(),
+                page: r.page,
+            },
+        );
+    }
+}
+
+/// Noms (triés) des fichiers d'un sous-dossier de la marque, avec le préfixe du sous-dossier.
+fn fichiers_de(dossier: &Path, sous: &str) -> Vec<String> {
+    let Ok(l) = std::fs::read_dir(dossier.join(sous)) else {
+        return Vec::new();
+    };
+    let mut v: Vec<String> = l
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().to_str().map(|n| format!("{sous}/{n}")))
+        .filter(|n| !n.contains("/."))
+        .collect();
+    v.sort();
+    v
+}
+
+/// Ce que `projet_lire` rend dans une session de marque : charte, logo, polices et fiche actuelle.
+fn texte_marque(dossier: &Path) -> Result<String, String> {
+    let m = marques::lire(dossier).map_err(|e| e.to_string())?;
+    let v = json!({
+        "marque": m.nom,
+        "dossier": format!("{DOSSIER_MARQUES}/{}", dossier.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())),
+        "session": "marque : lis les documents de charte/ et propose la fiche avec marque_proposer",
+        "charte": fichiers_de(dossier, DOSSIER_CHARTE),
+        "logo": m.logo,
+        "polices": fichiers_de(dossier, DOSSIER_POLICES),
+        "fiche_actuelle": m.texte_pour_agent(),
+    });
     serde_json::to_string_pretty(&v).map_err(|e| e.to_string())
 }
 
@@ -1428,6 +1868,232 @@ mod tests {
         assert_eq!(horloge(12.5), "0:12,5");
         assert_eq!(horloge(59.96), "1:00");
         assert_eq!(horloge(125.0), "2:05");
+    }
+
+    fn proposition(regles: &[&str]) -> PropositionMarque {
+        PropositionMarque {
+            nom: "Acme 2".into(),
+            couleurs: vec![],
+            polices: vec![],
+            logo: None,
+            ton: Some("chaleureux".into()),
+            voix: None,
+            regles: regles
+                .iter()
+                .map(|t| champ_mcp::RegleLue {
+                    texte: (*t).into(),
+                    document: Some("charte/guide.pdf".into()),
+                    page: Some(3),
+                })
+                .collect(),
+            note: None,
+        }
+    }
+
+    #[test]
+    fn la_fusion_ajoute_les_regles_de_charte_sans_doublon_et_garde_les_existantes() {
+        let mut m = Marque::nouvelle("Acme");
+        m.logo = Some("logo.svg".into());
+        m.ajouter_regle("Pas de rouge", OrigineRegle::Manuelle);
+        fusionner_fiche(
+            &mut m,
+            &proposition(&["Pas de rouge", " Logo en haut ", "Logo en haut"]),
+        );
+        assert_eq!(m.nom, "Acme 2");
+        assert_eq!(m.logo.as_deref(), Some("logo.svg"));
+        assert_eq!(m.ton.as_deref(), Some("chaleureux"));
+        let textes: Vec<&str> = m.regles.iter().map(|r| r.texte.as_str()).collect();
+        assert_eq!(textes, ["Pas de rouge", "Logo en haut"]);
+        assert_eq!(m.regles[0].origine, OrigineRegle::Manuelle);
+        assert_eq!(
+            m.regles[1].origine,
+            OrigineRegle::Charte {
+                document: Some("charte/guide.pdf".into()),
+                page: Some(3)
+            }
+        );
+    }
+
+    fn travail_avec_marque() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let (dossier_marque, _) = marques::creer(t.path().join("marques"), "Acme").unwrap();
+        std::fs::create_dir_all(t.path().join("projets")).unwrap();
+        let (projet_dossier, mut p) =
+            projet::creer_projet(t.path().join("projets"), "Film").unwrap();
+        p.marque = Some(
+            dossier_marque
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned(),
+        );
+        projet::ecrire(&projet_dossier, &p).unwrap();
+        (t, dossier_marque, projet_dossier)
+    }
+
+    #[test]
+    fn une_session_de_marque_se_repere_au_dossier() {
+        let (t, dossier_marque, projet_dossier) = travail_avec_marque();
+        assert!(est_dossier_de_marque(&dossier_marque));
+        assert!(!est_dossier_de_marque(&projet_dossier));
+        assert!(!est_dossier_de_marque(&t.path().join("marques")));
+        // Sous `marques/` mais sans fiche : pas une marque.
+        std::fs::create_dir_all(t.path().join("marques/vide")).unwrap();
+        assert!(!est_dossier_de_marque(&t.path().join("marques/vide")));
+        assert_eq!(
+            dossier_marque_du_projet(
+                &projet_dossier,
+                dossier_marque.file_name().unwrap().to_str().unwrap()
+            ),
+            Some(dossier_marque.clone())
+        );
+        assert_eq!(dossier_marque_du_projet(&projet_dossier, "../x"), None);
+    }
+
+    #[test]
+    fn projet_lire_d_une_marque_decrit_la_charte() {
+        let (_t, dossier_marque, _) = travail_avec_marque();
+        std::fs::write(dossier_marque.join("charte/guide.pdf"), "x").unwrap();
+        let v: serde_json::Value =
+            serde_json::from_str(&texte_marque(&dossier_marque).unwrap()).unwrap();
+        assert_eq!(v["marque"], "Acme");
+        assert_eq!(v["charte"], json!(["charte/guide.pdf"]));
+        assert!(v["fiche_actuelle"].as_str().unwrap().contains("Acme"));
+    }
+
+    #[test]
+    fn projet_lire_dit_la_marque_ou_son_absence() {
+        let (_t, dossier_marque, projet_dossier) = travail_avec_marque();
+        let v: serde_json::Value =
+            serde_json::from_str(&texte_projet(&projet_dossier).unwrap()).unwrap();
+        assert!(v["marque_note"].as_str().unwrap().contains("marque_lire"));
+        assert!(v["marque_note"].as_str().unwrap().contains("Acme"));
+        assert_eq!(note_marque(&dossier_marque, None), "aucune marque");
+    }
+
+    #[test]
+    fn projets_rattaches_trouve_les_projets_de_la_marque_seulement() {
+        let (t, dossier_marque, projet_dossier) = travail_avec_marque();
+        // Un projet sans marque, un autre d'une autre marque, un sous-dossier caché.
+        let (sans, _) = projet::creer_projet(t.path().join("projets"), "Sans").unwrap();
+        let (autre, mut pa) = projet::creer_projet(t.path().join("projets"), "Autre").unwrap();
+        pa.marque = Some("autre-marque".into());
+        projet::ecrire(&autre, &pa).unwrap();
+        std::fs::create_dir_all(t.path().join("projets/.cache")).unwrap();
+        let (cache, mut pc) = projet::creer_projet(t.path().join("projets/.cache"), "C").unwrap();
+        pc.marque = dossier_marque
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned());
+        projet::ecrire(&cache, &pc).unwrap();
+        // Un second projet de la marque, dans un sous-dossier.
+        std::fs::create_dir_all(t.path().join("projets/clients")).unwrap();
+        let (second, mut p2) =
+            projet::creer_projet(t.path().join("projets/clients"), "Second").unwrap();
+        p2.marque = pc.marque.clone();
+        projet::ecrire(&second, &p2).unwrap();
+        let v = projets_rattaches(&dossier_marque);
+        assert!(v.contains(&projet_dossier) && v.contains(&second), "{v:?}");
+        assert!(
+            !v.contains(&sans) && !v.contains(&autre) && !v.contains(&cache),
+            "{v:?}"
+        );
+    }
+
+    #[test]
+    fn valider_une_fiche_refait_la_copie_de_tous_les_projets_de_la_marque() {
+        let (t, dossier_marque, projet_dossier) = travail_avec_marque();
+        let (second, mut p2) = projet::creer_projet(t.path().join("projets"), "Second").unwrap();
+        p2.marque = projet::lire(&projet_dossier).unwrap().marque;
+        projet::ecrire(&second, &p2).unwrap();
+        let mut m = marques::lire(&dossier_marque).unwrap();
+        m.ajouter_regle("Jamais de rouge", OrigineRegle::Manuelle);
+        marques::ecrire(&dossier_marque, &m).unwrap();
+        // Depuis la session de marque : tous les projets sont rafraîchis.
+        let etat = etat_de_test(&dossier_marque);
+        let cible = etat.cible_marque().unwrap().unwrap();
+        etat.rafraichir_copie(&cible);
+        for p in [&projet_dossier, &second] {
+            let copie = std::fs::read_to_string(p.join("marque/marque.json")).unwrap();
+            assert!(copie.contains("Jamais de rouge"), "{}", p.display());
+        }
+        // Depuis le premier projet : le second est rafraîchi aussi.
+        m.ajouter_regle("Logo en haut", OrigineRegle::Manuelle);
+        marques::ecrire(&dossier_marque, &m).unwrap();
+        let etat = etat_de_test(&projet_dossier);
+        let cible = etat.cible_marque().unwrap().unwrap();
+        etat.rafraichir_copie(&cible);
+        let copie = std::fs::read_to_string(second.join("marque/marque.json")).unwrap();
+        assert!(copie.contains("Logo en haut"));
+    }
+
+    fn etat_de_test(dossier: &Path) -> Arc<ProjetEtat> {
+        let (detection, _) = watch::channel(None);
+        let commun = Arc::new(Commun {
+            config: ConfigAgents {
+                programme_mcp: PathBuf::new(),
+                dossier_adaptateurs: PathBuf::new(),
+            },
+            emettre: Arc::new(|_| {}),
+            detection,
+            prefere: Mutex::new(None),
+            commande_fixee: Mutex::new(None),
+            fournisseur: Mutex::new(None),
+            moteur: Mutex::new(None),
+            sources: Mutex::new(None),
+            projets: Mutex::new(HashMap::new()),
+            compteur: AtomicU64::new(0),
+            depart: 0,
+        });
+        Arc::new(ProjetEtat {
+            commun,
+            cle: "p".into(),
+            dossier: dossier.to_path_buf(),
+            session_de_marque: est_dossier_de_marque(dossier),
+            occupe: AtomicBool::new(false),
+            annulation: AtomicBool::new(false),
+            ferme: AtomicBool::new(false),
+            session: Mutex::new(None),
+            relais: Mutex::new(None),
+            tour: Mutex::new(None),
+            cartes: Mutex::new(HashMap::new()),
+            journal: Mutex::new(Journal::nouveau(dossier.to_path_buf())),
+        })
+    }
+
+    #[test]
+    fn marque_lire_sans_marque_n_est_pas_une_erreur() {
+        let t = tempfile::tempdir().unwrap();
+        let (dossier, _) = projet::creer_projet(t.path(), "Film").unwrap();
+        let etat = etat_de_test(&dossier);
+        assert_eq!(etat.marque_lire().unwrap(), "Le projet n'a pas de marque.");
+    }
+
+    #[test]
+    fn marque_lire_rend_la_fiche_et_les_chemins_du_projet() {
+        let (_t, dossier_marque, projet_dossier) = travail_avec_marque();
+        let mut m = marques::lire(&dossier_marque).unwrap();
+        m.logo = Some("logo.svg".into());
+        marques::ecrire(&dossier_marque, &m).unwrap();
+        let texte = etat_de_test(&projet_dossier).marque_lire().unwrap();
+        assert!(texte.contains("Marque : Acme"), "{texte}");
+        assert!(texte.contains("../../marque/logo.svg"), "{texte}");
+        assert!(texte.contains("../../marque/polices.css"), "{texte}");
+        // Dans une session de marque : la fiche seule.
+        let seule = etat_de_test(&dossier_marque).marque_lire().unwrap();
+        assert!(seule.contains("Marque : Acme") && !seule.contains("../../marque"));
+    }
+
+    #[test]
+    fn regle_proposer_sans_marque_dit_de_ne_pas_insister() {
+        let t = tempfile::tempdir().unwrap();
+        let (dossier, _) = projet::creer_projet(t.path(), "Film").unwrap();
+        let etat = etat_de_test(&dossier);
+        let e = tauri::async_runtime::block_on(etat.regle_proposer(DemandeRegle {
+            texte: "x".into(),
+            raison: None,
+        }))
+        .unwrap_err();
+        assert!(e.contains("n'insiste pas"), "{e}");
     }
 
     #[test]

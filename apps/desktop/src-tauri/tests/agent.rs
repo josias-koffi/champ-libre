@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use champ_agent::{ChoixPermission, CommandeAgent, EvenementAgent, FinDeTour, StatutAgent};
 use champ_core::autonomie::GenreAction;
+use champ_core::marques::{self, OrigineRegle, RoleCouleur};
 use champ_core::projet::{self, Autonomie};
 use champ_libre_lib::cartes::{ContenuCarte, ReponseCarte};
 use champ_libre_lib::discussion::{self, ContenuEntree, EntreeDiscussion, FichierJoint};
@@ -840,4 +841,134 @@ fn champ_mcp_sans_environnement_echoue_sans_rien_ecrire_sur_stdout() {
     assert!(!sortie.status.success());
     assert!(sortie.stdout.is_empty());
     assert!(String::from_utf8_lossy(&sortie.stderr).contains("CHAMP_PORT"));
+}
+
+/// Une marque « Atelier Lumen » dans `<travail>/marques/`, et le projet du cadre rattaché à elle.
+/// Rend le dossier de la marque.
+fn marque_du_cadre(c: &Cadre) -> PathBuf {
+    let travail = c._tmp.path();
+    let (dossier_marque, _) = marques::creer(travail.join("marques"), "Atelier Lumen").unwrap();
+    let nom = dossier_marque
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let mut p = projet::lire(&c.projet).unwrap();
+    p.marque = Some(nom);
+    projet::ecrire(&c.projet, &p).unwrap();
+    dossier_marque
+}
+
+/// Session de marque avec le scénario `marque` : la carte `Marque` validée écrit `marque.json` (couleurs,
+/// police, règles d'origine charte) et refait la copie `marque/` des projets rattachés.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_scenario_marque_valide_la_fiche_et_rafraichit_les_projets() {
+    let mut c = cadre("marque", Autonomie::ProposeEtAttends);
+    let dossier_marque = marque_du_cadre(&c);
+    c.agents
+        .envoyer(CLE, &dossier_marque, "Voici ma charte", &[])
+        .unwrap();
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::Marque(fiche) = &carte.contenu else {
+        panic!("carte de marque attendue : {carte:?}");
+    };
+    assert_eq!(fiche.nom, "Atelier Lumen");
+    assert_eq!(fiche.couleurs.len(), 3);
+    assert_eq!(fiche.regles.len(), 2);
+    let reponse = champ_mcp::ReponseMarque {
+        validee: true,
+        fiche: None,
+        remarque: None,
+    };
+    c.agents
+        .repondre(CLE, &carte.id, ReponseCarte::Marque(reponse.clone()))
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+    assert!(c.texte().contains(&reponse.texte()), "{}", c.texte());
+
+    let m = marques::lire(&dossier_marque).unwrap();
+    assert_eq!(m.nom, "Atelier Lumen");
+    let couleurs: Vec<_> = m
+        .couleurs
+        .iter()
+        .map(|x| (x.hex.as_str(), x.role))
+        .collect();
+    assert_eq!(
+        couleurs,
+        vec![
+            ("#141110", RoleCouleur::Fond),
+            ("#efe7dd", RoleCouleur::Texte),
+            ("#e9a23b", RoleCouleur::Accent),
+        ]
+    );
+    assert_eq!(m.polices[0].famille, "IBM Plex Sans");
+    let regles: Vec<_> = m.regles.iter().map(|r| r.texte.as_str()).collect();
+    assert_eq!(
+        regles,
+        vec!["Logo toujours en haut à gauche", "Jamais de rouge"]
+    );
+    assert!(m
+        .regles
+        .iter()
+        .all(|r| matches!(r.origine, OrigineRegle::Charte { .. })));
+    // Le projet rattaché a reçu la copie de la fiche validée, sans passer par une commande.
+    let copie = std::fs::read_to_string(c.projet.join("marque/marque.json")).unwrap();
+    assert!(copie.contains("Jamais de rouge"), "{copie}");
+    c.fermer_et_verifier().await;
+}
+
+/// Session de projet rattaché avec le scénario `marque` : la composition est écrite avec sa couleur hors
+/// charte, puis la règle apprise (carte `Regle`) arrive dans `marque.json` avec le nom du projet.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_scenario_marque_apprend_une_regle_depuis_un_projet() {
+    let mut c = cadre("marque", Autonomie::ProposeEtAttends);
+    let dossier_marque = marque_du_cadre(&c);
+    // Un second projet de la même marque : il doit recevoir la règle aussi.
+    std::fs::create_dir_all(c._tmp.path().join("autres")).unwrap();
+    let (second, mut p2) = projet::creer_projet(c._tmp.path().join("autres"), "Second").unwrap();
+    p2.marque = projet::lire(&c.projet).unwrap().marque;
+    projet::ecrire(&second, &p2).unwrap();
+
+    c.envoyer("Fais un titre").unwrap();
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::Regle(demande) = &carte.contenu else {
+        panic!("carte de règle attendue : {carte:?}");
+    };
+    assert_eq!(demande.texte, "Jamais de rouge");
+    let reponse = champ_mcp::ReponseRegle {
+        retenue: true,
+        texte: None,
+    };
+    c.agents
+        .repondre(CLE, &carte.id, ReponseCarte::Regle(reponse.clone()))
+        .unwrap();
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+
+    // La composition écrite contient volontairement la couleur hors charte.
+    let html = std::fs::read_to_string(c.projet.join("scenes/16x9/index.html")).unwrap();
+    assert!(html.contains("#ff0000") && html.contains("../../marque/polices.css"));
+    // Sans moteur de rendu, l'essai répond poliment ; le scénario continue jusqu'à la règle.
+    assert!(
+        c.texte().contains("Le rendu n'est pas disponible"),
+        "{}",
+        c.texte()
+    );
+
+    let m = marques::lire(&dossier_marque).unwrap();
+    let regle = m
+        .regles
+        .iter()
+        .find(|r| r.texte == "Jamais de rouge")
+        .expect("règle apprise");
+    assert_eq!(
+        regle.origine,
+        OrigineRegle::Appris {
+            projet: "Film".into()
+        }
+    );
+    for p in [&c.projet, &second] {
+        let copie = std::fs::read_to_string(p.join("marque/marque.json")).unwrap();
+        assert!(copie.contains("Jamais de rouge"), "{}", p.display());
+    }
+    c.fermer_et_verifier().await;
 }

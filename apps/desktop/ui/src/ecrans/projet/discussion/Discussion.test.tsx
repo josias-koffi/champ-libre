@@ -309,3 +309,80 @@ describe('Discussion', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Pas de réseau')
   })
 })
+
+describe('Discussion avec une cible marque', () => {
+  const DOSSIER = 'atelier-lumen'
+  const CLE = `marques/${DOSSIER}`
+
+  beforeEach(() => {
+    vi.mocked(invoke).mockImplementation(async (commande: string, args?: unknown) => {
+      switch (commande) {
+        case 'marque_discussion_lire':
+          return historique
+        case 'marque_agent_statut':
+          return statut
+        case 'agent_etat':
+          return etatAgent
+        case 'marque_agent_envoyer':
+        case 'marque_agent_annuler':
+        case 'marque_agent_repondre':
+          return null
+      }
+      void args
+      throw new Error(`commande inconnue : ${commande}`)
+    })
+  })
+
+  async function monterMarque() {
+    render(
+      <Discussion
+        projet="ignore"
+        cible={{ genre: 'marque', dossier: DOSSIER }}
+        placeholder="Dis ce qui ne va pas dans la fiche…"
+        onAjouter={() => {}}
+        jointes={[{ id: 'j', chemin: '/x.mp4', nom: 'x.mp4', etat: 'prete' } as JointeVue]}
+      />,
+    )
+    await screen.findByLabelText("Message à l'agent")
+    await waitFor(() => expect(ecouteurs['agent:evenement']).toBeDefined())
+  }
+
+  it('lit et écrit par les commandes de marque, sans bouton + ni fichiers', async () => {
+    await monterMarque()
+    expect(invoke).toHaveBeenCalledWith('marque_discussion_lire', { dossier: DOSSIER })
+    expect(invoke).toHaveBeenCalledWith('marque_agent_statut', { dossier: DOSSIER })
+    expect(screen.getByPlaceholderText('Dis ce qui ne va pas dans la fiche…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ajouter une vidéo' })).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Fichiers à envoyer avec le message' })).toBeNull()
+    await userEvent.setup().type(screen.getByLabelText("Message à l'agent"), 'Plus sobre{Enter}')
+    expect(invoke).toHaveBeenCalledWith('marque_agent_envoyer', { dossier: DOSSIER, texte: 'Plus sobre' })
+  })
+
+  it('ne garde que les événements de sa clé de session', async () => {
+    await monterMarque()
+    emettre('agent:evenement', { projet: 'ignore', evenement: { type: 'texte', morceau: 'du projet' } })
+    emettre('agent:evenement', { projet: CLE, evenement: { type: 'texte', morceau: 'de la marque' } })
+    expect(await screen.findByText('de la marque')).toBeInTheDocument()
+    expect(screen.queryByText('du projet')).toBeNull()
+  })
+
+  it('répond à une carte de fiche par la commande de marque', async () => {
+    statut = {
+      ...statut,
+      cartes: [
+        {
+          id: 'm1',
+          contenu: { type: 'marque', contenu: { nom: 'Lumen', couleurs: [], polices: [], regles: [] } },
+        },
+      ],
+    }
+    await monterMarque()
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Valider la fiche' }))
+    expect(invoke).toHaveBeenCalledWith('marque_agent_repondre', {
+      dossier: DOSSIER,
+      id: 'm1',
+      reponse: { type: 'marque', reponse: { validee: true, fiche: { nom: 'Lumen', couleurs: [], polices: [], regles: [] }, remarque: null } },
+    })
+    expect(await screen.findByText('Fiche validée')).toBeInTheDocument()
+  })
+})

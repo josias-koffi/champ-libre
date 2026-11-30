@@ -55,12 +55,23 @@ function simuler(
       if (projetEnErreur) throw 'Projet illisible.'
       return { nom: 'Clip', formats: ['16:9'] }
     }
+    if (commande === 'marques_lister') return []
     if (commande === 'reglages_affichage_lire') return affichageSim
     throw new Error(`commande inconnue : ${commande}`)
   })
 }
 
 describe('App', () => {
+  it('Marques : ouvre l’écran depuis Projets et revient', async () => {
+    const u = userEvent.setup()
+    simuler('/home/a/Documents/Champ Libre')
+    render(<App />)
+    await u.click(await screen.findByRole('link', { name: 'Marques' }))
+    expect(await screen.findByText('Pas encore de marque.')).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Projets' }))
+    expect(await screen.findByRole('button', { name: 'Nouveau projet' })).toBeInTheDocument()
+  })
+
   beforeEach(() => {
     vi.mocked(invoke).mockReset()
     vi.mocked(open).mockReset()

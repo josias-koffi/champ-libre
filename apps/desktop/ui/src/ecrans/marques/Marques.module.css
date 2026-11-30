@@ -1,0 +1,490 @@
+/* L'écran tient dans la fenêtre : rien ne fait défiler la page entière. Seules la liste des marques, la fiche
+   et le fil de la discussion défilent, chacun chez soi. */
+.page {
+  height: 100%;
+  display: flex;
+  overflow: hidden;
+  background: var(--fond);
+}
+
+.barre {
+  flex: 1 1 232px;
+  max-width: 280px;
+  min-width: 232px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-5);
+  padding: 20px var(--espace-4);
+  border-right: 1px solid var(--bordure-barre);
+  background: var(--fond-barre);
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.liens {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.listeBloc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  padding-top: var(--espace-4);
+  border-top: 1px solid var(--bordure-barre);
+}
+
+.etiquette {
+  margin: 0;
+  padding: 0 10px 6px;
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+
+.liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ligne {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--rayon-m);
+  background: transparent;
+  color: var(--texte-doux);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ligne:hover {
+  background: var(--surface-survol);
+}
+
+.ligneActive {
+  background: var(--surface-survol);
+  color: var(--texte);
+  font-weight: 500;
+}
+
+.ligneSous {
+  font: 400 12px/1.3 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.ligneErreur {
+  font: 400 12px/1.3 var(--police-texte);
+  color: var(--accent);
+}
+
+.nouvelle {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--rayon-m);
+  background: transparent;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.nouvelle:hover {
+  background: var(--surface-survol);
+}
+
+.principal {
+  --largeur-discussion: clamp(340px, 32vw, 520px);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  gap: var(--espace-4);
+  padding: var(--espace-4);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+/* Seule la fiche défile. */
+.defilement {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px 16px 40px;
+  box-sizing: border-box;
+}
+
+.fiche {
+  flex: 1 1 520px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-5);
+}
+
+.discussion {
+  flex: 0 0 var(--largeur-discussion);
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bordure-barre);
+  border-radius: var(--rayon-xl);
+  background: var(--fond-carte);
+  overflow: hidden;
+}
+
+/* Même mise en page que la discussion d'un projet : marges intérieures, fil qui défile, champ en bas. */
+.discussionCorps {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+  padding: var(--espace-4);
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+.discussionEntete {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--espace-2) var(--espace-3);
+  border-bottom: 1px solid var(--bordure-barre);
+}
+
+.discussionEntete h2 {
+  margin: 0;
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+
+.vide {
+  margin: 0;
+  color: var(--texte-doux);
+}
+
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--espace-3);
+}
+
+.chemin {
+  margin: 0 0 10px;
+  font: 400 12px/1 var(--police-mono);
+  color: var(--texte-doux);
+  overflow-wrap: anywhere;
+}
+
+.titre {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed transparent;
+  background: transparent;
+  color: var(--texte);
+  font: 800 36px/1.1 var(--police-titre);
+  text-transform: uppercase;
+}
+
+.titre:hover,
+.titre:focus {
+  border-bottom-color: var(--bordure-survol);
+}
+
+.boutons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-2);
+}
+
+.enregistrement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-3);
+  padding: var(--espace-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-l);
+  background: var(--fond-carte);
+}
+
+.enregistrement span {
+  flex: 1 1 auto;
+}
+
+.erreur {
+  margin: 0;
+  padding: var(--espace-2) var(--espace-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--rayon-m);
+  color: var(--accent);
+  white-space: pre-line;
+}
+
+.info {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-3);
+  padding: var(--espace-2) var(--espace-3);
+  border: 1px solid var(--info);
+  border-radius: var(--rayon-m);
+}
+
+.grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--espace-4);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-3);
+  padding: 18px;
+  border: 1px solid var(--bordure-barre);
+  border-radius: var(--rayon-xl);
+  background: #1a1614;
+  min-width: 0;
+}
+
+.sectionTete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espace-2);
+}
+
+.sectionTitre {
+  margin: 0;
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+
+.note {
+  margin: 0;
+  font: 400 12px/1.4 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.rangee {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espace-2);
+}
+
+.pastille {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--rayon-m);
+  border: 1px solid var(--bordure-champ);
+}
+
+.champ {
+  height: 36px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: var(--rayon-m);
+  border: 1px solid var(--bordure-champ);
+  background: var(--fond-carte);
+  color: var(--texte);
+  font: 400 14px var(--police-texte);
+  box-sizing: border-box;
+}
+
+.champ:focus-visible {
+  outline: var(--focus);
+  outline-offset: var(--focus-decalage);
+}
+
+.champInvalide {
+  border-color: var(--accent);
+}
+
+.champNom {
+  flex: 1 1 110px;
+}
+
+.champHex {
+  flex: 0 1 96px;
+  font-family: var(--police-mono);
+}
+
+.champLarge {
+  flex: 1 1 160px;
+}
+
+.zone {
+  min-height: 72px;
+  padding: 8px 10px;
+  height: auto;
+  resize: vertical;
+  font-family: var(--police-texte);
+}
+
+.etiquetteChamp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  font-size: 12px;
+  color: var(--texte-doux);
+}
+
+.erreurChamp {
+  margin: 0;
+  flex-basis: 100%;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.apercuPolice {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.fichiers {
+  margin: 0;
+  font: 400 12px/1.4 var(--police-mono);
+  color: var(--texte-doux);
+  overflow-wrap: anywhere;
+}
+
+.regles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.regle {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  padding: var(--espace-3) 0;
+  border-top: 1px solid var(--bordure-barre);
+}
+
+.regle:first-child {
+  border-top: 0;
+}
+
+.regleTexte {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.regleInactive .regleTexte > span:first-child {
+  color: var(--texte-discret);
+  text-decoration: line-through;
+}
+
+.origine {
+  font: 400 12px/1.4 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.interrupteur {
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--bordure-champ);
+  border-radius: var(--rayon-pilule);
+  background: var(--surface-bouton);
+  cursor: pointer;
+}
+
+.interrupteur[aria-checked='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.interrupteur::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--texte);
+  transition: transform 0.12s;
+}
+
+.interrupteur[aria-checked='true']::after {
+  transform: translateX(18px);
+  background: var(--accent-texte);
+}
+
+.interrupteur:focus-visible {
+  outline: var(--focus);
+  outline-offset: var(--focus-decalage);
+}
+
+.lien {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--texte-doux);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.lien:hover {
+  color: var(--accent);
+}
+
+.projets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espace-2);
+}
+
+.fichiersChoisis {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-1);
+  font: 400 12px/1.4 var(--police-mono);
+  color: var(--texte-doux);
+}
