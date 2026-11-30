@@ -293,6 +293,21 @@ impl Apercu {
         Ok(format!("{base}{}", encode.join("/")))
     }
 
+    /// URL d'un fichier du cache des écoutes de voix (`fichier` : son nom dans `dossier`). Monte `dossier`
+    /// sous le nom `ecoutes` (idempotent).
+    pub async fn url_ecoute(&self, dossier: &Path, fichier: &str) -> Result<String, String> {
+        let segments = segments_sains(fichier)?;
+        if !dossier.join(fichier).is_file() {
+            return Err(format!("« {fichier} » est introuvable."));
+        }
+        let serveur = self.serveur().await?;
+        let base = serveur
+            .monter("ecoutes", dossier)
+            .map_err(|e| e.to_string())?;
+        let encode: Vec<String> = segments.into_iter().map(encoder).collect();
+        Ok(format!("{base}{}", encode.join("/")))
+    }
+
     /// Arrête le serveur (à la fermeture de l'app).
     pub async fn arreter(&self) {
         let s = self.serveur.lock().await.take();

@@ -145,6 +145,55 @@ propose la règle « Jamais de rouge ».
    apparaît dans la fiche, avec le nom du projet comme origine. Elle est aussi copiée dans les autres projets de
    la marque.
 
+### Essayer la génération à la main
+
+La génération (image, vidéo, voix) passe par des fournisseurs payants. Elle ne tourne jamais sans que la personne ait
+vu le prix : une carte de coût s'affiche avant chaque appel payant, même au niveau « fais et montre ».
+
+**Au premier usage**, l'app prépare ses outils de génération : si le pack d'exécution (Node) manque, elle le télécharge,
+puis elle installe le SDK d'appel aux fournisseurs (versions figées, une seule fois). Un message « Préparation des
+outils de génération » s'affiche pendant ce temps, dans la discussion comme à l'écoute d'une voix.
+
+**Avec le faux agent, sans rien payer.** Le scénario `generer` joue le parcours d'une image : il lit le projet, appelle
+`fournisseurs_lire`, propose une image d'ouverture et la voie gratuite, puis appelle `generer` (« Bureau au lever du
+soleil, lumière chaude », 16:9, raison « Plan d'ouverture »). Il écrit ensuite `scenes/16x9/index.html` : avec l'image
+si elle est arrivée, sinon un titre seul sur fond uni, et il le dit.
+
+1. Lancer l'app (build debug) :
+   `CHAMP_FAUX_AGENT=generer bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev`.
+2. Ouvrir un projet et écrire un message (n'importe lequel).
+3. Une carte de coût apparaît : fournisseur, modèle, prix, raison. **Le faux agent ne remplace pas le fournisseur** : si
+   la personne accepte, l'app appelle le vrai fournisseur, donc il faut une clé et la génération est payée. Pour
+   essayer sans rien payer :
+   - **Refuser la carte de coût.** Rien n'est appelé ni compté ; le faux agent écrit la composition sans image et le
+     dit : c'est le chemin « faire sans ».
+   - **Sans clé**, une carte « clé manquante » propose de saisir la clé ou de « Faire sans » : choisir « Faire sans »
+     donne le même résultat.
+   - **Écouter une voix avec l'offre gratuite de Google** : Marques › fiche de la marque › « Voix et ton », fournisseur
+     Google, une voix, « Écouter ». Une clé Gemini créée dans Google AI Studio suffit. L'app annonce le prix du palier
+     payant et le compte dans le budget ; l'écoute n'est facturée que si la clé n'est pas dans l'offre gratuite de
+     Google. Une même écoute n'est faite qu'une fois (cache).
+4. Voir l'image arriver coûte un vrai appel (accepter la carte, avec une vraie clé). Sans payer, les tests (`cargo test -p champ-libre
+   --test outils_generer`) jouent ce même scénario avec un faux SDK et vérifient l'image, sa fiche, le journal et la
+   composition, carte acceptée puis refusée.
+
+**Avec un vrai agent et une vraie clé** (payant) :
+
+1. Réglages › Fournisseurs et clés : choisir un fournisseur (fal, Google, OpenRouter), coller la clé. L'app la teste
+   (requête gratuite) puis la range dans le coffre du système ; l'agent ne la voit jamais.
+2. Réglages › Fournisseurs et clés, bloc « Budget du mois » : régler le plafond mensuel. Le menu « Budget » de l'en-tête
+   du projet règle celui du projet et liste ses dernières générations. Un plafond dépassé
+   bloque la génération ; la personne peut le relever ou continuer sans générer.
+3. Demander à l'agent une image, une voix ou quelques secondes de vidéo. Il propose aussi la voie gratuite et donne une
+   raison. Accepter la carte de coût : seule la génération acceptée est payée, au prix annoncé (arrondi vers le haut).
+   Une carte d'avancement permet d'arrêter.
+4. Le fichier arrive dans `<projet>/sources/genere/`, avec sa fiche `<nom>.fiche.json` (la demande et sa raison, fournisseur,
+   modèle, devis, coût réel, date). Le journal du projet est `<projet>/.champ/couts.jsonl`, une ligne par génération (réussie, échouée ou
+   annulée) ; le journal de l'app, `couts.jsonl` dans le dossier des réglages, garde toutes celles de la machine, y
+   compris les écoutes de voix.
+5. Ajouter un fournisseur : déposer un fichier `<nom>.toml` dans `<dossier de travail>/fournisseurs/` (format dans
+   `crates/champ-providers/fournisseurs/README.md`), puis Réglages › Fournisseurs et clés › « Recharger ».
+
 ### Journal de la discussion
 
 Chaque projet garde sa discussion dans `<projet>/.champ/discussion.jsonl`, une ligne JSON par entrée. La session

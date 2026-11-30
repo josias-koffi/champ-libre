@@ -1,0 +1,13 @@
+{
+  "name": "champ-libre-ai-sdk",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vercel AI SDK pour les appels aux fournisseurs de génération (versions figées).",
+  "dependencies": {
+    "@ai-sdk/fal": "3.0.89",
+    "@ai-sdk/google": "4.0.129",
+    "@openrouter/ai-sdk-provider": "3.1.0",
+    "ai": "7.0.185"
+  }
+}

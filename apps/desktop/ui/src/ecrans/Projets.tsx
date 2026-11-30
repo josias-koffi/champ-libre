@@ -42,6 +42,7 @@ type PropsProjets = {
   onOuvrirProjet?: (chemin: string) => void
   /** Ouvre l'écran Marques. */
   onOuvrirMarques?: () => void
+  onOuvrirReglages?: () => void
 }
 
 type Edition = { genre: 'renommer'; chemin: string } | { genre: 'nouveau'; parent: string }
@@ -61,6 +62,7 @@ export default function Projets({
   onMemoire,
   onOuvrirProjet,
   onOuvrirMarques,
+  onOuvrirReglages,
 }: PropsProjets) {
   const [arbre, setArbre] = useState<Arbre | null>(null)
   const [erreurArbre, setErreurArbre] = useState<string | null>(null)
@@ -282,7 +284,15 @@ export default function Projets({
             }}
           />
           <LienNav href="#templates" icone="templates" libelle="Templates" />
-          <LienNav href="#reglages" icone="reglages" libelle="Réglages" />
+          <LienNav
+            href="#reglages"
+            icone="reglages"
+            libelle="Réglages"
+            onClick={(e) => {
+              e.preventDefault()
+              onOuvrirReglages?.()
+            }}
+          />
         </div>
         <div className={styles.etat}>
           <EtatDeLAgent />

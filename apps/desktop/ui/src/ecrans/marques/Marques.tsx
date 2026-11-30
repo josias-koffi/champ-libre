@@ -17,13 +17,15 @@ type Props = {
   /** Retour à l'écran Projets. */
   onRetour: () => void
   onOuvrirProjet?: (chemin: string) => void
+  /** Ouvre l'écran Réglages. */
+  onOuvrirReglages?: () => void
 }
 
 /**
  * Écran « Tes marques » : la liste à gauche, la fiche de la marque choisie au milieu (seule partie qui défile), la
  * discussion de l'agent de cette marque à droite, toujours là : elle relit son journal à chaque visite.
  */
-export default function Marques({ dossierTravail = null, onRetour, onOuvrirProjet }: Props) {
+export default function Marques({ dossierTravail = null, onRetour, onOuvrirProjet, onOuvrirReglages }: Props) {
   const [marques, setMarques] = useState<ResumeMarque[] | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [choisie, setChoisie] = useState<string | null>(null)
@@ -92,6 +94,15 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
             }}
           />
           <LienNav href="#marques" icone="marques" libelle="Marques" actif onClick={(e) => e.preventDefault()} />
+          <LienNav
+            href="#reglages"
+            icone="reglages"
+            libelle="Réglages"
+            onClick={(e) => {
+              e.preventDefault()
+              onOuvrirReglages?.()
+            }}
+          />
         </div>
         <div className={styles.listeBloc}>
           <h2 className={styles.etiquette}>Tes marques</h2>
@@ -144,6 +155,7 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
             onModifiee={lireListe}
             onLancerImport={() => void lancerImport(choisie)}
             onOuvrirProjet={onOuvrirProjet}
+            onOuvrirReglages={onOuvrirReglages}
           />
           </div>
         ) : (

@@ -147,6 +147,53 @@ jobs:
       - name: Rendu réel de l'exemple
         run: cargo test -p champ-render --test rendu_reel -- --ignored --nocapture
 
+  # Génération par le Vercel AI SDK (L6.12) : vrai SDK (`npm ci`, versions figées par crates/champ-providers/sdk),
+  # faux serveur local à la place des fournisseurs, aucune clé réelle. Linux seulement. Les tests sont `#[ignore]` :
+  # le job les lance avec `--ignored`. Le dossier d'installation est mis en cache sur l'empreinte des versions.
+  generation-sdk:
+    name: Génération par le SDK (faux serveur)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CHAMP_DONNEES_TEST: ${{ github.workspace }}/.donnees-test-sdk
+    steps:
+      - uses: actions/checkout@v7
+
+      # Les tests de l'app compilent l'app Tauri : mêmes paquets système et même interface construite que
+      # le job « Vérifier » (`tauri::generate_context!` exige `apps/desktop/ui/dist`).
+      - name: Paquets système (Tauri)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui build
+
+      - uses: actions/cache@v6
+        with:
+          path: ${{ env.CHAMP_DONNEES_TEST }}
+          key: donnees-test-sdk-${{ runner.os }}-${{ hashFiles('crates/champ-providers/sdk/package.json', 'crates/champ-providers/sdk/package-lock.json') }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Génération par le SDK contre le faux serveur
+        run: cargo test -p champ-providers --features faux --test sdk_faux -- --ignored --nocapture
+
+      # Le même SDK, côté app : écoute d'une voix et image rangée dans un projet.
+      - name: Génération de l'app par le SDK (faux serveur)
+        run: cargo test -p champ-libre --test generation_sdk -- --ignored --nocapture
+
   # Moteur whisper.cpp (L4.5) : la compilation de `whisper-rs-sys` (C++ via CMake) doit passer sur les trois
   # systèmes, avec les options portables de `.cargo/config.toml` (GGML_NATIVE=OFF…). Sans cela, on ne
   # le verrait qu'au lot L4.8, quand l'app active la feature. CMake est déjà sur les runners GitHub ; les

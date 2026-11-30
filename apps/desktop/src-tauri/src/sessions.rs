@@ -17,6 +17,11 @@
 //! - Une **session de marque** a pour dossier celui d'une marque (`marques/<dossier>/`, avec `marque.json`) :
 //!   c'est l'import d'une charte par l'agent. Pas de `projet.json` : autonomie par défaut, journal dans
 //!   `<marque>/.champ/discussion.jsonl`, et les outils propres au projet répondent qu'il n'y en a pas.
+//! - `fournisseurs_lire` et `generer` passent par ce module et par `generation` : le premier dit à l'agent
+//!   ce qu'on peut faire (jamais une clé), le second montre le prix (carte de coût, toujours pour une
+//!   génération payante), gère la clé manquante et les plafonds, génère en attendant la fin (événements
+//!   `generation:avancement` et `generation:fin`, arrêt avec le tour) et range le fichier dans
+//!   `sources/genere/`.
 //! - Tout est écrit au fil de l'eau dans `<projet>/.champ/discussion.jsonl` (voir `discussion`).
 
 use std::collections::HashMap;
@@ -27,12 +32,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
+use time::OffsetDateTime;
+
 use champ_agent::{
     ChoixPermission, CommandeAgent, DemandePermission, Ecouteur, EvenementAgent, FinDeTour,
     ServeurMcp, Session, StatutAgent,
 };
 use champ_core::agents::{self, GenreAgent, Recherche};
 use champ_core::autonomie::{decider, Decision, GenreAction};
+use champ_core::budget::{controler, Montant};
 use champ_core::controle::{self, RapportControle};
 use champ_core::marque_fichiers::{self, DOSSIER_MARQUE_PROJET, FICHIER_POLICES_CSS};
 use champ_core::marques::{
@@ -40,10 +48,15 @@ use champ_core::marques::{
 };
 use champ_core::projet::{self, Autonomie, Format};
 use champ_core::reglages::choisir_agent;
-use champ_mcp::{
-    AppelOutil, DemandeApercu, DemandeChoix, DemandeRegle, DemandeRendre, GenreDemande,
-    Gestionnaire, OptionChoix, PropositionMarque, QualiteDemandee, Relais, SousTitresDemandes,
+use champ_mcp::fournisseurs::{
+    texte_annulee, texte_bloque, texte_echec, texte_faire_sans, texte_refus, texte_reussite,
 };
+use champ_mcp::{
+    AppelOutil, DemandeApercu, DemandeChoix, DemandeGenerer, DemandeRegle, DemandeRendre,
+    GenreDemande, Gestionnaire, OptionChoix, PropositionMarque, QualiteDemandee, Relais,
+    SousTitresDemandes, UsageGeneration,
+};
+use champ_providers::{Annulation, Avancement, Etape as EtapeFournisseur};
 use champ_render::rendu::{
     nom_de_format, DemandeRendu, GenreRendu, ModeSousTitres, Qualite, ResultatRendu,
 };
@@ -52,12 +65,17 @@ use serde_json::json;
 use tokio::sync::{oneshot, watch};
 
 use crate::agent::{etat_agent, Detection, EtatAgent};
-use crate::cartes::{Carte, ContenuCarte, ReponseCarte};
+use crate::cartes::{
+    Carte, CarteCleManquante, CarteCout, CartePlafond, ContenuCarte, ReponseCarte,
+};
 use crate::discussion::{
     self, texte_pour_agent, texte_sans_mot, valider_fichiers, ContenuEntree, EntreeDiscussion,
     FichierJoint,
 };
+use crate::fournisseurs::EtatFournisseurs;
+use crate::generation::{self, Choix, Contexte, Execution, Issue};
 use crate::moteur::{completer_outils, Fournisseur};
+use crate::outils_generation::OutilsGeneration;
 use crate::rendu::{IssueRendu, MoteurRendu};
 use crate::sources::{
     etat_sources_depuis_disque, ligne_source, texte_transcription, Etape, MoteurSources,
@@ -153,6 +171,87 @@ pub struct PayloadAfficher {
     pub format: Option<Format>,
 }
 
+/// Où en est une génération (`generation:avancement`).
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum EtapeGeneration {
+    /// La génération part.
+    Depart,
+    /// Dans la file du fournisseur.
+    EnFile {
+        /// Place dans la file, si le fournisseur la donne.
+        position: Option<u32>,
+    },
+    /// Le fournisseur travaille.
+    EnCours {
+        /// Avancement entre 0 et 100, s'il est connu.
+        pourcent: Option<f32>,
+    },
+    /// Le fichier arrive sur le disque.
+    Telechargement,
+}
+
+/// Avancement d'une génération (`generation:avancement`) : de quoi montrer une carte non bloquante dans la
+/// discussion, qui se termine par `generation:fin`.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct PayloadGeneration {
+    /// Chemin relatif du projet.
+    pub projet: String,
+    /// Ce qu'on génère.
+    pub usage: UsageGeneration,
+    /// Où en est la génération.
+    pub etape: EtapeGeneration,
+    /// Phrase du fournisseur, s'il en donne une.
+    pub message: Option<String>,
+    /// Identifiant du fournisseur.
+    pub fournisseur: String,
+    /// Nom à afficher.
+    pub nom_fournisseur: String,
+    /// Identifiant du modèle.
+    pub modele: String,
+    /// Nom à afficher.
+    pub nom_modele: String,
+}
+
+/// Comment une génération s'est terminée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum IssueGeneration {
+    /// Le fichier est dans le projet.
+    Reussie,
+    /// Le fournisseur a échoué.
+    Echouee,
+    /// La personne a arrêté.
+    Annulee,
+}
+
+/// Fin d'une génération (`generation:fin`) : la carte d'avancement se ferme.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct PayloadGenerationFin {
+    /// Chemin relatif du projet.
+    pub projet: String,
+    /// Ce qu'on générait.
+    pub usage: UsageGeneration,
+    /// Comment ça s'est passé.
+    pub issue: IssueGeneration,
+    /// Le fichier, relatif au projet (`sources/genere/…`), si réussie.
+    pub fichier: Option<String>,
+    /// Ce qui a été compté si réussie, ou la raison de l'échec.
+    pub message: Option<String>,
+    /// Identifiant du fournisseur.
+    pub fournisseur: String,
+    /// Nom à afficher.
+    pub nom_fournisseur: String,
+    /// Identifiant du modèle.
+    pub modele: String,
+    /// Nom à afficher.
+    pub nom_modele: String,
+}
+
 /// Où en est l'installation de l'adaptateur de l'agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[serde(rename_all = "snake_case")]
@@ -182,7 +281,7 @@ pub enum Sortie {
     /// `agent:evenement`.
     Evenement(PayloadEvenement),
     /// `agent:carte`.
-    Carte(PayloadCarte),
+    Carte(Box<PayloadCarte>),
     /// `agent:carte_retiree`.
     CarteRetiree(PayloadCarteRetiree),
     /// `agent:fin`.
@@ -195,6 +294,10 @@ pub enum Sortie {
     Installation(PayloadInstallation),
     /// `apercu:afficher`.
     Afficher(PayloadAfficher),
+    /// `generation:avancement`.
+    Generation(PayloadGeneration),
+    /// `generation:fin`.
+    GenerationFin(PayloadGenerationFin),
 }
 
 impl Sortie {
@@ -209,6 +312,8 @@ impl Sortie {
             Self::AccordeSeul(_) => "agent:accorde_seul",
             Self::Installation(_) => "agent:installation",
             Self::Afficher(_) => "apercu:afficher",
+            Self::Generation(_) => "generation:avancement",
+            Self::GenerationFin(_) => "generation:fin",
         }
     }
 }
@@ -401,6 +506,10 @@ struct Commun {
     moteur: Mutex<Option<MoteurRendu>>,
     /// Les sources : les outils `transcrire` et `transcription_lire` passent par lui.
     sources: Mutex<Option<MoteurSources>>,
+    /// Le catalogue des fournisseurs et le journal des coûts de l'app : l'outil `generer` en dépend.
+    fournisseurs: Mutex<Option<EtatFournisseurs>>,
+    /// Le SDK de génération : préparé à la demande quand `generer` le trouve absent.
+    outils_generation: Mutex<Option<OutilsGeneration>>,
     projets: Mutex<HashMap<String, Arc<ProjetEtat>>>,
     compteur: AtomicU64,
     /// Début de l'app en millisecondes : rend les identifiants de cartes uniques d'un lancement à l'autre.
@@ -499,10 +608,10 @@ impl ProjetEtat {
                 reponse,
             },
         );
-        self.emettre(Sortie::Carte(PayloadCarte {
+        self.emettre(Sortie::Carte(Box::new(PayloadCarte {
             projet: self.cle.clone(),
             carte,
-        }));
+        })));
         attente.await.ok().flatten()
     }
 
@@ -584,6 +693,7 @@ impl ProjetEtat {
             | AppelOutil::Rendre(_)
             | AppelOutil::Transcrire(_)
             | AppelOutil::TranscriptionLire(_)
+            | AppelOutil::Generer(_)
                 if self.session_de_marque =>
             {
                 Err(PAS_DE_PROJET.to_string())
@@ -591,6 +701,8 @@ impl ProjetEtat {
             AppelOutil::ApercuAfficher(demande) => self.apercu_afficher(&demande),
             AppelOutil::Rendre(demande) => self.rendre(demande).await,
             AppelOutil::Transcrire(d) => self.transcrire(&d.source).await,
+            AppelOutil::FournisseursLire(usage) => self.fournisseurs_lire(usage),
+            AppelOutil::Generer(d) => self.generer(d).await,
             AppelOutil::MarqueLire => self.marque_lire(),
             AppelOutil::MarqueProposer(p) => self.marque_proposer(p).await,
             AppelOutil::RegleProposer(d) => self.regle_proposer(d).await,
@@ -598,6 +710,356 @@ impl ProjetEtat {
                 match lire_transcription(&self.dossier, &d.source) {
                     Ok(t) => Ok(champ_mcp::formater_lecture(&d.source, &t, &d)),
                     Err(e) => Err(self.pas_prete(&d.source, e)),
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------ Fournisseurs
+
+    fn etat_fournisseurs(&self) -> Result<EtatFournisseurs, String> {
+        verrou(&self.commun.fournisseurs)
+            .clone()
+            .ok_or_else(|| "Les fournisseurs ne sont pas disponibles pour le moment.".to_string())
+    }
+
+    /// La voix de la marque du projet (ou de la marque d'une session de marque), s'il y en a une.
+    fn voix_de_la_marque(&self) -> Option<champ_core::marques::Voix> {
+        let dossier = if self.session_de_marque {
+            Some(self.dossier.clone())
+        } else {
+            let nom = projet::lire(&self.dossier).ok()?.marque?;
+            dossier_marque_du_projet(&self.dossier, &nom)
+        };
+        marques::lire(dossier?).ok()?.voix
+    }
+
+    /// `fournisseurs_lire` : la voie gratuite, les modèles avec leur prix, la présence d'une clé (jamais la
+    /// clé) et le budget.
+    fn fournisseurs_lire(&self, usage: Option<UsageGeneration>) -> Result<String, String> {
+        let etat = self.etat_fournisseurs()?;
+        let catalogue = etat.catalogue();
+        let presentes = generation::cles_presentes(&catalogue)?;
+        let (preferences, avec_projet) = if self.session_de_marque {
+            (Default::default(), false)
+        } else {
+            let p = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+            (p.fournisseurs_preferes, true)
+        };
+        let budget = etat.budget(avec_projet.then_some(self.dossier.as_path()));
+        Ok(generation::texte_lire(
+            &catalogue,
+            &presentes,
+            usage,
+            &preferences,
+            self.voix_de_la_marque().as_ref(),
+            &budget,
+            avec_projet,
+        ))
+    }
+
+    /// `generer` : choisit le modèle, montre le prix (toujours pour du payant), attend la fin de la
+    /// génération et range le fichier dans `sources/genere/`.
+    async fn generer(self: &Arc<Self>, demande: DemandeGenerer) -> Result<String, String> {
+        let fournisseurs = self.etat_fournisseurs()?;
+        let catalogue = fournisseurs.catalogue();
+        let mut presentes = generation::cles_presentes(&catalogue)?;
+        let projet = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
+        let voix_marque = self.voix_de_la_marque();
+        let ctx = Contexte {
+            dossier: &self.dossier,
+            voix_marque: voix_marque.as_ref(),
+        };
+        let usage = demande.usage;
+        let preference = projet
+            .fournisseurs_preferes
+            .get(generation::usage_de(usage).nom())
+            .cloned();
+        let mut d = demande;
+        // Dit à l'agent qu'une clé vient d'être ajoutée (sans jamais la lui montrer).
+        let mut prefixe = String::new();
+
+        // 1. Le modèle, ou la clé qui manque.
+        let retenu = match generation::choisir(
+            &catalogue,
+            &d,
+            preference.as_deref(),
+            &presentes,
+            &ctx,
+        )? {
+            Choix::Retenu(r) => *r,
+            Choix::CleManquante(options) => {
+                let carte = CarteCleManquante {
+                    usage,
+                    texte: d.texte.clone(),
+                    options: options.clone(),
+                };
+                let id = match self.demander(ContenuCarte::CleManquante(carte)).await {
+                    Some(ReponseCarte::CleManquante(r)) => match r.fournisseur {
+                        None => return Ok(texte_faire_sans()),
+                        Some(id) => id,
+                    },
+                    _ => return Err(ANNULE.to_string()),
+                };
+                let Some(option) = options.iter().find(|o| o.fournisseur == id) else {
+                    return Err(format!(
+                        "« {id} » ne fait pas partie des fournisseurs proposés à la personne."
+                    ));
+                };
+                // La clé vient de l'interface : on vérifie qu'elle est bien dans le coffre.
+                if !champ_secrets::presente(&id).map_err(|e| e.to_string())? {
+                    return Err(format!(
+                        "La clé de {} n'est pas dans le coffre : la personne ne l'a pas enregistrée. \
+                         Ne redemande pas, propose la voie gratuite.",
+                        option.nom
+                    ));
+                }
+                prefixe = format!("Clé ajoutée pour {}. ", option.nom);
+                presentes.insert(id.clone());
+                d.fournisseur = Some(id);
+                d.modele = Some(option.modele.clone());
+                match generation::choisir(&catalogue, &d, preference.as_deref(), &presentes, &ctx)?
+                {
+                    Choix::Retenu(r) => *r,
+                    Choix::CleManquante(_) => {
+                        return Err("La clé ajoutée ne correspond à aucun modèle utilisable.".into())
+                    }
+                }
+            }
+        };
+        let mut retenu = retenu;
+
+        // 2. Le budget : les plafonds sont relus à chaque tour (la personne peut les relever dans la carte).
+        let (apres, budget) = match self
+            .controler_budget(&fournisseurs, &retenu, &d, &prefixe)
+            .await?
+        {
+            Ok(r) => r,
+            Err(texte) => return Ok(texte),
+        };
+
+        // 3. Le prix avant le clic : toujours pour du payant ; pour du gratuit, selon l'autonomie.
+        let autonomie = projet::lire(&self.dossier)
+            .map(|p| p.autonomie)
+            .unwrap_or(Autonomie::DemandeTout);
+        if retenu.devis.montant > Montant::ZERO || autonomie == Autonomie::DemandeTout {
+            let carte = CarteCout {
+                usage,
+                texte: d.texte.clone(),
+                raison: d.raison.clone(),
+                fournisseur: retenu.fournisseur.id.clone(),
+                nom_fournisseur: retenu.fournisseur.nom.clone(),
+                modele: retenu.modele.id.clone(),
+                nom_modele: retenu.modele.nom.clone(),
+                devis: retenu.devis.montant,
+                detail: retenu.devis.detail.clone(),
+                apres,
+                plafond_mensuel: budget.plafond_mensuel,
+                plafond_projet: budget.plafond_projet,
+                duree_s: retenu.duree_s,
+                voix: retenu.voix.clone(),
+                note: retenu.note.clone(),
+                son: retenu.son,
+                devis_autre: retenu.devis_autre.as_ref().map(|x| x.montant),
+                detail_autre: retenu.devis_autre.as_ref().map(|x| x.detail.clone()),
+            };
+            match self.demander(ContenuCarte::Cout(carte)).await {
+                Some(ReponseCarte::Cout(r)) if r.generer => {
+                    // La personne a basculé avec / sans son : nouveau devis, et le budget est recontrôlé.
+                    if let Some(son) = r.son.filter(|s| *s != retenu.son) {
+                        retenu = generation::avec_son(&retenu, &d, son)?;
+                        if let Err(texte) = self
+                            .controler_budget(&fournisseurs, &retenu, &d, &prefixe)
+                            .await?
+                        {
+                            return Ok(texte);
+                        }
+                    }
+                }
+                Some(ReponseCarte::Cout(r)) => {
+                    // Refus : le prix refusé est celui que la personne avait sous les yeux.
+                    let (devis, detail) = match (r.son, &retenu.devis_autre) {
+                        (Some(son), Some(autre)) if son != retenu.son => {
+                            (autre.montant, autre.detail.clone())
+                        }
+                        _ => (retenu.devis.montant, retenu.devis.detail.clone()),
+                    };
+                    return Ok(format!("{prefixe}{}", texte_refus(devis, &detail)));
+                }
+                _ => return Err(ANNULE.to_string()),
+            }
+        }
+
+        // 4. La génération, dans un fil à part : elle écrit le fichier, la fiche et les journaux même si
+        // l'attente est abandonnée. L'arrêt du tour (ou la fermeture) l'arrête.
+        let destination = generation::destination(&self.dossier, &d, OffsetDateTime::now_utc());
+        let annulation = Annulation::new();
+        let _arret = ArretDeLaGeneration(annulation.clone());
+        let commun = self.commun.clone();
+        let cle = self.cle.clone();
+        let dossier = self.dossier.clone();
+        let journal = fournisseurs.journal().clone();
+        let sources = verrou(&self.commun.sources).clone();
+        let outils = verrou(&self.commun.outils_generation).clone();
+        let travail = retenu.clone();
+        let brute = d.clone();
+        let annulation_fil = annulation.clone();
+        let mut tache = tauri::async_runtime::spawn_blocking(move || {
+            let emettre = |s: Sortie| (commun.emettre)(s);
+            let r = &travail;
+            let (fournisseur, nom_fournisseur) =
+                (r.fournisseur.id.clone(), r.fournisseur.nom.clone());
+            let (modele, nom_modele) = (r.modele.id.clone(), r.modele.nom.clone());
+            let avancement = |etape: EtapeGeneration, message: Option<String>| {
+                Sortie::Generation(PayloadGeneration {
+                    projet: cle.clone(),
+                    usage,
+                    etape,
+                    message,
+                    fournisseur: fournisseur.clone(),
+                    nom_fournisseur: nom_fournisseur.clone(),
+                    modele: modele.clone(),
+                    nom_modele: nom_modele.clone(),
+                })
+            };
+            emettre(avancement(EtapeGeneration::Depart, None));
+            let mut suivi = |a: Avancement| {
+                let etape = match a.etape {
+                    EtapeFournisseur::EnFile { position } => EtapeGeneration::EnFile { position },
+                    EtapeFournisseur::EnCours { pourcent } => EtapeGeneration::EnCours { pourcent },
+                    EtapeFournisseur::Telechargement => EtapeGeneration::Telechargement,
+                };
+                emettre(avancement(etape, a.message));
+            };
+            let preparer = || {
+                let Some(o) = &outils else {
+                    return Err("la préparation des outils n'est pas branchée".to_string());
+                };
+                emettre(avancement(
+                    EtapeGeneration::Depart,
+                    Some("Préparation des outils de génération (une seule fois)…".into()),
+                ));
+                o.assurer_bloquant()
+            };
+            let issue = generation::executer(
+                &Execution {
+                    dossier: &dossier,
+                    cle_projet: &cle,
+                    usage,
+                    brute: &brute,
+                    retenu: r,
+                    destination: &destination,
+                    journal: &journal,
+                    annulation: &annulation_fil,
+                },
+                &mut suivi,
+                Some(&preparer),
+            );
+            let (issue_payload, fichier, message) = match &issue {
+                Issue::Reussie { rel, montant } => (
+                    IssueGeneration::Reussie,
+                    Some(rel.clone()),
+                    Some(montant.texte()),
+                ),
+                Issue::Annulee => (IssueGeneration::Annulee, None, None),
+                Issue::Echouee(m) => (IssueGeneration::Echouee, None, Some(m.clone())),
+            };
+            emettre(Sortie::GenerationFin(PayloadGenerationFin {
+                projet: cle.clone(),
+                usage,
+                issue: issue_payload,
+                fichier,
+                message,
+                fournisseur: fournisseur.clone(),
+                nom_fournisseur: nom_fournisseur.clone(),
+                modele: modele.clone(),
+                nom_modele: nom_modele.clone(),
+            }));
+            // Le fichier est une source comme une autre : proxy, sonde, transcription.
+            if matches!(issue, Issue::Reussie { .. }) {
+                if let Some(m) = &sources {
+                    m.reprendre(&cle, &dossier);
+                }
+            }
+            issue
+        });
+        let issue = loop {
+            tokio::select! {
+                fini = &mut tache => break fini.map_err(|e| format!("La génération s'est arrêtée sans résultat : {e}"))?,
+                () = tokio::time::sleep(Duration::from_millis(150)) => {
+                    // L'arrêt du tour arrête la génération ; l'attente continue jusqu'à son retour.
+                    if self.annulation.load(Ordering::SeqCst) || self.ferme.load(Ordering::SeqCst) {
+                        annulation.annuler();
+                    }
+                }
+            }
+        };
+        match issue {
+            Issue::Reussie { rel, montant } => Ok(format!(
+                "{prefixe}{}",
+                texte_reussite(
+                    &rel,
+                    montant,
+                    &format!("{} ({})", retenu.modele.nom, retenu.fournisseur.nom),
+                    (retenu.modele.usage == champ_providers::Usage::Video).then_some(retenu.son),
+                )
+            )),
+            Issue::Annulee => Ok(format!("{prefixe}{}", texte_annulee())),
+            Issue::Echouee(message) => Err(texte_echec(&message)),
+        }
+    }
+
+    /// Contrôle le budget pour ce modèle. `Ok(Ok(..))` : c'est permis ; `Ok(Err(texte))` : bloqué, `texte` est la
+    /// réponse à rendre à l'agent ; `Err` : tour annulé. Si un plafond serait dépassé, la carte `Plafond` laisse
+    /// la personne le relever (les plafonds sont relus à chaque tour).
+    async fn controler_budget(
+        self: &Arc<Self>,
+        fournisseurs: &EtatFournisseurs,
+        retenu: &generation::Retenu,
+        d: &DemandeGenerer,
+        prefixe: &str,
+    ) -> Result<Result<(champ_core::budget::Apres, generation::Budget), String>, String> {
+        let devis = retenu.devis.montant;
+        let mut relevages = 0;
+        loop {
+            let b = fournisseurs.budget(Some(&self.dossier));
+            match controler(
+                devis,
+                b.depense_projet,
+                b.plafond_projet,
+                b.depense_mois,
+                b.plafond_mensuel,
+            ) {
+                Ok(apres) => return Ok(Ok((apres, b))),
+                Err(blocage) => {
+                    relevages += 1;
+                    if relevages > 5 {
+                        return Ok(Err(format!("{prefixe}{}", texte_bloque(&blocage.texte()))));
+                    }
+                    let carte = CartePlafond {
+                        blocage,
+                        message: blocage.texte(),
+                        usage: d.usage,
+                        texte: d.texte.clone(),
+                        raison: d.raison.clone(),
+                        fournisseur: retenu.fournisseur.id.clone(),
+                        nom_fournisseur: retenu.fournisseur.nom.clone(),
+                        modele: retenu.modele.id.clone(),
+                        nom_modele: retenu.modele.nom.clone(),
+                        devis,
+                        detail: retenu.devis.detail.clone(),
+                        depense_projet: b.depense_projet,
+                        depense_mois: b.depense_mois,
+                        plafond_projet: b.plafond_projet,
+                        plafond_mensuel: b.plafond_mensuel,
+                    };
+                    match self.demander(ContenuCarte::Plafond(carte)).await {
+                        Some(ReponseCarte::Plafond(r)) if r.releve => {}
+                        Some(ReponseCarte::Plafond(_)) => {
+                            return Ok(Err(format!("{prefixe}{}", texte_bloque(&blocage.texte()))))
+                        }
+                        _ => return Err(ANNULE.to_string()),
+                    }
                 }
             }
         }
@@ -1238,6 +1700,8 @@ impl EtatAgents {
                 fournisseur: Mutex::new(None),
                 moteur: Mutex::new(None),
                 sources: Mutex::new(None),
+                fournisseurs: Mutex::new(None),
+                outils_generation: Mutex::new(None),
                 projets: Mutex::new(HashMap::new()),
                 compteur: AtomicU64::new(0),
                 depart,
@@ -1261,7 +1725,18 @@ impl EtatAgents {
         *verrou(&self.commun.moteur) = Some(moteur);
     }
 
-    /// Branche le moteur des sources : sans lui, `transcrire` ne lit que les transcriptions déjà faites.
+    /// Branche le catalogue des fournisseurs : sans lui, `generer` répond qu'il n'est pas disponible.
+    pub fn fixer_fournisseurs(&self, fournisseurs: EtatFournisseurs) {
+        *verrou(&self.commun.fournisseurs) = Some(fournisseurs);
+    }
+
+    /// Branche la préparation des outils de génération (SDK) : sans elle, `generer` échoue si le SDK manque.
+    pub fn fixer_outils_generation(&self, outils: OutilsGeneration) {
+        *verrou(&self.commun.outils_generation) = Some(outils);
+    }
+
+    /// Branche le moteur des sources : sans lui, `transcrire` ne lit que les transcriptions déjà faites ;
+    /// un fichier généré y est pris en charge (proxy, transcription).
     pub fn fixer_sources(&self, sources: MoteurSources) {
         *verrou(&self.commun.sources) = Some(sources);
     }
@@ -1482,6 +1957,16 @@ impl EtatAgents {
                 }
             }
         }
+    }
+}
+
+/// Arrête la génération si l'attente de l'outil `generer` est abandonnée (tour annulé, session fermée).
+/// Sans effet une fois la génération finie.
+struct ArretDeLaGeneration(Annulation);
+
+impl Drop for ArretDeLaGeneration {
+    fn drop(&mut self) {
+        self.0.annuler();
     }
 }
 
@@ -2027,19 +2512,25 @@ mod tests {
     }
 
     fn etat_de_test(dossier: &Path) -> Arc<ProjetEtat> {
+        etat_de_test_avec(dossier, Arc::new(|_| {}))
+    }
+
+    pub(crate) fn etat_de_test_avec(dossier: &Path, emettre: Emetteur) -> Arc<ProjetEtat> {
         let (detection, _) = watch::channel(None);
         let commun = Arc::new(Commun {
             config: ConfigAgents {
                 programme_mcp: PathBuf::new(),
                 dossier_adaptateurs: PathBuf::new(),
             },
-            emettre: Arc::new(|_| {}),
+            emettre,
             detection,
             prefere: Mutex::new(None),
             commande_fixee: Mutex::new(None),
             fournisseur: Mutex::new(None),
             moteur: Mutex::new(None),
             sources: Mutex::new(None),
+            fournisseurs: Mutex::new(None),
+            outils_generation: Mutex::new(None),
             projets: Mutex::new(HashMap::new()),
             compteur: AtomicU64::new(0),
             depart: 0,
@@ -2107,3 +2598,7 @@ mod tests {
         assert_eq!(Sortie::Afficher(p).nom(), "apercu:afficher");
     }
 }
+
+#[cfg(test)]
+#[path = "sessions_generer_tests.rs"]
+mod tests_generer;

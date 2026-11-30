@@ -1,0 +1,24 @@
+# Prix relevés le 2026-11-30 sur https://openrouter.ai/google/gemini-3.1-flash-image : 0,50 $ le million de
+# jetons en entrée et 60 $ (Google AI Studio, Vertex) à 66 $ (autre Vertex) le million de jetons d'image
+# en sortie. Une image 1K vaut 1 120 jetons : 0,067 $ à 0,074 $. OpenRouter n'affiche pas de prix par
+# image : on arrondit vers le haut au prix le plus haut, plus l'entrée.
+nom = "OpenRouter"
+description = "Une clé pour beaucoup de modèles d'image. Ici : Gemini Flash Image."
+site = "https://openrouter.ai"
+protocole = "ai-sdk"
+paquet = "openrouter"
+adresse_base = "https://openrouter.ai"
+prix_verifies_le = "2026-11-30"
+
+[cle]
+libelle = "Clé API OpenRouter"
+lien = "https://openrouter.ai/settings/keys"
+aide = "Créez une clé (elle commence par sk-or-) et ajoutez du crédit sur votre compte."
+
+[[modeles]]
+id = "google/gemini-3.1-flash-image"
+nom = "Gemini Flash Image"
+description = "Visuels et personnages dans la DA de la marque, avec images de référence."
+usage = "image"
+prix = { regle = "par_image", dollars = 0.075 }
+parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }

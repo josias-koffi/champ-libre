@@ -5,9 +5,14 @@ import type {
   EvenementAgent,
   FinDeTour,
   GenreAction,
+  PayloadGeneration,
+  PayloadGenerationFin,
+  PayloadPreparationGeneration,
   ReponseCarte,
   StatutAgent,
 } from '../../../types'
+
+import type { VueGeneration } from '../cartes/CarteGeneration'
 
 export type EtatCarteFil = 'en_attente' | 'repondue' | 'expiree'
 
@@ -26,7 +31,20 @@ export type Ligne =
     }
   | { sorte: 'plan'; cle: string; entrees: EntreePlan[] }
   | { sorte: 'accorde_seul'; cle: string; titre: string }
-  | { sorte: 'carte'; cle: string; carte: Carte; etat: EtatCarteFil; reponse: ReponseCarte | null }
+  | {
+      sorte: 'carte'
+      cle: string
+      carte: Carte
+      etat: EtatCarteFil
+      reponse: ReponseCarte | null
+    }
+  | ({ sorte: 'generation'; cle: string } & VueGeneration)
+  | {
+      sorte: 'preparation'
+      cle: string
+      etape: PayloadPreparationGeneration['etape']
+      message: string
+    }
   | { sorte: 'fin'; cle: string; fin: FinDeTour }
   | { sorte: 'erreur'; cle: string; message: string }
 
@@ -48,13 +66,24 @@ export function depuisHistorique(entrees: EntreeDiscussion[]): Fil {
   for (const { contenu: c } of entrees) {
     switch (c.type) {
       case 'personne':
-        fil = ajouter(fil, { sorte: 'personne', texte: c.texte, fichiers: c.fichiers ?? [] })
+        fil = ajouter(fil, {
+          sorte: 'personne',
+          texte: c.texte,
+          fichiers: c.fichiers ?? [],
+        })
         break
       case 'agent':
         fil = ajouter(fil, { sorte: 'agent', texte: c.texte })
         break
       case 'outil':
-        fil = ajouter(fil, { sorte: 'outil', id: c.id, titre: c.titre, genre: c.genre, statut: c.statut, sortie: null })
+        fil = ajouter(fil, {
+          sorte: 'outil',
+          id: c.id,
+          titre: c.titre,
+          genre: c.genre,
+          statut: c.statut,
+          sortie: null,
+        })
         break
       case 'carte':
         fil = ajouter(fil, {
@@ -84,9 +113,17 @@ export function avecCartesEnAttente(fil: Fil, cartes: Carte[]): Fil {
   for (const carte of cartes) {
     const index = sortie.findIndex((l) => l.sorte === 'carte' && l.carte.id === carte.id)
     if (index >= 0) {
-      sortie = remplacer(sortie, index, { ...(sortie[index] as Extract<Ligne, { sorte: 'carte' }>), etat: 'en_attente' })
+      sortie = remplacer(sortie, index, {
+        ...(sortie[index] as Extract<Ligne, { sorte: 'carte' }>),
+        etat: 'en_attente',
+      })
     } else {
-      sortie = ajouter(sortie, { sorte: 'carte', carte, etat: 'en_attente', reponse: null })
+      sortie = ajouter(sortie, {
+        sorte: 'carte',
+        carte,
+        etat: 'en_attente',
+        reponse: null,
+      })
     }
   }
   return sortie
@@ -101,7 +138,10 @@ export function appliquerEvenement(fil: Fil, evt: EvenementAgent): Fil {
     case 'texte': {
       const dernier = fil[fil.length - 1]
       if (dernier?.sorte === 'agent') {
-        return remplacer(fil, fil.length - 1, { ...dernier, texte: dernier.texte + evt.morceau })
+        return remplacer(fil, fil.length - 1, {
+          ...dernier,
+          texte: dernier.texte + evt.morceau,
+        })
       }
       return ajouter(fil, { sorte: 'agent', texte: evt.morceau })
     }
@@ -112,9 +152,21 @@ export function appliquerEvenement(fil: Fil, evt: EvenementAgent): Fil {
       const index = fil.findIndex((l) => l.sorte === 'outil' && l.id === evt.id)
       if (index >= 0) {
         const l = fil[index] as Extract<Ligne, { sorte: 'outil' }>
-        return remplacer(fil, index, { ...l, titre: evt.titre, genre: evt.genre, statut: evt.statut })
+        return remplacer(fil, index, {
+          ...l,
+          titre: evt.titre,
+          genre: evt.genre,
+          statut: evt.statut,
+        })
       }
-      return ajouter(fil, { sorte: 'outil', id: evt.id, titre: evt.titre, genre: evt.genre, statut: evt.statut, sortie: null })
+      return ajouter(fil, {
+        sorte: 'outil',
+        id: evt.id,
+        titre: evt.titre,
+        genre: evt.genre,
+        statut: evt.statut,
+        sortie: null,
+      })
     }
     case 'outil_maj': {
       const index = fil.findIndex((l) => l.sorte === 'outil' && l.id === evt.id)
@@ -131,7 +183,10 @@ export function appliquerEvenement(fil: Fil, evt: EvenementAgent): Fil {
       // Le plan de l'agent se met à jour sur place tant que le tour dure.
       const index = findLastIndex(fil, (l) => l.sorte === 'plan')
       if (index >= 0 && !fil.slice(index + 1).some((l) => l.sorte === 'personne')) {
-        return remplacer(fil, index, { ...(fil[index] as Extract<Ligne, { sorte: 'plan' }>), entrees: evt.entrees })
+        return remplacer(fil, index, {
+          ...(fil[index] as Extract<Ligne, { sorte: 'plan' }>),
+          entrees: evt.entrees,
+        })
       }
       return ajouter(fil, { sorte: 'plan', entrees: evt.entrees })
     }
@@ -149,7 +204,12 @@ function findLastIndex<T>(liste: T[], pred: (t: T) => boolean): number {
 
 export function ajouterCarte(fil: Fil, carte: Carte): Fil {
   if (fil.some((l) => l.sorte === 'carte' && l.carte.id === carte.id)) return fil
-  return ajouter(fil, { sorte: 'carte', carte, etat: 'en_attente', reponse: null })
+  return ajouter(fil, {
+    sorte: 'carte',
+    carte,
+    etat: 'en_attente',
+    reponse: null,
+  })
 }
 
 function changerCarte(fil: Fil, id: string, f: (l: Extract<Ligne, { sorte: 'carte' }>) => Ligne): Fil {
@@ -167,7 +227,73 @@ export function reponduCarte(fil: Fil, id: string, reponse: ReponseCarte): Fil {
 
 /** Retour en arrière quand `agent_repondre` échoue. */
 export function annulerReponse(fil: Fil, id: string): Fil {
-  return changerCarte(fil, id, (l) => ({ ...l, etat: 'en_attente', reponse: null }))
+  return changerCarte(fil, id, (l) => ({
+    ...l,
+    etat: 'en_attente',
+    reponse: null,
+  }))
+}
+
+function derniereGenerationEnCours(fil: Fil, usage: string): number {
+  return findLastIndex(fil, (l) => l.sorte === 'generation' && l.fin === null && l.usage === usage)
+}
+
+/** `generation:avancement` : la carte de la génération en cours se met à jour, sinon elle apparaît. */
+export function avancerGeneration(fil: Fil, p: PayloadGeneration): Fil {
+  const vue: VueGeneration = {
+    usage: p.usage,
+    etape: p.etape,
+    message: p.message,
+    nom_fournisseur: p.nom_fournisseur,
+    nom_modele: p.nom_modele,
+    fin: null,
+  }
+  const index = derniereGenerationEnCours(fil, p.usage)
+  if (index >= 0)
+    return remplacer(fil, index, {
+      ...vue,
+      sorte: 'generation',
+      cle: fil[index].cle,
+    })
+  return ajouter(fil, { ...vue, sorte: 'generation' })
+}
+
+/** `generation:fin` : la carte se fige sur l'issue. */
+export function finirGeneration(fil: Fil, p: PayloadGenerationFin): Fil {
+  const fin = { issue: p.issue, fichier: p.fichier, message: p.message }
+  const index = derniereGenerationEnCours(fil, p.usage)
+  if (index >= 0) {
+    const l = fil[index] as Extract<Ligne, { sorte: 'generation' }>
+    return remplacer(fil, index, { ...l, fin })
+  }
+  return ajouter(fil, {
+    sorte: 'generation',
+    usage: p.usage,
+    etape: { type: 'depart' },
+    message: null,
+    nom_fournisseur: p.nom_fournisseur,
+    nom_modele: p.nom_modele,
+    fin,
+  })
+}
+
+/** `generation:preparation` : une ligne, mise à jour jusqu'à « prêt » ou « échec ». */
+export function preparerGeneration(fil: Fil, p: PayloadPreparationGeneration): Fil {
+  const index = findLastIndex(fil, (l) => l.sorte === 'preparation' && l.etape === 'installation')
+  if (index >= 0)
+    return remplacer(fil, index, {
+      sorte: 'preparation',
+      cle: fil[index].cle,
+      etape: p.etape,
+      message: p.message,
+    })
+  // Un « prêt » sans préparation montrée avant n'apprend rien.
+  if (p.etape === 'pret') return fil
+  return ajouter(fil, {
+    sorte: 'preparation',
+    etape: p.etape,
+    message: p.message,
+  })
 }
 
 export function ajouterAccordeSeul(fil: Fil, titre: string): Fil {
@@ -193,7 +319,11 @@ export const PHRASES_FIN: Record<Exclude<FinDeTour, 'termine'>, string> = {
 export type LigneAction = Extract<Ligne, { sorte: 'outil' | 'plan' | 'accorde_seul' }>
 
 /** Une suite continue d'actions de l'agent (outils, plan, « accordé seul »), montrée repliée en une ligne. */
-export type GroupeActions = { sorte: 'actions'; cle: string; lignes: LigneAction[] }
+export type GroupeActions = {
+  sorte: 'actions'
+  cle: string
+  lignes: LigneAction[]
+}
 export type ElementFil = Ligne | GroupeActions
 
 function estAction(l: Ligne): l is LigneAction {
@@ -216,7 +346,11 @@ export function regrouperActions(fil: Fil): ElementFil[] {
 }
 
 /** Ce que la ligne repliée dit : « 4 actions · 1 échec », « 2 actions · en cours… ». */
-export function resumeActions(lignes: LigneAction[]): { texte: string; enCours: boolean; echecs: number } {
+export function resumeActions(lignes: LigneAction[]): {
+  texte: string
+  enCours: boolean
+  echecs: number
+} {
   // Le plan de l'agent compte pour une action, comme un outil ; ses étapes comptent pour l'état.
   const statuts = lignes.flatMap((l) =>
     l.sorte === 'outil' ? [l.statut] : l.sorte === 'plan' ? l.entrees.map((e) => e.statut) : [],

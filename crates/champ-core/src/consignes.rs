@@ -23,7 +23,7 @@ const FICHIER_GUIDE_HYPERFRAMES: &str = ".champ-libre/hyperframes.md";
 const FICHIER_SKILL_HYPERFRAMES: &str = ".claude/skills/hyperframes/SKILL.md";
 
 const DEBUT_MARQUEUR: &str = "<!-- champ-libre consignes v";
-const VERSION_MODELE: u32 = 3;
+const VERSION_MODELE: u32 = 4;
 const SEPARATEUR_EMPREINTE: &str = " · empreinte ";
 
 /// Ce qui s'est passé pour un fichier.
@@ -288,7 +288,35 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
-        assert!(MODELE_AGENTS.lines().count() <= 120);
+        assert!(MODELE_AGENTS.lines().count() <= 130);
+    }
+
+    #[test]
+    fn agents_md_explique_la_generation() {
+        for mot in [
+            "## Générer (image, vidéo, voix)",
+            "fournisseurs_lire",
+            "generer",
+            "voie gratuite",
+            "raison",
+            "sans insister",
+            "sources/genere/",
+            "../../sources/genere/",
+            "essai court",
+        ] {
+            assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
+        }
+        // Le fichier reste court : la section ne dépasse pas une quinzaine de lignes.
+        let section = MODELE_AGENTS
+            .split("## Générer (image, vidéo, voix)")
+            .nth(1)
+            .and_then(|s| s.split("\n## ").next())
+            .unwrap();
+        assert!(
+            section.lines().count() <= 16,
+            "{} lignes",
+            section.lines().count()
+        );
     }
 
     #[test]

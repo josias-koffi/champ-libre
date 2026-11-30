@@ -277,3 +277,63 @@ test('marque : projet rattaché, composition avec #ff0000, essai puis règle pro
     rmSync(d, { recursive: true, force: true });
   }
 });
+
+// ---------- Scénario `generer` ----------
+
+const GENERER = join(ici, 'scenarios', 'generer.json');
+
+test('generer : réussite, l’image générée est dans la composition', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [{ name: 'FAUX_MCP_JOURNAL', value: journal }];
+    const r = await jouer(GENERER, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'fournisseurs_lire', 'generer', 'apercu_afficher']);
+    assert.deepEqual(appels[1].arguments, { usage: 'image' });
+    assert.deepEqual(appels[2].arguments, {
+      usage: 'image',
+      texte: 'Bureau au lever du soleil, lumière chaude',
+      format: '16:9',
+      raison: "Plan d'ouverture",
+    });
+    const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+    assert.match(html, /<img id="image" class="clip" src="\.\.\/\.\.\/sources\/genere\/bureau\.png"/);
+    assert.match(html, /Bureau au lever du soleil/);
+    assert.match(html, /data-composition-id="principal"[^>]*data-width="1920" data-height="1080"/);
+    assert.match(html, /window\.__timelines = window\.__timelines \|\| \{\};/);
+    assert.match(html, /window\.__timelines\["principal"\] = tl;/);
+    assert.doesNotMatch(html, /\{\{|\}\}/);
+    assert.match(r.texte, /voie gratuite|sans rien payer/);
+    assert.match(r.texte, /L'image est dans la composition/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('generer : refus, plafond ou échec, titre seul sur fond uni et le dit', async () => {
+  const reponses = [
+    'La personne a vu le prix (0,03 $, 1 image à 0,03 $) et a préféré ne pas payer : rien n\'a été généré ni dépensé.',
+    'Aucune clé n\'est enregistrée pour ce fournisseur et la personne a choisi de faire sans : rien n\'a été généré ni dépensé.',
+    'Génération bloquée : le plafond mensuel est atteint. Rien n\'a été dépensé.',
+    'La génération a échoué : modèle indisponible. Aucun fichier n\'a été ajouté.',
+  ];
+  for (const reponse of reponses) {
+    const d = dossierTemp();
+    try {
+      const env = [{ name: 'FAUX_MCP_GENERER', value: reponse }];
+      const r = await jouer(GENERER, d, env);
+      assert.equal(r.reponse.result.stopReason, 'end_turn');
+      const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+      assert.doesNotMatch(html, /<img|sources\/genere/);
+      assert.match(html, /<div id="titre" class="clip"/);
+      assert.match(html, /window\.__timelines\["principal"\] = tl;/);
+      assert.doesNotMatch(html, /\{\{|\}\}/);
+      assert.match(r.texte, /Pas d'image générée : je suis passé à la voie gratuite/);
+      assert.doesNotMatch(r.texte, /L'image est dans la composition/);
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+});

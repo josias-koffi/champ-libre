@@ -1,0 +1,140 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde le projet. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "fournisseurs_lire",
+          "arguments": {
+            "usage": "image"
+          }
+        }
+      },
+      {
+        "dire": "Je peux composer une image avec ce que tu as déjà et du texte animé, sans rien payer. Ou je peux générer une image d'ouverture : tu verras le prix avant que je l'appelle. Je commence par l'essai court d'une seule image. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "generer",
+          "arguments": {
+            "usage": "image",
+            "texte": "Bureau au lever du soleil, lumière chaude",
+            "format": "16:9",
+            "raison": "Plan d'ouverture"
+          }
+        }
+      },
+      {
+        "extraire": {
+          "regex": "(?<image>sources/genere/[\\w.-]+?\\.(?:png|jpe?g|webp))(?=[.\\s,;)]|$)"
+        }
+      },
+      {
+        "si": {
+          "present": "image"
+        },
+        "alors": [
+          {
+            "ecrire": {
+              "chemin": "scenes/16x9/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Plan d'ouverture</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; }",
+                "      #image { object-fit: cover; }",
+                "      #titre { display: flex; align-items: flex-end; padding: 0 96px 96px; box-sizing: border-box; color: #efe7dd; font: 700 96px/1.1 sans-serif; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"5\">",
+                "      <img id=\"image\" class=\"clip\" src=\"../../{{image}}\" data-start=\"0\" data-duration=\"5\" data-track-index=\"0\" />",
+                "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"5\" data-track-index=\"1\">Bureau au lever du soleil</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "apercu_afficher",
+              "arguments": {}
+            }
+          },
+          {
+            "dire": "L'image est dans la composition, avec le titre. Dis-moi si tu veux la changer."
+          }
+        ],
+        "sinon": [
+          {
+            "ecrire": {
+              "chemin": "scenes/16x9/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Plan d'ouverture</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; }",
+                "      #image { object-fit: cover; }",
+                "      #titre { display: flex; align-items: flex-end; padding: 0 96px 96px; box-sizing: border-box; color: #efe7dd; font: 700 96px/1.1 sans-serif; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"5\">",
+                "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"5\" data-track-index=\"1\">Bureau au lever du soleil</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "apercu_afficher",
+              "arguments": {}
+            }
+          },
+          {
+            "dire": "Pas d'image générée : je suis passé à la voie gratuite, un titre seul sur fond uni. Tu peux déposer une image à toi, je la mettrai à la place."
+          }
+        ]
+      }
+    ]
+  ]
+}

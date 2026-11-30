@@ -1,0 +1,36 @@
+[package]
+name = "champ-providers"
+description = "Fournisseurs de génération : fichiers de description, catalogue et devis avant appel."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Génère les types TypeScript (`cargo test`) dans `apps/desktop/ui/src/types`.
+ts = ["dep:ts-rs", "champ-core/ts"]
+# Expose `champ_providers::faux` (faux serveur local des trois protocoles) hors des tests de la crate.
+faux = []
+
+[dependencies]
+base64 = "0.22"
+champ-core = { path = "../champ-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = "1.2.3"
+# Même client HTTP que champ-render : bloquant, rustls.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }
+ts-rs = { version = "12", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+# Tests contre le vrai SDK (installé par `npm ci`) et le faux serveur : voir l'en-tête du fichier.
+[[test]]
+name = "sdk_faux"
+required-features = ["faux"]

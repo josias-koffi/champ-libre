@@ -9,6 +9,7 @@ import { joindre, reagirAEvenement } from './projet/evenements'
 import { Discussion } from './projet/discussion/Discussion'
 import { deuxDerniers } from './projet/format'
 import { IconeCoteACote, IconeOuvrir, IconePleinFond } from './projet/icones'
+import { MenuBudget } from './projet/MenuBudget'
 import { MenuAutonomie } from './projet/MenuAutonomie'
 import { MenuFormats } from './projet/MenuFormats'
 import { MenuMarque } from './projet/MenuMarque'
@@ -41,6 +42,8 @@ export type PropsProjet = {
   onDisparu: (message: string) => void
   /** Ouvre l'écran Marques (lien « Créer une marque » du menu) ; masqué s'il manque. */
   onOuvrirMarques?: () => void
+  /** Ouvre l'écran Réglages (lien du menu Budget) ; masqué s'il manque. */
+  onOuvrirReglages?: () => void
 }
 
 /** Format que remplit l'écran en plein fond : un autre format s'affiche en guide pointillé. */
@@ -54,7 +57,7 @@ function dernierSegment(chemin: string): string {
   return chemin.split('/').filter(Boolean).pop() ?? chemin
 }
 
-export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques }: PropsProjet) {
+export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDisparu, onOuvrirMarques, onOuvrirReglages }: PropsProjet) {
   const [projet, setProjet] = useState<DonneesProjet | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [format, setFormat] = useState<Format | null>(null)
@@ -429,6 +432,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
             onOuvrirMarques={onOuvrirMarques}
           />
           <MenuAutonomie valeur={autonomie} onChoisir={choisirAutonomie} />
+          <MenuBudget projet={chemin} onOuvrirReglages={onOuvrirReglages} />
           <div role="radiogroup" aria-label="Mise en page" className={styles.choixAffichage}>
             <button
               type="button"

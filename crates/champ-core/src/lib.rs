@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod autonomie;
+pub mod budget;
 pub mod consignes;
 pub mod controle;
 pub mod marque_fichiers;

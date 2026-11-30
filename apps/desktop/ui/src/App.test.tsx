@@ -56,6 +56,9 @@ function simuler(
       return { nom: 'Clip', formats: ['16:9'] }
     }
     if (commande === 'marques_lister') return []
+    if (commande === 'fournisseurs_lister') return { usages: [], avertissements: [], coffre_indisponible: null, dossier_fichiers: null }
+    if (commande === 'budget_lire') return { depense_mois: 0, plafond_mensuel: null, plafond_suggere: 30_000_000, projet: null }
+    if (commande === 'generation_etat') return { pret: true, en_preparation: false }
     if (commande === 'reglages_affichage_lire') return affichageSim
     throw new Error(`commande inconnue : ${commande}`)
   })
@@ -68,6 +71,20 @@ describe('App', () => {
     render(<App />)
     await u.click(await screen.findByRole('link', { name: 'Marques' }))
     expect(await screen.findByText('Pas encore de marque.')).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Projets' }))
+    expect(await screen.findByRole('button', { name: 'Nouveau projet' })).toBeInTheDocument()
+  })
+
+  it('Réglages : s’ouvre depuis Projets et depuis Marques, et revient', async () => {
+    const u = userEvent.setup()
+    simuler('/home/a/Documents/Champ Libre')
+    render(<App />)
+    await u.click(await screen.findByRole('link', { name: 'Réglages' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fournisseurs et clés' })).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Marques' }))
+    expect(await screen.findByText('Pas encore de marque.')).toBeInTheDocument()
+    await u.click(screen.getByRole('link', { name: 'Réglages' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Fournisseurs et clés' })).toBeInTheDocument()
     await u.click(screen.getByRole('link', { name: 'Projets' }))
     expect(await screen.findByRole('button', { name: 'Nouveau projet' })).toBeInTheDocument()
   })

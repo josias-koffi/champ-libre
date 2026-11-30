@@ -1,0 +1,144 @@
+# Prix relevés le 2026-11-30 sur https://fal.ai/pricing (tarif plat par seconde, par image ou par
+# millier de caractères). Paramètres relevés sur la page « API » de chaque modèle
+# (https://fal.ai/models/<id>/api). Les vidéos sont demandées sans son par défaut (`generate_audio = "{son}"`,
+# faux sauf demande contraire) et comptées au prix « sans son » : l'agent ajoute d'ordinaire sa propre voix et sa
+# musique. Les modèles qui savent faire le son déclarent `prix_avec_son` ; Hailuo 02 et Wan 2.2 n'en font pas.
+# MAGI (Sand.ai) n'est plus servi par fal (pages retirées, vérifié le 2026-11-30).
+nom = "fal"
+description = "Vidéo, image et voix avec une seule clé : Veo, Kling, Nano Banana, FLUX et voix Gemini."
+site = "https://fal.ai"
+protocole = "ai-sdk"
+paquet = "fal"
+adresse_base = "https://queue.fal.run"
+prix_verifies_le = "2026-11-30"
+
+[cle]
+libelle = "Clé API fal"
+lien = "https://fal.ai/dashboard/keys"
+aide = "Créez une clé de type API, copiez-la tout de suite : fal ne l'affiche qu'une fois."
+
+# ---- Vidéo ----
+
+[[modeles]]
+id = "fal-ai/veo3.1/fast"
+nom = "Veo 3.1 Fast"
+description = "Le Veo de Google, version rapide. Plans de 4, 6 ou 8 s, 720p, avec ou sans le son du modèle."
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.10 }   # sans son, 720p
+prix_avec_son = { regle = "par_seconde", dollars = 0.15 }   # avec son
+parametres = { duree_min_s = 4.0, duree_max_s = 8.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
+[modeles.options_fournisseur]
+resolution = "720p"
+generate_audio = "{son}"
+
+[[modeles]]
+id = "fal-ai/veo3.1/fast/image-to-video"
+nom = "Veo 3.1 Fast, depuis une image"
+description = "Anime une image de référence (obligatoire). Plans de 4, 6 ou 8 s, 720p, avec ou sans le son du modèle."
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.10 }   # sans son, 720p
+prix_avec_son = { regle = "par_seconde", dollars = 0.15 }   # avec son
+parametres = { duree_min_s = 4.0, duree_max_s = 8.0, durees = [4, 6, 8], formats = ["16:9", "9:16"] }
+[modeles.options_fournisseur]
+resolution = "720p"
+generate_audio = "{son}"
+
+[[modeles]]
+id = "fal-ai/kling-video/v3/pro/text-to-video"
+nom = "Kling 3 Pro"
+description = "Le plus abouti de la liste, plans de 3 à 15 s, avec ou sans le son du modèle."
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.112 }   # sans son
+prix_avec_son = { regle = "par_seconde", dollars = 0.168 }   # avec son
+parametres = { duree_min_s = 3.0, duree_max_s = 15.0, formats = ["16:9", "9:16", "1:1"] }
+[modeles.options_fournisseur]
+duration = "{duree}"   # le SDK écrit « 5s » ; Kling veut « 5 »
+generate_audio = "{son}"
+
+[[modeles]]
+id = "fal-ai/kling-video/v2.6/pro/text-to-video"
+nom = "Kling 2.6 Pro"
+description = "Moins cher, pour essayer vite. Plans de 5 ou 10 s, avec ou sans le son du modèle."
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.07 }   # sans son
+prix_avec_son = { regle = "par_seconde", dollars = 0.14 }   # avec son
+parametres = { duree_min_s = 5.0, duree_max_s = 10.0, durees = [5, 10], formats = ["16:9", "9:16", "1:1"] }
+[modeles.options_fournisseur]
+duration = "{duree}"   # seulement « 5 » ou « 10 »
+generate_audio = "{son}"
+
+[[modeles]]
+id = "fal-ai/minimax/hailuo-02/standard/text-to-video"
+nom = "Hailuo 02"
+description = "Le moins cher pour des plans de 6 ou 10 s en 768p. Vidéo seule, sans son (pas de son chez ce modèle)."
+usage = "video"
+prix = { regle = "par_seconde", dollars = 0.045 }   # 0,045 $/s
+parametres = { duree_min_s = 6.0, duree_max_s = 10.0, durees = [6, 10], formats = ["16:9"] }
+[modeles.options_fournisseur]
+duration = "{duree}"   # « 6 » ou « 10 »
+
+[[modeles]]
+id = "fal-ai/wan/v2.2-a14b/text-to-video"
+nom = "Wan 2.2, brouillon 480p"
+description = "Pour un brouillon très bon marché : un plan de 5 s en 480p, vidéo seule (pas de son chez ce modèle)."
+usage = "video"
+# 0,04 $ par seconde de vidéo en 480p, secondes comptées à 16 images/s : 81 images = 5,06 s, soit 0,2025 $.
+# 0,0405 $/s × 5 s donne ce même montant : le devis n'annonce jamais moins que le vrai coût.
+prix = { regle = "par_seconde", dollars = 0.0405 }
+parametres = { duree_min_s = 5.0, duree_max_s = 5.0, durees = [5], formats = ["16:9", "9:16"] }
+[modeles.options_fournisseur]
+num_frames = 81
+frames_per_second = 16
+resolution = "480p"
+
+# ---- Image ----
+
+[[modeles]]
+id = "fal-ai/nano-banana-2"
+nom = "Nano Banana 2"
+description = "Le Gemini Flash Image de Google, chez fal. Texte vers image, 1K."
+usage = "image"
+prix = { regle = "par_image", dollars = 0.08 }
+parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }
+[modeles.options_fournisseur]
+aspect_ratio = "{format}"
+outputFormat = "png"
+
+[[modeles]]
+id = "fal-ai/nano-banana-2/edit"
+nom = "Nano Banana 2, avec images de référence"
+description = "Part de vos images de référence pour garder le décor ou le personnage."
+usage = "image"
+prix = { regle = "par_image", dollars = 0.08 }
+parametres = { formats = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] }
+[modeles.options_fournisseur]
+aspect_ratio = "{format}"
+useMultipleImages = true   # plusieurs images de référence : champ image_urls
+
+# FLUX.2 [dev] : 0,012 $ le mégapixel. Le format 16:9 prédéfini fait moins d'un mégapixel : on arrondit à
+# 1 mégapixel par image. Le champ s'appelle image_size (valeurs prédéfinies, pas « 16:9 »), il est donc
+# fixé ici en 16:9 (le SDK écrit la même valeur quand le format demandé est 16:9).
+[[modeles]]
+id = "fal-ai/flux-2"
+nom = "FLUX.2 dev"
+description = "Image rapide et peu chère, toujours en 16:9."
+usage = "image"
+prix = { regle = "par_image", dollars = 0.012 }
+parametres = { formats = ["16:9"] }
+[modeles.options_fournisseur]
+image_size = "landscape_16_9"
+outputFormat = "png"
+
+# ---- Voix ----
+
+# Gemini 3.1 Flash TTS chez fal : 0,05 $ le millier de caractères. Mêmes voix que chez Google.
+[[modeles]]
+id = "fal-ai/gemini-3.1-flash-tts"
+nom = "Gemini 3.1 Flash TTS"
+description = "Voix naturelles de Gemini, dont « Algieba », avec la clé fal."
+usage = "voix"
+prix = { regle = "par_millier_caracteres", dollars = 0.05 }
+parametres = { voix = ["Zephyr","Puck","Charon","Kore","Fenrir","Leda","Orus","Aoede","Callirrhoe","Autonoe","Enceladus","Iapetus","Umbriel","Algieba","Despina","Erinome","Algenib","Rasalgethi","Laomedeia","Achernar","Alnilam","Schedar","Gacrux","Pulcherrima","Achird","Zubenelgenubi","Vindemiatrix","Sadachbia","Sadaltager","Sulafat"] }
+[modeles.options_fournisseur]
+prompt = "{texte}"      # ce modèle lit « prompt », pas « text »
+output_format = "wav"   # le SDK demande « url » par défaut

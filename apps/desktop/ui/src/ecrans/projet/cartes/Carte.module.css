@@ -444,3 +444,52 @@
   font-size: 12px;
   color: var(--info);
 }
+
+/* Coût, clé, plafond, génération */
+.prixBloc {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--espace-1) var(--espace-3);
+}
+
+.prix {
+  margin: 0;
+  font: 600 28px/1 var(--police-titre, var(--police-texte));
+  color: var(--accent);
+}
+
+.noteApp {
+  margin: 0;
+  font-size: 13px;
+  color: var(--info);
+}
+
+.apres {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 400 12px/1.5 var(--police-mono);
+  color: var(--texte-doux);
+}
+
+.lienExterne {
+  color: var(--info);
+  text-decoration: underline;
+}
+
+.saisieMontant {
+  width: 140px;
+  font-family: var(--police-mono);
+}
+
+.champ input.saisie {
+  min-height: 36px;
+  font-size: 14px;
+}
+
+.progression {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
