@@ -34,6 +34,8 @@ Un dossier est un projet s'il contient `projet.json`. Un projet a cette forme :
   préfère attendre, ne relance pas). L'appel attend la fin du rendu et rend les fichiers.
 - `transcription_lire` : lit la transcription d'une source par plage (`debut_s`, `fin_s`), en lignes
   « [mm:ss] texte » ou en mots horodatés. `transcrire` la demande si elle manque.
+- `marque_lire` : la fiche de la marque du projet (couleurs, polices, règles, logo). Voir « Marques ».
+- `marque_proposer`, `regle_proposer` : proposent une fiche ou une règle de marque à la personne. Voir « Marques ».
 - D'autres outils arriveront (génération). Utilise ceux que le serveur te liste.
 
 ## Composer une vidéo
@@ -71,6 +73,28 @@ résultat dans `transcriptions/` (même chemin que la source, en `.json`). Pas d
   veut des sous-titres animés ou stylés.
 - À l'export, Champ peut te demander un résumé écrit : `rendus/vN/resume.md`.
 - Reste dans le dossier du projet.
+
+## Marques
+
+Une marque est une charte : `marques/<dossier>/marque.json` dans le dossier de travail. Un projet en a une si
+`projet.json` a un champ `marque`. Sa copie est dans `marque/` du projet (logo, polices, `polices.css`).
+
+- Si le projet a une marque, appelle `marque_lire` avant d'écrire ou de modifier une composition.
+- Respecte ses couleurs, ses polices et ses règles actives. N'en sors pas sans que la personne le demande.
+- Logo et polices viennent de `marque/` : `../../marque/logo.svg` et `<link rel="stylesheet"
+  href="../../marque/polices.css">` depuis `scenes/<format>/`. Ne les copie pas ailleurs.
+- Avant un rendu complet, Champ contrôle les couleurs et les polices. S'il y a des écarts, la personne choisit
+  de corriger ou de rendre quand même. Corrige alors, montre l'aperçu, puis relance.
+- Quand la personne te corrige d'une façon qui vaut pour toutes ses vidéos de cette marque, propose une règle
+  avec `regle_proposer`, une seule fois. Pas pour une préférence propre à ce projet. Si elle refuse, ne la
+  repropose pas.
+
+Dans une session de marque (ton dossier est sous `marques/`, avec `marque.json`), tu importes une charte :
+
+- Lis les documents de `charte/` (PDF, images), le logo et le site si une adresse est donnée.
+- N'invente jamais une couleur ou une police qui n'est pas dans les documents : dis ce qui manque.
+- Propose ensuite la fiche avec `marque_proposer` : la personne la valide ou la corrige.
+- Il n'y a pas de projet ici : `rendre`, `apercu_afficher` et les transcriptions ne servent pas.
 
 ## Le niveau d'autonomie
 
