@@ -10,4 +10,5 @@ pub mod marques;
 pub mod projet;
 pub mod reglages;
 pub mod sous_titres;
+pub mod templates;
 pub mod versions;

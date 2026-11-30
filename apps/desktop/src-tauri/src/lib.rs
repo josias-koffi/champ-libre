@@ -13,6 +13,7 @@ pub mod outils_generation;
 pub mod rendu;
 pub mod sessions;
 pub mod sources;
+pub mod templates;
 pub mod transcription;
 
 use std::path::{Path, PathBuf};
@@ -853,6 +854,14 @@ pub fn run() {
             marques::marque_ouvrir_dossier,
             marques::projet_rattacher_marque,
             marques::charte_controler,
+            templates::templates_lister,
+            templates::template_lire,
+            templates::template_enregistrer,
+            templates::template_ecrire,
+            templates::template_supprimer,
+            templates::projet_depuis_template,
+            templates::templates_chercher,
+            templates::template_ouvrir_dossier,
             agent_etat,
             agent_choisir,
             agent_redetecter,

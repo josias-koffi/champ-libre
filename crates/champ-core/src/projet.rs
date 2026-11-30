@@ -83,6 +83,10 @@ pub struct Projet {
     /// Marque associée, si le projet en a une.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marque: Option<String>,
+    /// Template d'origine (nom de son dossier dans `templates/`), si le projet est parti d'un template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub template: Option<String>,
     /// Formats d'export souhaités (par défaut : 16:9).
     #[serde(default = "formats_par_defaut")]
     pub formats: Vec<Format>,
@@ -121,6 +125,7 @@ impl Projet {
             version: VERSION_ACTUELLE,
             nom: nom.into(),
             marque: None,
+            template: None,
             formats: formats_par_defaut(),
             autonomie: Autonomie::default(),
             fournisseurs_preferes: BTreeMap::new(),
