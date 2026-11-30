@@ -7,6 +7,7 @@ import type { CartePlafond } from "./CartePlafond";
 import type { DemandeChoix } from "./DemandeChoix";
 import type { DemandePermission } from "./DemandePermission";
 import type { DemandeRegle } from "./DemandeRegle";
+import type { PropositionCampagne } from "./PropositionCampagne";
 import type { PropositionMarque } from "./PropositionMarque";
 import type { PropositionPlan } from "./PropositionPlan";
 import type { PropositionTemplate } from "./PropositionTemplate";
@@ -15,4 +16,4 @@ import type { RapportControle } from "./RapportControle";
 /**
  * Le contenu d'une carte.
  */
-export type ContenuCarte = { "type": "permission", "contenu": DemandePermission } | { "type": "plan", "contenu": PropositionPlan } | { "type": "choix", "contenu": DemandeChoix } | { "type": "marque", "contenu": PropositionMarque } | { "type": "regle", "contenu": DemandeRegle } | { "type": "template", "contenu": PropositionTemplate } | { "type": "ecarts", "contenu": RapportControle } | { "type": "cout", "contenu": CarteCout } | { "type": "cle_manquante", "contenu": CarteCleManquante } | { "type": "plafond", "contenu": CartePlafond } | { "type": "cout_lot", "contenu": CarteCoutLot } | { "type": "choix_voix", "contenu": CarteChoixVoix };
+export type ContenuCarte = { "type": "permission", "contenu": DemandePermission } | { "type": "plan", "contenu": PropositionPlan } | { "type": "choix", "contenu": DemandeChoix } | { "type": "marque", "contenu": PropositionMarque } | { "type": "regle", "contenu": DemandeRegle } | { "type": "campagne", "contenu": PropositionCampagne } | { "type": "template", "contenu": PropositionTemplate } | { "type": "ecarts", "contenu": RapportControle } | { "type": "cout", "contenu": CarteCout } | { "type": "cle_manquante", "contenu": CarteCleManquante } | { "type": "plafond", "contenu": CartePlafond } | { "type": "cout_lot", "contenu": CarteCoutLot } | { "type": "choix_voix", "contenu": CarteChoixVoix };

@@ -54,8 +54,9 @@ use champ_mcp::fournisseurs::{
 };
 use champ_mcp::{
     AppelOutil, DemandeApercu, DemandeChoix, DemandeGenerer, DemandeLot, DemandeRegle,
-    DemandeRendre, GenreDemande, Gestionnaire, OptionChoix, PropositionMarque, PropositionPlan,
-    PropositionVoix, QualiteDemandee, Relais, ReponsePlan, SousTitresDemandes, UsageGeneration,
+    DemandeRendre, GenreDemande, GenrePiece, Gestionnaire, OptionChoix, PropositionCampagne,
+    PropositionMarque, PropositionPlan, PropositionVoix, QualiteDemandee, Relais, ReponseCampagne,
+    ReponsePlan, SousTitresDemandes, UsageGeneration,
 };
 use champ_providers::{Annulation, Avancement, Etape as EtapeFournisseur};
 use champ_render::rendu::{
@@ -719,6 +720,10 @@ impl ProjetEtat {
                     _ => Err(ANNULE.to_string()),
                 }
             }
+            AppelOutil::ProposerCampagne(_) if self.session_de_marque => {
+                Err(PAS_DE_PROJET.to_string())
+            }
+            AppelOutil::ProposerCampagne(campagne) => self.proposer_campagne(campagne).await,
             AppelOutil::DemanderChoix(demande) => {
                 match self.demander(ContenuCarte::Choix(demande.clone())).await {
                     Some(ReponseCarte::Choix(r)) => Ok(r.texte_pour(&demande)),
@@ -1602,6 +1607,48 @@ impl ProjetEtat {
 
     /// `template_proposer` : toujours une carte, quel que soit le niveau d'autonomie. Si la personne
     /// accepte, Champ enregistre le projet avec ses corrections ; l'agent ne touche à aucun fichier.
+    /// `proposer_campagne` : la carte est toujours montrée (c'est un plan). Une campagne validée ajoute les
+    /// formats des pièces gardées à `projet.json` et s'écrit dans `plan.md`.
+    async fn proposer_campagne(
+        self: &Arc<Self>,
+        campagne: PropositionCampagne,
+    ) -> Result<String, String> {
+        let reponse = match self
+            .demander(ContenuCarte::Campagne(campagne.clone()))
+            .await
+        {
+            Some(ReponseCarte::Campagne(r)) => r,
+            _ => return Err(ANNULE.to_string()),
+        };
+        let mut texte = reponse.texte_pour(&campagne);
+        if !reponse.validee {
+            return Ok(texte);
+        }
+        let gardees = campagne.gardees_valides(&reponse);
+        match ajouter_formats_de_campagne(&self.dossier, &campagne, &gardees) {
+            Ok(ajoutes) if ajoutes.is_empty() => {}
+            Ok(ajoutes) => texte.push_str(&format!(
+                " Formats ajoutés à projet.json : {}.",
+                libelles_formats(&ajoutes)
+            )),
+            Err(e) => texte.push_str(&format!(
+                " Les formats n'ont pas pu être ajoutés à projet.json : {e}"
+            )),
+        }
+        match ecrire_campagne_md(
+            &self.dossier,
+            &campagne,
+            &reponse,
+            OffsetDateTime::now_utc(),
+        ) {
+            Ok(()) => texte.push_str(" La campagne est notée dans plan.md."),
+            Err(e) => texte.push_str(&format!(
+                " La campagne n'a pas pu être écrite dans plan.md : {e}"
+            )),
+        }
+        Ok(texte)
+    }
+
     async fn template_proposer(
         self: &Arc<Self>,
         demande: champ_mcp::PropositionTemplate,
@@ -1656,8 +1703,14 @@ impl ProjetEtat {
         texte
     }
 
-    /// Les écarts à la charte des compositions rendues (formats et clips), s'il y a une marque lisible.
-    fn controle_charte(&self, formats: &[Format], clips: &[String]) -> Option<RapportControle> {
+    /// Les écarts à la charte des compositions rendues (formats, clips, image et carrousel), s'il y a une marque lisible.
+    fn controle_charte(
+        &self,
+        formats: &[Format],
+        clips: &[String],
+        image: bool,
+        carrousel: bool,
+    ) -> Option<RapportControle> {
         let cible = self.cible_marque().ok().flatten()?;
         cible.projet.as_ref()?;
         let marque = marques::lire(&cible.dossier_marque).ok()?;
@@ -1698,6 +1751,15 @@ impl ProjetEtat {
                 &Path::new("scenes/clips").join(c),
                 &marque,
             ));
+        }
+        for (rendue, scene) in [(image, "scenes/image"), (carrousel, "scenes/carrousel")] {
+            if rendue && self.dossier.join(scene).join("index.html").is_file() {
+                ajouter(controle::controler_composition(
+                    &self.dossier,
+                    Path::new(scene),
+                    &marque,
+                ));
+            }
         }
         Some(rapport)
     }
@@ -1778,12 +1840,15 @@ impl ProjetEtat {
             .ok_or("Le rendu n'est pas disponible pour le moment.")?;
         let projet = projet::lire(&self.dossier).map_err(|e| e.to_string())?;
         let essai = matches!(d.genre, GenreDemande::Essai { .. });
-        let formats = match d.formats {
+        // Sans `formats`, un rendu complet qui demande une image ou un carrousel ne rend que ces pièces.
+        let seulement_les_pieces = !essai && d.formats.is_none() && (d.image || d.carrousel);
+        let formats = match d.formats.clone() {
             Some(f) => f,
             None if essai => projet.formats.first().copied().into_iter().collect(),
+            None if seulement_les_pieces => Vec::new(),
             None => projet.formats.clone(),
         };
-        if formats.is_empty() {
+        if formats.is_empty() && !seulement_les_pieces {
             return Err(
                 "Le projet n'a aucun format : ajoute-en un dans projet.json ou passe « formats »."
                     .into(),
@@ -1793,49 +1858,11 @@ impl ProjetEtat {
             verifier_composition(&self.dossier, f, projet.formats.first() == Some(&f))?;
         }
         let clips_demandes = d.clips.clone();
-        let demande = match d.genre {
-            GenreDemande::Essai { secondes } => DemandeRendu {
-                genre: GenreRendu::Essai { secondes },
-                formats: formats.clone(),
-                qualite: Qualite::Brouillon,
-                note: None,
-                sous_titres: None,
-                clips: Vec::new(),
-                transcription: false,
-                image: false,
-                carrousel: false,
-            },
-            GenreDemande::Complet { qualite } => {
-                if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
-                    return Err(
-                        "Le format 4:5 n'existe pas en 4K. Choisis « 1080p », ou retire ce format."
-                            .into(),
-                    );
-                }
-                DemandeRendu {
-                    genre: GenreRendu::Complet,
-                    formats: formats.clone(),
-                    qualite: match qualite {
-                        QualiteDemandee::Hd1080 => Qualite::Hd1080,
-                        QualiteDemandee::Uhd4k => Qualite::Uhd4k,
-                    },
-                    note: d.note,
-                    sous_titres: d.sous_titres.map(|m| match m {
-                        SousTitresDemandes::Incrustes => ModeSousTitres::Incrustes,
-                        SousTitresDemandes::Fichier => ModeSousTitres::Fichier,
-                        SousTitresDemandes::LesDeux => ModeSousTitres::LesDeux,
-                    }),
-                    clips: d.clips,
-                    transcription: false,
-                    image: false,
-                    carrousel: false,
-                }
-            }
-        };
+        let demande = demande_de_rendu(d.clone(), &formats)?;
         // Charte : couleurs et polices hors marque. Avant un rendu complet, la personne décide ; pour un essai,
         // le résumé part avec le résultat.
         let ecarts = self
-            .controle_charte(&formats, &clips_demandes)
+            .controle_charte(&formats, &clips_demandes, d.image, d.carrousel)
             .filter(|r| !r.ecarts.is_empty());
         let mut note_charte = String::new();
         // « Rendre quand même » vaut accord pour le rendu : pas de seconde carte juste après.
@@ -1863,9 +1890,19 @@ impl ProjetEtat {
         // L'autonomie est relue à chaque demande. Un essai est gratuit, local et court : il part seul.
         if let GenreDemande::Complet { qualite } = d.genre {
             if projet.autonomie != Autonomie::FaisEtMontre && !deja_accepte {
+                let mut pieces = Vec::new();
+                if !formats.is_empty() {
+                    pieces.push(libelles_formats(&formats));
+                }
+                if d.image {
+                    pieces.push("une image".to_string());
+                }
+                if d.carrousel {
+                    pieces.push("un carrousel".to_string());
+                }
                 let question = format!(
                     "Lancer le rendu complet ? {}, {}, durée inconnue.",
-                    libelles_formats(&formats),
+                    pieces.join(", "),
                     qualite.libelle()
                 );
                 let choix = DemandeChoix {
@@ -2798,6 +2835,49 @@ fn lister_fichiers(dossier: &Path) -> Vec<String> {
 
 // ------------------------------------------------------------------------------------- plan.md
 
+/// La demande au moteur de rendu, d'après celle de l'agent et les formats retenus.
+fn demande_de_rendu(d: DemandeRendre, formats: &[Format]) -> Result<DemandeRendu, String> {
+    Ok(match d.genre {
+        GenreDemande::Essai { secondes } => DemandeRendu {
+            genre: GenreRendu::Essai { secondes },
+            formats: formats.to_vec(),
+            qualite: Qualite::Brouillon,
+            note: None,
+            sous_titres: None,
+            clips: Vec::new(),
+            transcription: false,
+            image: false,
+            carrousel: false,
+        },
+        GenreDemande::Complet { qualite } => {
+            if qualite == QualiteDemandee::Uhd4k && formats.contains(&Format::Portrait) {
+                return Err(
+                    "Le format 4:5 n'existe pas en 4K. Choisis « 1080p », ou retire ce format."
+                        .into(),
+                );
+            }
+            DemandeRendu {
+                genre: GenreRendu::Complet,
+                formats: formats.to_vec(),
+                qualite: match qualite {
+                    QualiteDemandee::Hd1080 => Qualite::Hd1080,
+                    QualiteDemandee::Uhd4k => Qualite::Uhd4k,
+                },
+                note: d.note,
+                sous_titres: d.sous_titres.map(|m| match m {
+                    SousTitresDemandes::Incrustes => ModeSousTitres::Incrustes,
+                    SousTitresDemandes::Fichier => ModeSousTitres::Fichier,
+                    SousTitresDemandes::LesDeux => ModeSousTitres::LesDeux,
+                }),
+                clips: d.clips,
+                transcription: false,
+                image: d.image,
+                carrousel: d.carrousel,
+            }
+        }
+    })
+}
+
 /// Nom du fichier du plan validé, à la racine du projet.
 const FICHIER_PLAN: &str = "plan.md";
 
@@ -2888,7 +2968,15 @@ fn ecrire_plan_md(
     if !reponse.validee {
         return Ok(());
     }
-    let contenu = contenu_plan_md(plan, reponse, maintenant.date());
+    let mut contenu = contenu_plan_md(plan, reponse, maintenant.date());
+    // Un nouveau plan ne fait pas perdre la campagne déjà notée.
+    if let Some(campagne) = std::fs::read_to_string(dossier.join(FICHIER_PLAN))
+        .ok()
+        .and_then(|t| section_campagne(&t).map(str::to_string))
+    {
+        contenu.push('\n');
+        contenu.push_str(&campagne);
+    }
     let cible = dossier.join(FICHIER_PLAN);
     let temporaire = dossier.join(format!(".{FICHIER_PLAN}.tmp"));
     std::fs::write(&temporaire, contenu)
@@ -2897,6 +2985,134 @@ fn ecrire_plan_md(
         let _ = std::fs::remove_file(&temporaire);
         format!("impossible d'enregistrer « {} » : {e}", cible.display())
     })
+}
+
+/// Début de la section de la campagne dans `plan.md`.
+const TITRE_CAMPAGNE: &str = "# Campagne : ";
+
+/// La section « Campagne » d'un `plan.md` (jusqu'à la fin du fichier), s'il y en a une.
+fn section_campagne(texte: &str) -> Option<&str> {
+    if texte.starts_with(TITRE_CAMPAGNE) {
+        return Some(texte);
+    }
+    texte
+        .find(&format!("\n{TITRE_CAMPAGNE}"))
+        .map(|i| &texte[i + 1..])
+}
+
+fn libelle_genre_piece(g: GenrePiece) -> &'static str {
+    match g {
+        GenrePiece::Video => "Vidéo",
+        GenrePiece::Format => "Format réseau",
+        GenrePiece::Carrousel => "Carrousel",
+        GenrePiece::Image => "Image",
+    }
+}
+
+/// Le contenu de la section « Campagne » : le brief et les pièces gardées.
+fn contenu_campagne_md(
+    campagne: &PropositionCampagne,
+    reponse: &ReponseCampagne,
+    date: time::Date,
+) -> String {
+    let gardees = campagne.gardees_valides(reponse);
+    let mut t = format!("{TITRE_CAMPAGNE}{}\n", campagne.titre.trim());
+    t.push_str(&format!("\n{}\n", campagne.brief.trim()));
+    if let Some(note) = campagne.note.as_deref().filter(|n| !n.trim().is_empty()) {
+        t.push_str(&format!("\n{}\n", note.trim()));
+    }
+    t.push_str(&format!(
+        "\nPièces gardées ({} sur {}) :\n\n",
+        gardees.len(),
+        campagne.pieces.len()
+    ));
+    for i in &gardees {
+        let p = &campagne.pieces[*i];
+        let mut infos = vec![libelle_genre_piece(p.genre).to_string()];
+        if let Some(f) = p.format {
+            infos.push(libelle_format(f).to_string());
+        }
+        if let Some(d) = p.duree_s {
+            infos.push(duree_plan(f64::from(d)));
+        }
+        if let Some(n) = p.diapositives {
+            infos.push(format!("{n} diapositives"));
+        }
+        t.push_str(&format!("- {} ({})", p.libelle.trim(), infos.join(", ")));
+        if let Some(d) = p.detail.as_deref().filter(|d| !d.trim().is_empty()) {
+            t.push_str(&format!(" : {}", d.trim()));
+        }
+        t.push('\n');
+    }
+    let retirees: Vec<&str> = (0..campagne.pieces.len())
+        .filter(|i| !gardees.contains(i))
+        .map(|i| campagne.pieces[i].libelle.trim())
+        .collect();
+    if !retirees.is_empty() {
+        t.push_str(&format!("\nPièces retirées : {}.\n", retirees.join(", ")));
+    }
+    t.push_str(&format!("\n---\nCampagne validée le {date}.\n"));
+    t
+}
+
+/// Note la campagne validée dans `plan.md` : la section « Campagne » remplace la précédente, le reste du
+/// fichier (un plan validé) est gardé. Écriture atomique. Une campagne refusée n'écrit rien.
+fn ecrire_campagne_md(
+    dossier: &Path,
+    campagne: &PropositionCampagne,
+    reponse: &ReponseCampagne,
+    maintenant: OffsetDateTime,
+) -> Result<(), String> {
+    if !reponse.validee {
+        return Ok(());
+    }
+    let section = contenu_campagne_md(campagne, reponse, maintenant.date());
+    let cible = dossier.join(FICHIER_PLAN);
+    let avant = std::fs::read_to_string(&cible).unwrap_or_default();
+    let garde = match avant.find(&format!("\n{TITRE_CAMPAGNE}")) {
+        Some(i) => avant[..=i].trim_end().to_string(),
+        None if avant.starts_with(TITRE_CAMPAGNE) => String::new(),
+        None => avant.trim_end().to_string(),
+    };
+    let contenu = if garde.is_empty() {
+        section
+    } else {
+        format!("{garde}\n\n{section}")
+    };
+    let temporaire = dossier.join(format!(".{FICHIER_PLAN}.tmp"));
+    std::fs::write(&temporaire, contenu)
+        .map_err(|e| format!("impossible d'écrire « {} » : {e}", temporaire.display()))?;
+    std::fs::rename(&temporaire, &cible).map_err(|e| {
+        let _ = std::fs::remove_file(&temporaire);
+        format!("impossible d'enregistrer « {} » : {e}", cible.display())
+    })
+}
+
+/// Ajoute à `projet.json` les formats des pièces vidéo et format gardées, à la suite de ceux qui y sont.
+/// Rend les formats ajoutés.
+fn ajouter_formats_de_campagne(
+    dossier: &Path,
+    campagne: &PropositionCampagne,
+    gardees: &[usize],
+) -> Result<Vec<Format>, String> {
+    let mut projet = projet::lire(dossier).map_err(|e| e.to_string())?;
+    let mut ajoutes = Vec::new();
+    for i in gardees {
+        let p = &campagne.pieces[*i];
+        if !matches!(p.genre, GenrePiece::Video | GenrePiece::Format) {
+            continue;
+        }
+        if let Some(f) = p.format {
+            if !projet.formats.contains(&f) {
+                projet.formats.push(f);
+                ajoutes.push(f);
+            }
+        }
+    }
+    if !ajoutes.is_empty() {
+        projet::ecrire(dossier, &projet).map_err(|e| e.to_string())?;
+    }
+    Ok(ajoutes)
 }
 
 #[cfg(test)]
@@ -3281,3 +3497,7 @@ mod tests_generer;
 #[cfg(test)]
 #[path = "sessions_templates_tests.rs"]
 mod tests_templates;
+
+#[cfg(test)]
+#[path = "sessions_campagne_tests.rs"]
+mod tests_campagne;

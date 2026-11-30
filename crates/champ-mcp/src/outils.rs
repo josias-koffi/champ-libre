@@ -2,6 +2,7 @@
 //!
 //! Règle produit rappelée à l'agent dans chaque description : **proposer, jamais imposer**.
 
+use crate::campagne;
 use crate::fournisseurs::{self, DemandeGenerer, DemandeLot, PropositionVoix, UsageGeneration};
 use crate::marques::{self, DemandeRegle, PropositionMarque};
 use crate::templates::{self, DemandeTemplateLire, PropositionTemplate};
@@ -31,6 +32,7 @@ pub const APERCU_AFFICHER: &str = "apercu_afficher";
 pub const RENDRE: &str = "rendre";
 pub const TRANSCRIRE: &str = "transcrire";
 pub const TRANSCRIPTION_LIRE: &str = "transcription_lire";
+pub use crate::campagne::PROPOSER_CAMPAGNE;
 pub use crate::fournisseurs::{FOURNISSEURS_LIRE, GENERER, GENERER_LOT, VOIX_PROPOSER};
 pub use crate::marques::{MARQUE_LIRE, MARQUE_PROPOSER, REGLE_PROPOSER};
 pub use crate::templates::{TEMPLATE_LIRE, TEMPLATE_PROPOSER};
@@ -206,6 +208,12 @@ pub struct DemandeRendre {
     /// Clips à rendre en plus des formats : noms des dossiers de `scenes/clips/` (rendu complet seulement).
     #[serde(default)]
     pub clips: Vec<String>,
+    /// Tirer une image de `scenes/image/` (rendu complet seulement).
+    #[serde(default)]
+    pub image: bool,
+    /// Tirer un carrousel de `scenes/carrousel/` (rendu complet seulement).
+    #[serde(default)]
+    pub carrousel: bool,
 }
 
 /// Ce que l'agent demande à `transcrire`.
@@ -258,6 +266,7 @@ pub enum AppelOutil {
     Generer(DemandeGenerer),
     GenererLot(DemandeLot),
     VoixProposer(PropositionVoix),
+    ProposerCampagne(campagne::PropositionCampagne),
 }
 
 /// Définition d'un outil telle que la liste MCP la donne (`tools/list`).
@@ -362,6 +371,12 @@ pub fn definitions() -> Vec<Value> {
                 la personne peut être consultée d'abord, et si elle préfère attendre, ne relance pas. \
                 Si le projet a une marque, relis ses règles actives (marque_lire) avant un rendu et vérifie-les ; \
                 Champ contrôle aussi les couleurs et les polices, et peut signaler des écarts. \
+                Rendu complet seulement : `image` tire un PNG de scenes/image/index.html (capturé à 0,5 s) et \
+                `carrousel` un PNG par diapositive de scenes/carrousel/index.html. Ces compositions sont en \
+                1:1 (1080×1080) ou 4:5 (1080×1350) ; un carrousel dure une seconde par diapositive (20 au plus) \
+                et l'état posé de chaque diapositive doit être atteint vers le milieu de sa seconde. \
+                Pour une campagne, un seul rendu complet : `formats` plus `image` / `carrousel` ; sans `formats`, \
+                `image` et/ou `carrousel` suffisent pour ne rendre que ces pièces. \
                 Règle du produit : tu proposes, tu n'imposes jamais.",
             "inputSchema": {
                 "type": "object",
@@ -386,7 +401,9 @@ pub fn definitions() -> Vec<Value> {
                         "type": "array", "maxItems": CLIPS_MAX, "uniqueItems": true,
                         "items": {"type": "string", "maxLength": 100},
                         "description": "Noms des clips à rendre en plus des formats : dossiers de scenes/clips/<nom>/ (chacun avec son index.html). Rendu complet seulement."
-                    }
+                    },
+                    "image": {"type": "boolean", "description": "Tirer une image PNG de scenes/image/. Rendu complet seulement."},
+                    "carrousel": {"type": "boolean", "description": "Tirer un carrousel (un PNG par diapositive) de scenes/carrousel/. Rendu complet seulement."}
                 },
                 "required": ["genre"],
                 "additionalProperties": false
@@ -433,6 +450,7 @@ pub fn definitions() -> Vec<Value> {
     .chain(marques::definitions())
     .chain(templates::definitions())
     .chain(fournisseurs::definitions())
+    .chain(campagne::definitions())
     .collect()
 }
 
@@ -456,6 +474,7 @@ fn noms() -> String {
         GENERER,
         GENERER_LOT,
         VOIX_PROPOSER,
+        PROPOSER_CAMPAGNE,
     ]
     .join(", ")
 }
@@ -480,6 +499,7 @@ impl AppelOutil {
             Self::Generer(_) => GENERER,
             Self::GenererLot(_) => GENERER_LOT,
             Self::VoixProposer(_) => VOIX_PROPOSER,
+            Self::ProposerCampagne(_) => PROPOSER_CAMPAGNE,
         }
     }
 
@@ -511,6 +531,7 @@ impl AppelOutil {
             GENERER => fournisseurs::decoder_generer(arguments).map(Self::Generer),
             GENERER_LOT => fournisseurs::decoder_lot(arguments).map(Self::GenererLot),
             VOIX_PROPOSER => fournisseurs::decoder_voix(arguments).map(Self::VoixProposer),
+            PROPOSER_CAMPAGNE => campagne::decoder(arguments).map(Self::ProposerCampagne),
             autre => Err(format!(
                 "Outil inconnu : « {autre} ». Outils disponibles : {}.",
                 noms()
@@ -541,6 +562,7 @@ impl AppelOutil {
             Self::Generer(d) => serde_json::to_value(d).unwrap_or(Value::Null),
             Self::GenererLot(d) => serde_json::to_value(d).unwrap_or(Value::Null),
             Self::VoixProposer(d) => serde_json::to_value(d).unwrap_or(Value::Null),
+            Self::ProposerCampagne(d) => serde_json::to_value(d).unwrap_or(Value::Null),
         }
     }
 }
@@ -617,6 +639,21 @@ pub(crate) fn texte_optionnel(
 fn booleen(obj: &Map<String, Value>, champ: &str, contexte: &str) -> Result<bool, String> {
     match obj.get(champ) {
         None | Some(Value::Null) => Ok(true),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!(
+            "{contexte} : « {champ} » doit valoir true ou false."
+        )),
+    }
+}
+
+/// Un booléen facultatif : faux s'il est absent.
+fn booleen_facultatif(
+    obj: &Map<String, Value>,
+    champ: &str,
+    contexte: &str,
+) -> Result<bool, String> {
+    match obj.get(champ) {
+        None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(b)) => Ok(*b),
         Some(_) => Err(format!(
             "{contexte} : « {champ} » doit valoir true ou false."
@@ -817,6 +854,8 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
             "note",
             "sous_titres",
             "clips",
+            "image",
+            "carrousel",
         ],
         C,
     )?;
@@ -855,7 +894,14 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
     };
     let note = texte_optionnel(obj, "note", C, LONGUEUR_NOTE_MAX)?;
     let genre = if genre == "essai" {
-        for champ in ["qualite", "note", "sous_titres", "clips"] {
+        for champ in [
+            "qualite",
+            "note",
+            "sous_titres",
+            "clips",
+            "image",
+            "carrousel",
+        ] {
             if present(champ) {
                 return Err(format!(
                     "{C} : « {champ} » ne s'applique qu'au rendu complet. Retire-le de l'essai."
@@ -925,12 +971,16 @@ fn decoder_rendre(arguments: &Value) -> Result<DemandeRendre, String> {
             ))
         }
     };
+    let image = booleen_facultatif(obj, "image", C)?;
+    let carrousel = booleen_facultatif(obj, "carrousel", C)?;
     Ok(DemandeRendre {
         genre,
         formats,
         note,
         sous_titres,
         clips,
+        image,
+        carrousel,
     })
 }
 
@@ -1064,6 +1114,12 @@ impl DemandeRendre {
         if !self.clips.is_empty() {
             o.insert("clips".into(), json!(self.clips));
         }
+        if self.image {
+            o.insert("image".into(), json!(true));
+        }
+        if self.carrousel {
+            o.insert("carrousel".into(), json!(true));
+        }
         Value::Object(o)
     }
 }
@@ -1178,7 +1234,8 @@ mod tests {
                 FOURNISSEURS_LIRE,
                 GENERER,
                 GENERER_LOT,
-                VOIX_PROPOSER
+                VOIX_PROPOSER,
+                PROPOSER_CAMPAGNE
             ]
         );
         assert!(d.iter().all(|o| o["inputSchema"]["type"] == "object"));
@@ -1567,6 +1624,8 @@ mod tests {
                 note: None,
                 sous_titres: None,
                 clips: vec![],
+                image: false,
+                carrousel: false,
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -1592,6 +1651,8 @@ mod tests {
                 note: Some("V3".into()),
                 sous_titres: None,
                 clips: vec![],
+                image: false,
+                carrousel: false,
             })
         );
         assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
@@ -1626,6 +1687,34 @@ mod tests {
         assert!(essai(json!({"genre": "essai", "sous_titres": "fichier"}))
             .contains("qu'au rendu complet"));
         assert!(essai(json!({"genre": "essai", "clips": ["a"]})).contains("qu'au rendu complet"));
+    }
+
+    #[test]
+    fn rendre_image_et_carrousel() {
+        // Un rendu complet sans formats, avec une image : permis.
+        let a = AppelOutil::decoder(RENDRE, &json!({"genre": "complet", "image": true})).unwrap();
+        let AppelOutil::Rendre(d) = &a else { panic!() };
+        assert!(d.image && !d.carrousel && d.formats.is_none());
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        let a = AppelOutil::decoder(
+            RENDRE,
+            &json!({"genre": "complet", "formats": ["16:9"], "image": true, "carrousel": true}),
+        )
+        .unwrap();
+        let AppelOutil::Rendre(d) = &a else { panic!() };
+        assert!(d.image && d.carrousel);
+        assert_eq!(AppelOutil::decoder(a.nom(), &a.arguments()).unwrap(), a);
+        // Faux : comme absent.
+        let AppelOutil::Rendre(d) =
+            AppelOutil::decoder(RENDRE, &json!({"genre": "complet", "image": false})).unwrap()
+        else {
+            panic!()
+        };
+        assert!(!d.image);
+        let essai = |v: Value| AppelOutil::decoder(RENDRE, &v).unwrap_err();
+        assert!(essai(json!({"genre": "essai", "image": true})).contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "essai", "carrousel": true})).contains("qu'au rendu complet"));
+        assert!(essai(json!({"genre": "complet", "image": "oui"})).contains("true ou false"));
     }
 
     #[test]

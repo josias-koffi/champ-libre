@@ -16,6 +16,7 @@ import {
   CartePermission,
   CartePlan,
   CarteRegle,
+  CarteCampagne,
   CarteTemplate,
 } from '../cartes'
 import type { CibleDiscussion } from './cible'
@@ -257,6 +258,16 @@ function LigneFil({
             etat={etat}
             reponse={reponse?.type === 'regle' ? reponse.reponse : undefined}
             onRepondre={(r) => onRepondre(carte.id, { type: 'regle', reponse: r })}
+          />
+        )
+      }
+      if (c.type === 'campagne') {
+        return (
+          <CarteCampagne
+            proposition={c.contenu}
+            etat={etat}
+            reponse={reponse?.type === 'campagne' ? reponse.reponse : undefined}
+            onRepondre={(r) => onRepondre(carte.id, { type: 'campagne', reponse: r })}
           />
         )
       }

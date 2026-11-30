@@ -1,7 +1,7 @@
 //! Les cartes : ce que l'agent montre à la personne et dont il attend la réponse.
 //!
-//! Neuf sortes : une demande de permission (hors de ce que l'autonomie laisse passer), un plan à cocher
-//! (`proposer_plan`), un choix entre options (`demander_choix`), une fiche de marque à valider
+//! Dix sortes : une demande de permission (hors de ce que l'autonomie laisse passer), un plan à cocher
+//! (`proposer_plan`), une campagne à cocher (`proposer_campagne`), un choix entre options (`demander_choix`), une fiche de marque à valider
 //! (`marque_proposer`), une règle de marque à retenir (`regle_proposer`, toujours soumise à l'accord), les
 //! écarts à la charte relevés avant un rendu complet (« Corriger » ou « Rendre quand même ») et, pour
 //! `generer`, trois cartes sur l'argent :
@@ -20,8 +20,8 @@ use champ_agent::{ChoixPermission, DemandePermission};
 use champ_core::budget::{Apres, Blocage, Montant};
 use champ_core::controle::RapportControle;
 use champ_mcp::{
-    DemandeChoix, DemandeRegle, PropositionMarque, PropositionPlan, ReponseChoix, ReponseMarque,
-    ReponsePlan, ReponseRegle, UsageGeneration,
+    DemandeChoix, DemandeRegle, PropositionCampagne, PropositionMarque, PropositionPlan,
+    ReponseCampagne, ReponseChoix, ReponseMarque, ReponsePlan, ReponseRegle, UsageGeneration,
 };
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +40,8 @@ pub enum ContenuCarte {
     Marque(PropositionMarque),
     /// L'agent propose une règle à ajouter à la marque.
     Regle(DemandeRegle),
+    /// L'agent propose une campagne : un lot de pièces à cocher.
+    Campagne(PropositionCampagne),
     /// L'agent propose d'enregistrer le projet comme template.
     Template(champ_mcp::PropositionTemplate),
     /// Couleurs et polices hors charte, avant un rendu complet.
@@ -274,6 +276,8 @@ pub enum ReponseCarte {
     Marque(ReponseMarque),
     /// Réponse à une règle.
     Regle(ReponseRegle),
+    /// Réponse à une campagne.
+    Campagne(ReponseCampagne),
     /// Réponse à un template proposé.
     Template(champ_mcp::ReponseTemplate),
     /// Réponse aux écarts à la charte.
@@ -356,6 +360,7 @@ impl ContenuCarte {
             Self::Choix(_) => "un choix",
             Self::Marque(_) => "une fiche de marque",
             Self::Regle(_) => "une règle de marque",
+            Self::Campagne(_) => "une campagne",
             Self::Template(_) => "un template",
             Self::Ecarts(_) => "des écarts à la charte",
             Self::Cout(_) => "un coût",
@@ -375,6 +380,7 @@ impl ContenuCarte {
                 | (Self::Choix(_), ReponseCarte::Choix(_))
                 | (Self::Marque(_), ReponseCarte::Marque(_))
                 | (Self::Regle(_), ReponseCarte::Regle(_))
+                | (Self::Campagne(_), ReponseCarte::Campagne(_))
                 | (Self::Template(_), ReponseCarte::Template(_))
                 | (Self::Ecarts(_), ReponseCarte::Ecarts(_))
                 | (Self::Cout(_), ReponseCarte::Cout(_))
@@ -418,6 +424,12 @@ mod tests {
                 emplacements: vec![],
                 notes: None,
             }),
+            ContenuCarte::Campagne(PropositionCampagne {
+                titre: "Lancement".into(),
+                brief: "Annoncer l'offre.".into(),
+                pieces: vec![],
+                note: None,
+            }),
         ]
     }
 
@@ -440,6 +452,11 @@ mod tests {
                 enregistre: false,
                 template: None,
                 dossier: None,
+                remarque: None,
+            }),
+            ReponseCarte::Campagne(ReponseCampagne {
+                validee: false,
+                gardees: vec![],
                 remarque: None,
             }),
         ]
