@@ -2,11 +2,11 @@
 import type { Format } from "./Format";
 
 /**
- * Une vidéo produite par un rendu.
+ * Un fichier produit par un rendu : une vidéo, ou une PNG (`image.png`, `carrousel/01.png`…).
  */
 export type FichierRendu = { 
 /**
- * Format de la vidéo.
+ * Format de la vidéo ou de l'image.
  */
 format: Format, 
 /**

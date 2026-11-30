@@ -101,6 +101,8 @@ fn demande(mode: Option<ModeSousTitres>, clips: &[&str], transcription: bool) ->
         sous_titres: mode,
         clips: clips.iter().map(|c| (*c).to_string()).collect(),
         transcription,
+        image: false,
+        carrousel: false,
     }
 }
 

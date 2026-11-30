@@ -4,6 +4,7 @@ import type { DemandeRendu, RapportControle, EtapeRendu, Format, ModeSousTitres,
 import { demanderCorrectionEcarts, phraseResume, type EtatResume } from './demandeResume'
 import { ListeEcarts, phraseEcarts } from '../cartes'
 import { Bouton } from '../../../composants/Bouton'
+import { usePiecesExportables } from './useClips'
 import styles from './Export.module.css'
 
 export type EtatExport =
@@ -26,6 +27,10 @@ export type PropsExport = {
   transcrit?: boolean
   /** Clips de `scenes/clips/`. */
   clips?: string[]
+  /** `scenes/image/index.html` existe. Sans cette valeur, la boîte le demande au projet. */
+  image?: boolean
+  /** `scenes/carrousel/index.html` existe. Sans cette valeur, la boîte le demande au projet. */
+  carrousel?: boolean
   /** Où en est la demande du résumé écrit, une fois la version finie. */
   resume?: EtatResume | null
   etat: EtatExport
@@ -150,7 +155,16 @@ function versionFinie(r: ResultatRendu, repli: number): number {
   return r.type === 'version' ? r.numero : repli
 }
 
-function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = false, clips = [], onExporter, onFermer }: PropsExport) {
+function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = false, clips = [], image, carrousel, onExporter, onFermer }: PropsExport) {
+  // L'image et le carrousel ne sont proposés que si leur composition existe.
+  const lues = usePiecesExportables(projet ?? '', projet !== undefined && (image === undefined || carrousel === undefined))
+  const imagePresente = image ?? lues.image
+  const carrouselPresent = carrousel ?? lues.carrousel
+  // Cochés par défaut, comme les clips.
+  const [sansImage, setSansImage] = useState(false)
+  const [sansCarrousel, setSansCarrousel] = useState(false)
+  const avecImage = imagePresente && !sansImage
+  const avecCarrousel = carrouselPresent && !sansCarrousel
   const [choisis, setChoisis] = useState<Format[]>(() => FORMATS.map((f) => f.id).filter((f) => formatsProjet.includes(f)))
   const [qualite, setQualite] = useState<Qualite>('hd1080')
   const [sousTitres, setSousTitres] = useState<ChoixSousTitres>('sans')
@@ -180,11 +194,13 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
   }
 
   const nFormats = choisis.length
-  const n = nFormats + clipsChoisis.length
+  const n = nFormats + clipsChoisis.length + (avecImage ? 1 : 0) + (avecCarrousel ? 1 : 0)
   const demande: DemandeRendu = { genre: { type: 'complet' }, formats: choisis, qualite }
   if (transcrit && sousTitres !== 'sans') demande.sous_titres = sousTitres
   if (clipsChoisis.length > 0) demande.clips = clipsChoisis
   if (resume) demande.transcription = true
+  if (avecImage) demande.image = true
+  if (avecCarrousel) demande.carrousel = true
   async function lancer() {
     setNoteControle(null)
     setErreurCorrection(null)
@@ -210,9 +226,9 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
     else setErreurCorrection(`Je n’ai pas pu prévenir l’agent : ${echec}`)
   }
 
-  const secondes = nFormats > 0 ? estimer(demande) : null
+  const secondes = n > 0 ? estimer(demande) : null
   const estimation =
-    nFormats === 0 ? 'choisis au moins un format' : `${secondes === null ? '≈ durée inconnue' : texteEstimation(secondes)} sur ton ordinateur · gratuit`
+    n === 0 ? 'choisis au moins un format' : `${secondes === null ? '≈ durée inconnue' : texteEstimation(secondes)} sur ton ordinateur · gratuit`
 
   return (
     <div className={styles.corps}>
@@ -318,6 +334,22 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
             <span className={styles.boite_coche} aria-hidden="true" />
             <span>Résumé écrit et transcription</span>
           </label>
+          {imagePresente && (
+            <label className={styles.ligneCase}>
+              <input type="checkbox" className={styles.caseReelle} checked={avecImage} onChange={() => setSansImage((v) => !v)} />
+              <span className={styles.boite_coche} aria-hidden="true" />
+              <span>Image</span>
+              <span className={styles.aideDiscrete}>image.png, tirée de scenes/image/</span>
+            </label>
+          )}
+          {carrouselPresent && (
+            <label className={styles.ligneCase}>
+              <input type="checkbox" className={styles.caseReelle} checked={avecCarrousel} onChange={() => setSansCarrousel((v) => !v)} />
+              <span className={styles.boite_coche} aria-hidden="true" />
+              <span>Carrousel</span>
+              <span className={styles.aideDiscrete}>une image par seconde de scenes/carrousel/</span>
+            </label>
+          )}
           {clips.length > 0 && (
             <div className={styles.clips} role="group" aria-labelledby="export-clips">
               <h4 id="export-clips" className={styles.etiquette}>
@@ -370,13 +402,20 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
         </div>
         <div className={styles.actions}>
           <Bouton onClick={onFermer}>Annuler</Bouton>
-          <Bouton variante="principal" disabled={nFormats === 0 || controle || rapport !== null} onClick={() => void lancer()}>
-            {nFormats === 0 ? 'Exporter' : `Exporter ${n} ${n > 1 ? 'fichiers' : 'fichier'}`}
+          <Bouton variante="principal" disabled={n === 0 || controle || rapport !== null} onClick={() => void lancer()}>
+            {n === 0 ? 'Exporter' : `Exporter ${n} ${n > 1 ? 'fichiers' : 'fichier'}`}
           </Bouton>
         </div>
       </footer>
     </div>
   )
+}
+
+/** « Image » ou « Carrousel » pour la progression d'une pièce (`piece:image`) ; `null` pour un format ou un clip. */
+function nomPiece(clip: string | undefined): string | null {
+  if (clip === 'piece:image') return 'Image'
+  if (clip === 'piece:carrousel') return 'Carrousel'
+  return null
 }
 
 function EnCours({ progressions, onAnnuler }: { progressions: ProgressionRendu[]; onAnnuler: () => void }) {
@@ -385,7 +424,8 @@ function EnCours({ progressions, onAnnuler }: { progressions: ProgressionRendu[]
       <ul className={styles.liste} aria-label="Avancement du rendu">
         {progressions.map((p) => {
           const pct = Math.round(Math.min(1, Math.max(0, p.etape === 'fini' ? 1 : (p.fraction ?? 0))) * 100)
-          const nom = p.clip ? `Clip ${p.clip} · ${p.format}` : p.format
+          const piece = nomPiece(p.clip)
+          const nom = piece ? `${piece} · ${p.format}` : p.clip ? `Clip ${p.clip} · ${p.format}` : p.format
           const indetermine = p.fraction === undefined && p.etape !== 'fini'
           return (
             <li key={`${p.clip ?? ''}|${p.format}`} className={styles.ligneProgression}>
@@ -395,7 +435,7 @@ function EnCours({ progressions, onAnnuler }: { progressions: ProgressionRendu[]
               </div>
               <div
                 role="progressbar"
-                aria-label={p.clip ? `Clip ${p.clip}, format ${p.format}` : `Format ${p.format}`}
+                aria-label={piece ? `${piece}, format ${p.format}` : p.clip ? `Clip ${p.clip}, format ${p.format}` : `Format ${p.format}`}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={indetermine ? undefined : pct}
