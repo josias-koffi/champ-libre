@@ -19,7 +19,10 @@ type Props = {
   onOuvrirProjet?: (chemin: string) => void
 }
 
-/** Écran « Tes marques » : la liste à gauche, la fiche de la marque choisie à droite, la discussion de l'agent à côté si elle est ouverte. */
+/**
+ * Écran « Tes marques » : la liste à gauche, la fiche de la marque choisie au milieu (seule partie qui défile), la
+ * discussion de l'agent de cette marque à droite, toujours là : elle relit son journal à chaque visite.
+ */
 export default function Marques({ dossierTravail = null, onRetour, onOuvrirProjet }: Props) {
   const [marques, setMarques] = useState<ResumeMarque[] | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -27,8 +30,6 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
   const [recherche, setRecherche] = useState('')
   const [trouvees, setTrouvees] = useState<Set<string> | null>(null)
   const [nouvelle, setNouvelle] = useState(false)
-  // Marques dont la discussion avec l'agent est ouverte (une fois lancée, elle reste jusqu'à la fermeture).
-  const [discussions, setDiscussions] = useState<string[]>([])
   const choisieRef = useRef(choisie)
   choisieRef.current = choisie
 
@@ -71,13 +72,10 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
     setErreur(null)
     try {
       await invoke<string>('marque_lancer_import', adresse ? { dossier, adresse } : { dossier })
-      setDiscussions((d) => (d.includes(dossier) ? d : [...d, dossier]))
     } catch (e) {
       setErreur(messageErreur(e))
     }
   }
-
-  const discussionOuverte = choisie !== null && discussions.includes(choisie)
 
   return (
     <div className={styles.page}>
@@ -138,6 +136,7 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
           </p>
         )}
         {choisie ? (
+          <div className={styles.defilement}>
           <Fiche
             key={choisie}
             dossier={choisie}
@@ -146,6 +145,7 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
             onLancerImport={() => void lancerImport(choisie)}
             onOuvrirProjet={onOuvrirProjet}
           />
+          </div>
         ) : (
           <div className={styles.fiche}>
             <h1 className={styles.titre} style={{ fontSize: 28 }}>Tes marques</h1>
@@ -155,16 +155,14 @@ export default function Marques({ dossierTravail = null, onRetour, onOuvrirProje
             {marques !== null && <div><Bouton variante="principal" onClick={() => setNouvelle(true)}>Nouvelle marque</Bouton></div>}
           </div>
         )}
-        {discussionOuverte && (
+        {choisie && (
           <aside className={styles.discussion} aria-label="Discussion avec l’agent">
             <div className={styles.discussionEntete}>
-              <h2>Agent</h2>
-              <Bouton taille="petite" variante="discret" onClick={() => setDiscussions((d) => d.filter((x) => x !== choisie))}>
-                Fermer
-              </Bouton>
+              <h2>Agent de la marque</h2>
             </div>
             <Discussion
               key={choisie}
+              className={styles.discussionCorps}
               projet={cleDeSession({ genre: 'marque', dossier: choisie })}
               cible={{ genre: 'marque', dossier: choisie }}
               placeholder="Dis à l’agent ce qu’il doit changer dans la charte…"
