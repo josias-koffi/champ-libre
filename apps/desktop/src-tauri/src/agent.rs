@@ -182,6 +182,18 @@ pub(crate) async fn marque_lancer_import(
     Ok(cle)
 }
 
+/// Envoie un message de la personne dans la session d'une marque (après le premier message d'import).
+#[tauri::command]
+pub(crate) async fn marque_agent_envoyer(
+    dossier: String,
+    texte: String,
+    agents: State<'_, EtatAgents>,
+    reglages: State<'_, EtatReglages>,
+) -> Result<(), String> {
+    let (cle, chemin) = dossier_de_session_marque(&dossier_travail_regle(&reglages)?, &dossier)?;
+    agents.envoyer(&cle, &chemin, &texte, &[])
+}
+
 /// Arrête le tour en cours d'une session de marque.
 #[tauri::command]
 pub(crate) async fn marque_agent_annuler(

@@ -827,6 +827,7 @@ pub fn run() {
             agent_statut,
             discussion_lire,
             agent::marque_lancer_import,
+            agent::marque_agent_envoyer,
             agent::marque_agent_annuler,
             agent::marque_agent_fermer,
             agent::marque_agent_repondre,
