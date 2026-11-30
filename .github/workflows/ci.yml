@@ -76,7 +76,7 @@ jobs:
         run: node --test "crates/champ-agent/tests/faux-agent/*.test.mjs"
 
       - name: Scripts de l'installeur (ressources, licences)
-        run: node --test scripts/notices.test.mjs "apps/desktop/src-tauri/scripts/*.test.mjs"
+        run: node --test scripts/notices.test.mjs scripts/miroir-ffmpeg.test.mjs "apps/desktop/src-tauri/scripts/*.test.mjs"
 
       # Interface. Le build précède clippy : `tauri::generate_context!` exige `apps/desktop/ui/dist`.
       - run: pnpm --filter ui typecheck

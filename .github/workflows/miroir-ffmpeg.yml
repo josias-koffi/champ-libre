@@ -1,0 +1,134 @@
+# Miroir FFmpeg (#75). À lancer À LA MAIN, une seule fois par version de FFmpeg.
+#
+# Republie à l'identique (mêmes octets, mêmes SHA-256) les archives FFmpeg/ffprobe du manifeste du pack
+# d'exécution, avec la source correspondante et le texte de la GPL v3, dans une release EN BROUILLON
+# `pack-ffmpeg-9.0.2`. Rien n'est publié : on relit le brouillon sur GitHub, puis on le publie à la main.
+# Champ Libre essaie ce miroir avant l'hébergeur d'origine (champ `miroirs` de manifeste.toml).
+name: Miroir FFmpeg
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmer:
+        description: "Pour confirmer, tapez exactement : pack-ffmpeg-9.0.2"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: miroir-ffmpeg
+  cancel-in-progress: false
+
+env:
+  TAG: pack-ffmpeg-9.0.2
+  # Adresses des sources ; les empreintes et les noms de fichier sont contrôlés par scripts/miroir-ffmpeg.mjs.
+  SOURCE_FFMPEG: https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+  CLE_FFMPEG: https://ffmpeg.org/ffmpeg-devel.asc
+  EMPREINTE_CLE: FCF986EA15E6E293A5644F10B4322F04D67658D8
+  COMMIT_FFMPEG_BTBN: 7adfbe40dcde598f93a6963d2f7b22cd75202ccc
+  COMMIT_SCRIPTS_BTBN: 5031c6f1082414e53688d39e521849905071070d
+  GPL: https://www.gnu.org/licenses/gpl-3.0.txt
+  RIEDL: https://ffmpeg.martin-riedl.de/download/macos
+
+jobs:
+  miroir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Confirmation
+        env:
+          CONFIRMER: ${{ inputs.confirmer }}
+        run: |
+          if [ "$CONFIRMER" != "$TAG" ]; then
+            echo "::error::Confirmation fausse : tapez exactement $TAG"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Le script de vérification se teste lui-même
+        run: node --test scripts/miroir-ffmpeg.test.mjs
+
+      - name: Refuser si la release existe déjà
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::La release $TAG existe déjà (publiée ou en brouillon). La supprimer à la main avant de relancer."
+            exit 1
+          fi
+
+      - name: Télécharger les archives du manifeste
+        run: |
+          mkdir -p miroir
+          node scripts/miroir-ffmpeg.mjs plan > miroir/plan.tsv
+          while IFS=$'\t' read -r nom url sha; do
+            echo "-> $nom"
+            curl --fail --location --silent --show-error --retry 4 --retry-delay 5 -o "miroir/$nom" "$url"
+            echo "$sha  miroir/$nom" | sha256sum --check --strict -
+          done < miroir/plan.tsv
+          rm miroir/plan.tsv
+
+      - name: Source officielle de FFmpeg 9.0.2 et signature
+        run: |
+          curl --fail --location --silent --show-error --retry 4 -o miroir/ffmpeg-9.0.2.tar.xz "$SOURCE_FFMPEG"
+          curl --fail --location --silent --show-error --retry 4 -o miroir/ffmpeg-9.0.2.tar.xz.asc "$SOURCE_FFMPEG.asc"
+          curl --fail --location --silent --show-error --retry 4 -o "$RUNNER_TEMP/ffmpeg-devel.asc" "$CLE_FFMPEG"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --import "$RUNNER_TEMP/ffmpeg-devel.asc"
+          # La signature doit venir de la clé dont l'empreinte est figée ici, pas seulement d'une clé quelconque.
+          gpg --batch --status-fd 1 --verify miroir/ffmpeg-9.0.2.tar.xz.asc miroir/ffmpeg-9.0.2.tar.xz | tee "$RUNNER_TEMP/gpg.txt"
+          grep -E "^\[GNUPG:\] VALIDSIG .*$EMPREINTE_CLE" "$RUNNER_TEMP/gpg.txt"
+
+      - name: Sources des builds et licence
+        run: |
+          # Linux et Windows (BtbN) : arbre FFmpeg exact du build, puis scripts de build.
+          curl --fail --location --silent --show-error --retry 4 \
+            -o miroir/ffmpeg-n9.0.2-39-g7adfbe40dc-source.tar.gz \
+            "https://github.com/FFmpeg/FFmpeg/archive/$COMMIT_FFMPEG_BTBN.tar.gz"
+          curl --fail --location --silent --show-error --retry 4 \
+            -o miroir/btbn-ffmpeg-builds-scripts.tar.gz \
+            "https://github.com/BtbN/FFmpeg-Builds/archive/$COMMIT_SCRIPTS_BTBN.tar.gz"
+          # macOS (martin-riedl) : versions des bibliothèques, publiées par l'hébergeur à côté de chaque build.
+          curl --fail --location --silent --show-error --retry 4 -o miroir/versions-macos-arm64.txt "$RIEDL/arm64/1789931890_9.0.2/versions.txt"
+          curl --fail --location --silent --show-error --retry 4 -o miroir/versions-macos-x64.txt "$RIEDL/amd64/1789931006_9.0.2/versions.txt"
+          # ... et ses scripts de build (état du dépôt aujourd'hui : il n'étiquette pas ses versions).
+          git clone --depth 1 https://git.martin-riedl.de/ffmpeg/build-script.git "$RUNNER_TEMP/riedl"
+          git -C "$RUNNER_TEMP/riedl" rev-parse HEAD | tee "$RUNNER_TEMP/riedl-commit.txt"
+          tar --exclude=.git -czf miroir/martin-riedl-build-script.tar.gz -C "$RUNNER_TEMP" riedl
+          # Texte de la GPL v3.
+          curl --fail --location --silent --show-error --retry 4 -o miroir/GPL-3.0.txt "$GPL"
+          node scripts/miroir-ffmpeg.mjs sources miroir
+          echo "Scripts martin-riedl : commit $(cat "$RUNNER_TEMP/riedl-commit.txt")" >> miroir/SOURCES.md
+
+      - name: Vérifier tout le dossier (SHA-256 des archives, sources, licence)
+        run: |
+          node scripts/miroir-ffmpeg.mjs verifier miroir
+          node scripts/miroir-ffmpeg.mjs sommes miroir
+          ls -l miroir
+
+      - name: Créer la release en brouillon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Miroir des builds FFmpeg et ffprobe 9.0.2 du pack d'exécution de Champ Libre, avec la source correspondante.
+
+          - Les archives sont les mêmes octets que chez l'hébergeur d'origine (voir `SHA256SUMS`).
+          - Licence : GNU GPL version 3 (`GPL-3.0.txt`).
+          - D'où vient chaque build et où trouver sa source : `SOURCES.md`.
+          - Champ Libre essaie cette release avant l'hébergeur d'origine ; l'empreinte vérifiée est la même.
+          NOTES
+          gh release create "$TAG" miroir/* \
+            --draft \
+            --target "${{ github.sha }}" \
+            --title "Pack FFmpeg 9.0.2 (miroir et source)" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          echo "Brouillon créé : à relire puis à publier à la main." >> "$GITHUB_STEP_SUMMARY"

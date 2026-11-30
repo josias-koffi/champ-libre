@@ -374,8 +374,8 @@ pub(crate) fn installer_avec(
             ));
             let base = avant;
             let mut rapport = |recus: u64| emettre(EtapePack::Telechargement, base + recus);
-            reseau::telecharger(
-                &a.url,
+            reseau::telecharger_depuis(
+                &a.adresses(),
                 &partiel,
                 a.taille,
                 &a.sha256,
@@ -384,10 +384,12 @@ pub(crate) fn installer_avec(
                 &mut rapport,
             )
             .map_err(|e| match e {
-                ErreurReseau::Echec(detail) => ErreurPack::Telechargement {
-                    composant: c,
-                    detail,
-                },
+                ErreurReseau::Echec(detail) | ErreurReseau::Introuvable(detail) => {
+                    ErreurPack::Telechargement {
+                        composant: c,
+                        detail,
+                    }
+                }
                 ErreurReseau::Empreinte => ErreurPack::Empreinte { composant: c },
                 ErreurReseau::Annule => ErreurPack::Annule { composant: c },
             })?;

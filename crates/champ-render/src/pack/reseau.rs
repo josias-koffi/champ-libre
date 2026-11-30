@@ -14,6 +14,8 @@ use super::Annulation;
 pub(crate) enum ErreurReseau {
     /// Échec réseau ou réponse HTTP refusée.
     Echec(String),
+    /// Le fichier n'existe pas à cette adresse (404, 410) : réessayer ne sert à rien (miroir pas encore publié).
+    Introuvable(String),
     /// L'empreinte du fichier reçu ne correspond pas au manifeste (fichier supprimé).
     Empreinte,
     Annule,
@@ -115,6 +117,7 @@ pub(crate) fn telecharger(
                     }
                     continue;
                 }
+                Err(ErreurReseau::Introuvable(e)) => return Err(ErreurReseau::Echec(e)),
                 Err(autre) => return Err(autre),
             }
         }
@@ -128,6 +131,47 @@ pub(crate) fn telecharger(
         return Err(ErreurReseau::Empreinte);
     }
     Err(ErreurReseau::Echec(derniere_erreur))
+}
+
+/// Essaie les adresses dans l'ordre (miroirs d'abord, origine en dernier) et s'arrête à la première
+/// qui donne un fichier dont le SHA-256 est le bon. L'empreinte est vérifiée à chaque adresse : un
+/// miroir qui sert un autre fichier est écarté comme une panne. Les adresses de repli n'ont droit
+/// qu'à deux essais chacune, pour ne pas faire attendre quand un miroir est tombé.
+pub(crate) fn telecharger_depuis(
+    adresses: &[&str],
+    partiel: &Path,
+    taille_attendue: u64,
+    sha256: &str,
+    reglages: &Reglages,
+    annulation: &Annulation,
+    rapport: &mut dyn FnMut(u64),
+) -> Result<(), ErreurReseau> {
+    let mut derniere = ErreurReseau::Echec("aucune adresse".into());
+    for (i, url) in adresses.iter().enumerate() {
+        let dernier = i + 1 == adresses.len();
+        let r = Reglages {
+            essais: if dernier {
+                reglages.essais
+            } else {
+                reglages.essais.min(2)
+            },
+            ..reglages.clone()
+        };
+        match telecharger(
+            url,
+            partiel,
+            taille_attendue,
+            sha256,
+            &r,
+            annulation,
+            rapport,
+        ) {
+            Ok(()) => return Ok(()),
+            Err(ErreurReseau::Annule) => return Err(ErreurReseau::Annule),
+            Err(e) => derniere = e,
+        }
+    }
+    Err(derniere)
 }
 
 /// Une requête (avec `Range` si `deja > 0`). `Ok` : le fichier est complet (selon la taille annoncée).
@@ -170,6 +214,11 @@ fn une_tentative(
             return Err(ErreurReseau::Echec(
                 "reprise impossible, nouveau départ".into(),
             ));
+        }
+        s @ (404 | 410) => {
+            return Err(ErreurReseau::Introuvable(format!(
+                "le serveur a répondu {s}"
+            )));
         }
         s => {
             return Err(ErreurReseau::Echec(format!("le serveur a répondu {s}")));
