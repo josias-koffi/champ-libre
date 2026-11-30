@@ -88,6 +88,7 @@ fn gestionnaire_simple(compteur: Arc<AtomicUsize>) -> Gestionnaire {
                 AppelOutil::Generer(_) => Ok("Génération terminée.".into()),
                 AppelOutil::GenererLot(_) => Ok("Storyboard terminé.".into()),
                 AppelOutil::VoixProposer(_) => Ok("Voix choisie.".into()),
+                AppelOutil::ProposerCampagne(_) => Ok("La personne garde : 1.".into()),
             }
         })
     })
@@ -181,7 +182,8 @@ async fn initialize_ping_liste_et_notification() {
             "fournisseurs_lire",
             "generer",
             "generer_lot",
-            "voix_proposer"
+            "voix_proposer",
+            "proposer_campagne"
         ]
     );
 

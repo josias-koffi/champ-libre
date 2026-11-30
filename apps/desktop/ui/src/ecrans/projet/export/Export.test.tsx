@@ -273,6 +273,44 @@ describe('Export : image et carrousel', () => {
     expect(p.onExporter).toHaveBeenCalledWith({ genre: { type: 'complet' }, formats: ['16:9', '9:16'], qualite: 'hd1080', carrousel: true })
   })
 
+  it('résume la campagne et la coche d’un clic', () => {
+    const p = props({ image: true, carrousel: true })
+    render(<Export {...p} />)
+    expect(screen.getByRole('heading', { name: 'Toute la campagne' })).toBeInTheDocument()
+    expect(screen.getByText('4 pièces : 16:9, 9:16, image, carrousel')).toBeInTheDocument()
+    // Tout est déjà coché : le bouton le dit.
+    expect(screen.getByRole('button', { name: 'Toute la campagne est cochée' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Image/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Carrousel/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /9:16/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tout cocher' }))
+    expect(screen.getByRole('checkbox', { name: /^Image/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /^Carrousel/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /9:16/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 4 fichiers' }))
+    expect(p.onExporter).toHaveBeenCalledWith({
+      genre: { type: 'complet' },
+      formats: ['16:9', '9:16'],
+      qualite: 'hd1080',
+      image: true,
+      carrousel: true,
+    })
+  })
+
+  it('« Tout cocher » repasse en 1080p quand la campagne a du 4:5', () => {
+    render(<Export {...props({ formatsProjet: ['16:9', '4:5'], image: true })} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: /4:5/ }))
+    fireEvent.click(screen.getByRole('radio', { name: '4K' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Tout cocher' }))
+    expect(screen.getByRole('radio', { name: '1080p' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /4:5/ })).toBeChecked()
+  })
+
+  it('pas de résumé de campagne sans image ni carrousel', () => {
+    render(<Export {...props({ image: false, carrousel: false })} />)
+    expect(screen.queryByRole('heading', { name: 'Toute la campagne' })).toBeNull()
+  })
+
   it('on peut exporter l’image seule, sans vidéo', () => {
     const p = props({ formatsProjet: [], image: true, carrousel: false })
     render(<Export {...p} />)

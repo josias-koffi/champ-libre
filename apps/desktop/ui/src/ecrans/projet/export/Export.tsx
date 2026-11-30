@@ -193,6 +193,21 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
     setChoisis((c) => (c.includes(f) ? c.filter((x) => x !== f) : FORMATS.map((x) => x.id).filter((x) => x === f || c.includes(x))))
   }
 
+  // Une campagne : les formats du projet et, en plus, une image et/ou un carrousel.
+  const formatsCampagne = FORMATS.map((f) => f.id).filter((f) => formatsProjet.includes(f))
+  const enCampagne = (imagePresente || carrouselPresent) && formatsCampagne.length > 0
+  const piecesCampagne = formatsCampagne.length + (imagePresente ? 1 : 0) + (carrouselPresent ? 1 : 0)
+  const toutCoche =
+    formatsCampagne.every((f) => choisis.includes(f)) && (!imagePresente || avecImage) && (!carrouselPresent || avecCarrousel)
+
+  function cocherCampagne() {
+    setChoisis(formatsCampagne)
+    setSansImage(false)
+    setSansCarrousel(false)
+    // Le 4:5 n'existe pas en 4K.
+    if (formatsCampagne.includes('4:5')) setQualite('hd1080')
+  }
+
   const nFormats = choisis.length
   const n = nFormats + clipsChoisis.length + (avecImage ? 1 : 0) + (avecCarrousel ? 1 : 0)
   const demande: DemandeRendu = { genre: { type: 'complet' }, formats: choisis, qualite }
@@ -232,6 +247,23 @@ function Choix({ projet, prochaineVersion, formatsProjet, estimer, transcrit = f
 
   return (
     <div className={styles.corps}>
+      {enCampagne && (
+        <section className={styles.bloc} aria-labelledby="export-campagne">
+          <h3 id="export-campagne" className={styles.etiquette}>
+            Toute la campagne
+          </h3>
+          <p className={styles.aideDiscrete}>
+            {piecesCampagne} pièces : {formatsCampagne.join(', ')}
+            {imagePresente ? ', image' : ''}
+            {carrouselPresent ? ', carrousel' : ''}
+          </p>
+          <div>
+            <Bouton taille="petite" disabled={toutCoche} onClick={cocherCampagne}>
+              {toutCoche ? 'Toute la campagne est cochée' : 'Tout cocher'}
+            </Bouton>
+          </div>
+        </section>
+      )}
       <section className={styles.bloc} aria-labelledby="export-formats">
         <h3 id="export-formats" className={styles.etiquette}>
           Formats · l’agent recadre sur la personne

@@ -4,6 +4,7 @@
 //! - [`relais`] : côté cœur, la socket locale à jeton où arrivent les appels ;
 //! - [`serveur`] : côté `champ mcp`, le MCP en stdio qui relaie au cœur.
 
+pub mod campagne;
 pub mod fournisseurs;
 pub mod marques;
 pub mod outils;
@@ -12,6 +13,7 @@ pub mod serveur;
 pub mod templates;
 pub mod transcription;
 
+pub use campagne::{GenrePiece, PieceCampagne, PropositionCampagne, ReponseCampagne};
 pub use fournisseurs::{
     BilanLot, DemandeGenerer, DemandeLot, ImageLot, PropositionVoix, UsageGeneration, VoixProposee,
 };

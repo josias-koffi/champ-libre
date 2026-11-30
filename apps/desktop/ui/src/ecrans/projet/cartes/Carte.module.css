@@ -557,3 +557,23 @@
 .ligneVoix > :not(.etape):not(.voixPourquoi) {
   margin-left: 34px;
 }
+
+.groupeCampagne {
+  margin: 0;
+  font: 500 11px/1 var(--police-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texte-doux);
+}
+
+.piece {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.infosPiece {
+  margin: 0 0 0 var(--espace-5, 28px);
+  font-size: 12px;
+  color: var(--texte-doux);
+}
