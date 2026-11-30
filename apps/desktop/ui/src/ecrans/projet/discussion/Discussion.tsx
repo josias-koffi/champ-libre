@@ -340,6 +340,8 @@ type PropsDiscussion = {
   cible?: CibleDiscussion
   /** Texte du champ de saisie quand rien n'est écrit ; sans lui, des exemples défilent. */
   placeholder?: string
+  /** Texte déjà écrit dans le champ de saisie à l'ouverture (rien n'est envoyé sans la personne). */
+  texteInitial?: string
   className?: string
   /** Ligne d'avancement des sources, au-dessus du champ de saisie. */
   barre?: ReactNode
@@ -385,6 +387,7 @@ export function Discussion({
   projet,
   cible,
   placeholder: placeholderFixe,
+  texteInitial,
   className,
   barre,
   onAjouter,
@@ -396,7 +399,7 @@ export function Discussion({
   const d = useDiscussion(projet, cible)
   // Une session de marque n'a pas de fichiers joints : pas de « + » ni de puces.
   const sansFichiers = cible?.genre === 'marque'
-  const [brouillon, setBrouillon] = useState('')
+  const [brouillon, setBrouillon] = useState(texteInitial ?? '')
   // Les exemples ne défilent que dans une discussion vide, tant que rien n'est écrit.
   const exemple = useExemples(
     !placeholderFixe && d.pret && d.fil.length === 0 && brouillon === '',

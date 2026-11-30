@@ -13,9 +13,11 @@ type Props = {
   avertissement?: string | null
   /** Appelé avec le chemin retenu une fois le dossier prêt. */
   onTermine: (chemin: string) => void
+  /** Premier lancement : cet écran est la première étape de l'onboarding (« 1 sur 4 »). */
+  onboarding?: boolean
 }
 
-export default function Bienvenue({ propose, avertissement, onTermine }: Props) {
+export default function Bienvenue({ propose, avertissement, onTermine, onboarding }: Props) {
   const [chemin, setChemin] = useState(propose)
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
@@ -91,7 +93,7 @@ export default function Bienvenue({ propose, avertissement, onTermine }: Props) 
         )}
       </div>
 
-      <p className={styles.pied}>Pas de compte à créer</p>
+      <p className={styles.pied}>{onboarding ? '1 sur 4 · pas de compte à créer' : 'Pas de compte à créer'}</p>
     </main>
   )
 }

@@ -50,6 +50,9 @@ pub struct Reglages {
     /// Plafond de dépense par mois, tous projets confondus. Absent = pas de plafond mensuel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plafond_mensuel: Option<Montant>,
+    /// L'onboarding du premier lancement est fait (ou passé) : on ne le montre plus.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub onboarding_termine: bool,
     /// Champs inconnus, conservés tels quels.
     #[serde(flatten)]
     pub autres: Map<String, Value>,
@@ -176,6 +179,18 @@ pub fn mettre_de_cote_si_illisible(
     }
     fs::rename(&source, &cible).map_err(io(contexte))?;
     Ok(true)
+}
+
+impl Reglages {
+    /// Faut-il passer l'onboarding ? Oui s'il est marqué fait, ou si un dossier de travail est déjà
+    /// choisi : une installation existante n'a rien à se faire imposer.
+    pub fn onboarding_fait(&self) -> bool {
+        self.onboarding_termine
+            || self
+                .dossier_travail
+                .as_deref()
+                .is_some_and(|d| !d.as_os_str().is_empty())
+    }
 }
 
 /// Choisit l'agent à lancer : le préféré s'il est trouvé, sinon Claude Code, puis Codex, puis Gemini.
@@ -368,6 +383,31 @@ mod tests {
             lire(t.path()).unwrap().plafond_mensuel,
             Some(Montant(30_000_000))
         );
+    }
+
+    #[test]
+    fn onboarding_absent_puis_termine_et_ancienne_installation() {
+        let t = tempfile::tempdir().unwrap();
+        // Ancien fichier sans le champ : pas fait tant qu'aucun dossier n'est choisi.
+        fs::write(t.path().join(FICHIER_REGLAGES), r#"{"theme":"sombre"}"#).unwrap();
+        let mut r = lire(t.path()).unwrap();
+        assert!(!r.onboarding_termine && !r.onboarding_fait());
+        ecrire(t.path(), &r).unwrap();
+        assert!(!fs::read_to_string(t.path().join(FICHIER_REGLAGES))
+            .unwrap()
+            .contains("onboarding"));
+
+        r.onboarding_termine = true;
+        ecrire(t.path(), &r).unwrap();
+        let relu = lire(t.path()).unwrap();
+        assert!(relu.onboarding_termine && relu.onboarding_fait());
+
+        // Installation existante : un dossier de travail suffit.
+        let ancienne = Reglages {
+            dossier_travail: Some(PathBuf::from("/d")),
+            ..Reglages::default()
+        };
+        assert!(!ancienne.onboarding_termine && ancienne.onboarding_fait());
     }
 
     #[test]
