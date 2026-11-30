@@ -1,0 +1,219 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde le projet. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "proposer_campagne",
+          "arguments": {
+            "titre": "Lancement de l'atelier",
+            "brief": "Annoncer l'atelier du printemps : un message, une seule charte, pour la vidéo, les réseaux et le carrousel.",
+            "pieces": [
+              {
+                "genre": "video",
+                "libelle": "Vidéo d'annonce",
+                "format": "16:9",
+                "duree_s": 5,
+                "detail": "Le titre et la date."
+              },
+              {
+                "genre": "format",
+                "libelle": "Version verticale",
+                "format": "9:16",
+                "duree_s": 5,
+                "detail": "Recadrée pour les stories."
+              },
+              {
+                "genre": "carrousel",
+                "libelle": "Carrousel du programme",
+                "format": "1:1",
+                "diapositives": 3,
+                "detail": "Une diapositive par temps fort."
+              },
+              {
+                "genre": "image",
+                "libelle": "Visuel d'annonce",
+                "format": "1:1",
+                "detail": "Le titre seul."
+              }
+            ],
+            "note": "Rien ne coûte : tout est composé par Champ."
+          }
+        }
+      },
+      {
+        "si": {
+          "mcp_contient": "La personne garde"
+        },
+        "alors": [
+          {
+            "ecrire": {
+              "chemin": "scenes/16x9/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Lancement de l'atelier</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"5\">",
+                "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"5\" data-track-index=\"0\">Lancement de l'atelier</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "ecrire": {
+              "chemin": "scenes/9x16/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Lancement de l'atelier</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"5\">",
+                "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"5\" data-track-index=\"0\">Lancement de l'atelier</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "ecrire": {
+              "chemin": "scenes/carrousel/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Carrousel du programme</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 72px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1080\" data-height=\"1080\" data-duration=\"3\">",
+                "      <div id=\"diapo-1\" class=\"clip\" data-start=\"0\" data-duration=\"1\" data-track-index=\"0\">Diapositive 1</div>",
+                "      <div id=\"diapo-2\" class=\"clip\" data-start=\"1\" data-duration=\"1\" data-track-index=\"0\">Diapositive 2</div>",
+                "      <div id=\"diapo-3\" class=\"clip\" data-start=\"2\" data-duration=\"1\" data-track-index=\"0\">Diapositive 3</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#diapo-1\", { opacity: 0, duration: 0.3 }, 0);",
+                "      tl.from(\"#diapo-2\", { opacity: 0, duration: 0.3 }, 1);",
+                "      tl.from(\"#diapo-3\", { opacity: 0, duration: 0.3 }, 2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "ecrire": {
+              "chemin": "scenes/image/index.html",
+              "contenu": [
+                "<!doctype html>",
+                "<html lang=\"fr\">",
+                "  <head>",
+                "    <meta charset=\"UTF-8\" />",
+                "    <title>Lancement de l'atelier</title>",
+                "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                "    <style>",
+                "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                "    </style>",
+                "  </head>",
+                "  <body>",
+                "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1080\" data-height=\"1080\" data-duration=\"1\">",
+                "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"1\" data-track-index=\"0\">Lancement de l'atelier</div>",
+                "    </div>",
+                "    <script>",
+                "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+                "      window.__timelines[\"principal\"] = tl;",
+                "    </script>",
+                "  </body>",
+                "</html>"
+              ]
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "apercu_afficher",
+              "arguments": {}
+            }
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "rendre",
+              "arguments": {
+                "genre": "complet",
+                "formats": [
+                  "16:9",
+                  "9:16"
+                ],
+                "image": true,
+                "carrousel": true,
+                "note": "Campagne complète"
+              }
+            }
+          },
+          {
+            "dire": "Les quatre pièces sont composées dans la même charte et rendues d'un coup : la vidéo, sa version verticale, le carrousel et l'image. Dis-moi ce que tu veux changer."
+          }
+        ],
+        "sinon": [
+          {
+            "dire": "D'accord, je ne compose rien. Dis-moi ce que tu veux changer dans la campagne."
+          }
+        ]
+      }
+    ]
+  ]
+}

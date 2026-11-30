@@ -20,7 +20,7 @@ rigide. Tauri 2 (cœur Rust + interface React/TS/Vite), sur **Mac, Windows et Li
   - Palette : graphite #141110, tungstène #e9a23b, marqueur #7fb6c9, papier #efe7dd.
   - Typographies : Syne, IBM Plex Sans et Mono.
 - Issues GitHub : `josias-koffi/champ-libre` (public).
-  - Lots : #1 (L3) à #6 (L8) ; sous-tâches du lot L3 : #7 à #18 ; sous-tâches du lot L4 : #20 à #33 ; sous-tâches du lot L5 : #35 à #45 ; sous-tâches du lot L6 : #47 à #58.
+  - Lots : #1 (L3) à #6 (L8) ; sous-tâches du lot L3 : #7 à #18 ; sous-tâches du lot L4 : #20 à #33 ; sous-tâches du lot L5 : #35 à #45 ; sous-tâches du lot L6 : #47 à #58 ; sous-tâches du lot L7 : #60 à #69.
   - Les essais E1 à E4 et les lots L1 et L2 (issues, PR, historique) sont dans le dépôt privé
     `josias-koffi/champ-libre-archive`. Les numéros d'issue cités dans `docs/essais/` renvoient à ce dépôt.
 

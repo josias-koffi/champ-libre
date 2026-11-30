@@ -1,0 +1,87 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde le projet et son template. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "template_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "ecrire": {
+          "chemin": "scenes/16x9/index.html",
+          "contenu": [
+            "<!doctype html>",
+            "<html lang=\"fr\">",
+            "  <head>",
+            "    <meta charset=\"UTF-8\" />",
+            "    <title>Nouvel épisode : l'atelier du printemps</title>",
+            "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+            "    <style>",
+            "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+            "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+            "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+            "    </style>",
+            "  </head>",
+            "  <body>",
+            "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"5\">",
+            "      <div id=\"titre\" class=\"clip\" data-start=\"0\" data-duration=\"5\" data-track-index=\"0\">Nouvel épisode : l'atelier du printemps</div>",
+            "    </div>",
+            "    <script>",
+            "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+            "      tl.from(\"#titre\", { opacity: 0, y: 40, duration: 0.6 }, 0.2);",
+            "      window.__timelines[\"principal\"] = tl;",
+            "    </script>",
+            "  </body>",
+            "</html>"
+          ]
+        }
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "apercu_afficher",
+          "arguments": {}
+        }
+      },
+      {
+        "dire": "Le titre est remplacé. Ce qui ne rentre pas : le sous-titre du template fait 40 caractères au plus et ton texte en fait 62, je ne l'ai pas forcé ; la photo est en 9:16 alors que la scène est en 16:9, je l'ai laissée de côté. Dis-moi si tu veux raccourcir ou autre chose. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "template_proposer",
+          "arguments": {
+            "nom": "Épisode de l'atelier",
+            "description": "Un titre sur fond uni, à reprendre pour chaque épisode.",
+            "emplacements": [
+              {
+                "id": "titre",
+                "genre": "texte",
+                "description": "Titre de l'épisode, 40 caractères au plus",
+                "ou": "scenes/16x9/index.html, #titre",
+                "exemple": "Nouvel épisode : l'atelier du printemps"
+              }
+            ],
+            "notes": "Garde le titre court."
+          }
+        }
+      },
+      {
+        "dire": "C'est dit pour le template : tu décides."
+      }
+    ]
+  ]
+}

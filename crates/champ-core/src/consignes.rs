@@ -23,7 +23,7 @@ const FICHIER_GUIDE_HYPERFRAMES: &str = ".champ-libre/hyperframes.md";
 const FICHIER_SKILL_HYPERFRAMES: &str = ".claude/skills/hyperframes/SKILL.md";
 
 const DEBUT_MARQUEUR: &str = "<!-- champ-libre consignes v";
-const VERSION_MODELE: u32 = 4;
+const VERSION_MODELE: u32 = 5;
 const SEPARATEUR_EMPREINTE: &str = " · empreinte ";
 
 /// Ce qui s'est passé pour un fichier.
@@ -288,7 +288,7 @@ mod tests {
         ] {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
-        assert!(MODELE_AGENTS.lines().count() <= 130);
+        assert!(MODELE_AGENTS.lines().count() <= 165);
     }
 
     #[test]
@@ -368,6 +368,42 @@ mod tests {
             assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
         }
         assert!(!MODELE_AGENTS.contains("proxys/"));
+    }
+
+    #[test]
+    fn agents_md_explique_texte_campagne_et_template() {
+        for mot in [
+            "## Partir d'une idée ou d'un texte",
+            "voix_off",
+            "generer_lot",
+            "voix_proposer",
+            "usage voix",
+            "voie gratuite",
+            "## Faire une campagne",
+            "proposer_campagne",
+            "scenes/carrousel/",
+            "scenes/image/",
+            "un seul `rendre` complet",
+            "## Partir d'un template",
+            "template_lire",
+            "au lieu de le forcer",
+            "template_proposer",
+        ] {
+            assert!(MODELE_AGENTS.contains(mot), "manque : {mot}");
+        }
+    }
+
+    #[test]
+    fn le_guide_explique_image_et_carrousel() {
+        for mot in [
+            "## 15. Image et carrousel",
+            "scenes/carrousel/index.html",
+            "1080×1350",
+            "une seconde par diapositive",
+            "milieu de la seconde",
+        ] {
+            assert!(MODELE_GUIDE_HYPERFRAMES.contains(mot), "manque : {mot}");
+        }
     }
 
     #[test]

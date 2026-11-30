@@ -95,4 +95,33 @@ et refus, « faire sans », plafond, échec). Test de bout en bout côté app :
 `apps/desktop/src-tauri/tests/outils_generer.rs` (`scenario_generer_*`) joue ce fichier avec le vrai serveur MCP, un
 faux serveur de fournisseurs et un faux SDK, carte acceptée puis refusée.
 
+## Scénarios `texte`, `campagne` et `template`
+
+Les trois parcours du lot L7, avec les étapes déjà décrites ci-dessus (aucune capacité nouvelle). Ils s'essaient à la main
+avec `CHAMP_FAUX_AGENT=texte|campagne|template` (voir le `README.md` à la racine). Les compositions écrites gardent la
+structure de `video.json` (`window.__timelines`, racine `data-composition-id="principal"`).
+
+- **`texte`** : `projet_lire`, `proposer_plan` (3 scènes avec `duree_s` 4, `voix_off` et `visuel`). Si le plan est validé :
+  `voix_proposer` (2 voix) ; si une voix est choisie, `generer` (usage `voix`, texte = la voix off de la scène 1, raison
+  « Voix off de la scène 1 »), puis `extraire` le chemin `sources/genere/<nom>.<mp3|wav|m4a|ogg>`. `scenes/16x9/index.html`
+  porte les trois titres de scène (12 s) et un `<audio id="voix">` si la voix est arrivée ; sans voix (autres voix demandées,
+  refus de la carte, « faire sans », échec), la même composition sans `<audio>` et un message « Pas de voix générée ».
+  Plan refusé : un message, rien n'est écrit. Simplification : le scénario ne lit pas quelles étapes sont gardées, il écrit
+  toujours les trois scènes, et il ne passe pas par `generer_lot` (le storyboard est facultatif).
+- **`campagne`** : `projet_lire`, `proposer_campagne` (vidéo 16:9, format 9:16, carrousel 1:1 de 3 diapositives, image 1:1).
+  Si la réponse contient « La personne garde » : écrit `scenes/16x9/`, `scenes/9x16/`, `scenes/carrousel/` (3 diapositives
+  d'une seconde) et `scenes/image/`, `apercu_afficher`, puis un seul `rendre` complet (`formats` 16:9 et 9:16, `image` et
+  `carrousel` à vrai). Refus : un message, rien n'est écrit. Simplification : les quatre compositions sont écrites quelles
+  que soient les pièces cochées.
+- **`template`** : `projet_lire`, `template_lire`, réécrit `scenes/16x9/index.html` avec le titre « Nouvel épisode : l'atelier
+  du printemps », `apercu_afficher`, un message qui signale « ce qui ne rentre pas » (un exemple fixe : un sous-titre trop
+  long, une photo d'un autre format), puis `template_proposer` (emplacement `titre`) et un dernier message. Simplification :
+  le scénario écrase le fichier en entier au lieu de ne remplacer que l'emplacement.
+
+`mcp-video-de-test.mjs` répond aussi à `voix_proposer`, `proposer_campagne`, `template_lire` et `template_proposer`
+(`FAUX_MCP_VOIX_PROPOSER`, `FAUX_MCP_CAMPAGNE`, `FAUX_MCP_TEMPLATE_LIRE`, `FAUX_MCP_TEMPLATE_PROPOSER`) ; `generer` y répond
+d'après `usage` (voix : `sources/genere/voix-1.mp3`). Tests Node : `video.test.mjs` (chemin nominal et refus de chacun).
+Test de bout en bout côté app : `apps/desktop/src-tauri/tests/scenarios_campagne_template.rs` joue `campagne` (sans le
+`rendre`, qui demande Chrome et HyperFrames) carte validée puis refusée, et `template` sur un projet créé depuis un template.
+
 Tests : `node --test crates/champ-agent/tests/faux-agent/`.

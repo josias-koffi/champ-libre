@@ -194,6 +194,69 @@ si elle est arrivée, sinon un titre seul sur fond uni, et il le dit.
 5. Ajouter un fournisseur : déposer un fichier `<nom>.toml` dans `<dossier de travail>/fournisseurs/` (format dans
    `crates/champ-providers/fournisseurs/README.md`), puis Réglages › Fournisseurs et clés › « Recharger ».
 
+### Essayer « créer depuis un texte », la campagne et les templates à la main
+
+Trois scénarios du faux agent jouent ces parcours sans vrai Claude. Chacun se lance de la même façon, en changeant
+la valeur de `CHAMP_FAUX_AGENT` :
+
+```
+CHAMP_FAUX_AGENT=texte    bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev
+CHAMP_FAUX_AGENT=campagne bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev
+CHAMP_FAUX_AGENT=template bash ~/.claude/bin/gate.sh pnpm --filter ui tauri dev
+```
+
+Sur l'écran Projets, quatre points de départ se cliquent : « Partir d'une vidéo », « Partir d'une idée ou d'un texte »,
+« Faire une campagne » et « Partir d'un template ». Chacun crée le projet, l'ouvre et suggère quoi écrire (le choix est
+gardé dans `projet.json`, champ `depart`). Le faux agent ne lit pas ce qu'on lui écrit : n'importe quel message lance
+le scénario.
+
+**`texte` (« Partir d'une idée ou d'un texte »).**
+
+1. Une carte de plan : le script en trois scènes, chacune avec sa durée, sa voix off et son visuel. Cocher ou
+   décocher, puis valider. Le plan est aussi écrit dans `plan.md`.
+2. Une carte « Quelle voix ? » : deux voix proposées (Algieba, Puck), avec un texte d'essai. Choisir une voix, en
+   demander d'autres, ou ne rien choisir.
+3. Si une voix est choisie, une carte de coût pour la voix off de la scène 1. **Elle appelle le vrai fournisseur si on
+   l'accepte** : il faut une clé, et c'est payant.
+4. L'agent écrit `scenes/16x9/index.html` (une scène par titre, avec la voix si elle est arrivée), affiche l'aperçu et
+   dit ce qu'il a fait.
+
+**`campagne` (« Faire une campagne »).**
+
+1. Une carte de campagne : la vidéo d'annonce (16:9), sa version verticale (9:16), un carrousel 1:1 de trois
+   diapositives et une image 1:1. Chaque pièce se coche ou se décoche.
+2. Après validation, l'agent écrit `scenes/16x9/`, `scenes/9x16/`, `scenes/carrousel/` et `scenes/image/` (le
+   scénario écrit les quatre, quelles que soient les pièces cochées), puis affiche l'aperçu. Le format 9:16 est ajouté à
+   `projet.json` et la campagne est notée dans `plan.md`.
+3. L'agent lance un seul rendu complet : vidéo 16:9, vidéo 9:16, image et carrousel. Il demande d'abord l'accord, sauf
+   au niveau « fais et montre ». Dans l'export, le bloc « Toute la campagne » coche tous les formats d'un coup.
+4. Les PNG arrivent dans `rendus/vN/` : `image.png` et `carrousel/01.png`, `02.png`, `03.png`, à côté des deux vidéos.
+   Au premier rendu, l'app prépare Chrome et HyperFrames (voir plus haut).
+
+**`template` (« Partir d'un template »).** Il faut d'abord un template :
+
+1. Créer un projet, y copier l'exemple de rendu (`cp -r crates/champ-render/tests/exemple/scenes/. <projet>/scenes/`),
+   puis « Enregistrer comme template » dans le projet. Une carte propose le nom et les emplacements : l'accepter.
+2. Dans l'écran Templates, le template apparaît avec son aperçu. « Partir d'un template » sur l'écran Projets crée un
+   projet depuis lui (`projet.json` garde le champ `template`).
+3. Écrire un message : l'agent lit le template, réécrit le titre de `scenes/16x9/index.html`, affiche l'aperçu, dit ce
+   qui ne rentre pas (le texte du faux agent est fixe : c'est un exemple), puis propose d'enregistrer le résultat
+   comme template. Accepter ou refuser la carte.
+
+**Ce qui demande une clé.** Seulement la génération : le storyboard (`generer_lot`, une image par scène) et la voix off
+(`generer`). Le faux agent ne remplace pas le fournisseur. Pour ne rien payer, **refuser la carte de coût** ou choisir
+« Faire sans » : l'agent compose sans images ni voix générées, et le dit. Tout le reste est gratuit : le script, la
+campagne, les images et carrousels (`hyperframes snapshot`, en local) et les templates.
+
+**Avec un vrai agent.** Même parcours, sans `CHAMP_FAUX_AGENT` : le point de départ est une indication, pas un
+parcours imposé. L'agent suit les sections « Partir d'une idée ou d'un texte », « Faire une campagne » et « Partir
+d'un template » de `AGENTS.md`. Il reste soumis à vos accords : plan, campagne, voix, coût et template passent
+toujours par une carte.
+
+Les tests jouent les mêmes scénarios : `node --test "crates/champ-agent/tests/faux-agent/*.test.mjs"` (le faux
+agent seul) et `bash ~/.claude/bin/gate.sh cargo test -p champ-libre --test scenarios_campagne_template`
+(avec le vrai serveur MCP ; le `rendre` de la campagne en est retiré).
+
 ### Journal de la discussion
 
 Chaque projet garde sa discussion dans `<projet>/.champ/discussion.jsonl`, une ligne JSON par entrée. La session

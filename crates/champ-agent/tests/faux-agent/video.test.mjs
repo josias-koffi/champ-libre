@@ -337,3 +337,153 @@ test('generer : refus, plafond ou échec, titre seul sur fond uni et le dit', as
     }
   }
 });
+
+// ---------- Scénarios `texte`, `campagne` et `template` ----------
+
+const TEXTE = join(ici, 'scenarios', 'texte.json');
+const CAMPAGNE = join(ici, 'scenarios', 'campagne.json');
+const TEMPLATE = join(ici, 'scenarios', 'template.json');
+const sansGabarit = (html) => assert.doesNotMatch(html, /\{\{|\}\}/);
+
+test('texte : script, voix choisie, voix off générée, composition avec la voix', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const r = await jouer(TEXTE, d, [{ name: 'FAUX_MCP_JOURNAL', value: journal }]);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'proposer_plan', 'voix_proposer', 'generer', 'apercu_afficher']);
+    const etapes = appels[1].arguments.etapes;
+    assert.equal(etapes.length, 3);
+    for (const e of etapes) {
+      assert.ok(e.voix_off.length > 0 && e.visuel.length > 0 && e.duree_s > 0);
+    }
+    assert.equal(appels[2].arguments.voix.length, 2);
+    assert.deepEqual(appels[3].arguments, { usage: 'voix', texte: etapes[0].voix_off, raison: 'Voix off de la scène 1' });
+    const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+    assert.match(html, /<audio id="voix" src="\.\.\/\.\.\/sources\/genere\/voix-1\.mp3"/);
+    for (const e of etapes) assert.match(html, new RegExp(e.libelle));
+    assert.match(html, /data-composition-id="principal"[^>]*data-width="1920" data-height="1080" data-duration="12"/);
+    assert.match(html, /window\.__timelines\["principal"\] = tl;/);
+    sansGabarit(html);
+    assert.match(r.texte, /avec la voix off/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('texte : voix refusée ou « faire sans », composition sans voix', async () => {
+  const cas = [
+    [{ name: 'FAUX_MCP_VOIX_PROPOSER', value: 'La personne ne retient aucune de ces voix et demande d\'autres propositions.' }],
+    [{ name: 'FAUX_MCP_GENERER', value: 'Aucune clé n\'est enregistrée pour ce fournisseur et la personne a choisi de faire sans : rien n\'a été généré ni dépensé.' }],
+  ];
+  for (const env of cas) {
+    const d = dossierTemp();
+    try {
+      const journal = join(d, 'j.jsonl');
+      const r = await jouer(TEXTE, d, [...env, { name: 'FAUX_MCP_JOURNAL', value: journal }]);
+      assert.equal(r.reponse.result.stopReason, 'end_turn');
+      const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+      assert.doesNotMatch(html, /<audio/);
+      assert.match(html, /id="scene-3"/);
+      sansGabarit(html);
+      assert.match(r.texte, /Pas de voix générée/);
+      assert.equal(lireJournal(journal).at(-1).outil, 'apercu_afficher');
+    } finally {
+      rmSync(d, { recursive: true, force: true });
+    }
+  }
+});
+
+test('texte : script refusé, rien n\'est écrit', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [{ name: 'FAUX_MCP_PLAN', value: 'La personne refuse ce plan.' }, { name: 'FAUX_MCP_JOURNAL', value: journal }];
+    const r = await jouer(TEXTE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.deepEqual(lireJournal(journal).map((x) => x.outil), ['projet_lire', 'proposer_plan']);
+    assert.equal(existsSync(join(d, 'scenes')), false);
+    assert.match(r.texte, /je ne touche à rien/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('campagne : quatre pièces composées, un seul rendu complet', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const r = await jouer(CAMPAGNE, d, [{ name: 'FAUX_MCP_JOURNAL', value: journal }]);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'proposer_campagne', 'apercu_afficher', 'rendre']);
+    const genres = appels[1].arguments.pieces.map((p) => p.genre);
+    assert.deepEqual(genres, ['video', 'format', 'carrousel', 'image']);
+    assert.equal(appels[1].arguments.pieces[2].diapositives, 3);
+    assert.deepEqual(appels[3].arguments, { genre: 'complet', formats: ['16:9', '9:16'], image: true, carrousel: true, note: 'Campagne complète' });
+    const lire = (c) => readFileSync(join(d, c, 'index.html'), 'utf8');
+    const tailles = { 'scenes/16x9': [1920, 1080], 'scenes/9x16': [1080, 1920], 'scenes/carrousel': [1080, 1080], 'scenes/image': [1080, 1080] };
+    for (const [c, [w, h]] of Object.entries(tailles)) {
+      const html = lire(c);
+      assert.match(html, new RegExp(`data-composition-id="principal"[^>]*data-width="${w}" data-height="${h}"`));
+      assert.match(html, /window\.__timelines\["principal"\] = tl;/);
+      sansGabarit(html);
+    }
+    const carrousel = lire('scenes/carrousel');
+    assert.equal(carrousel.match(/class="clip" data-start="\d" data-duration="1"/g).length, 3);
+    assert.match(carrousel, /data-duration="3">/);
+    assert.match(r.texte, /rendues d'un coup/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('campagne : refusée, rien n\'est écrit ni rendu', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const env = [{ name: 'FAUX_MCP_CAMPAGNE', value: 'La personne refuse cette campagne : propose autre chose.' }, { name: 'FAUX_MCP_JOURNAL', value: journal }];
+    const r = await jouer(CAMPAGNE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.deepEqual(lireJournal(journal).map((x) => x.outil), ['projet_lire', 'proposer_campagne']);
+    assert.equal(existsSync(join(d, 'scenes')), false);
+    assert.match(r.texte, /je ne compose rien/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('template : lit, réécrit le titre, signale ce qui ne rentre pas, propose le template', async () => {
+  const d = dossierTemp();
+  try {
+    const journal = join(d, 'j.jsonl');
+    const r = await jouer(TEMPLATE, d, [{ name: 'FAUX_MCP_JOURNAL', value: journal }]);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    const appels = lireJournal(journal);
+    assert.deepEqual(appels.map((x) => x.outil), ['projet_lire', 'template_lire', 'apercu_afficher', 'template_proposer']);
+    const html = readFileSync(join(d, 'scenes/16x9/index.html'), 'utf8');
+    assert.match(html, /<div id="titre" class="clip"[^>]*>Nouvel épisode : l'atelier du printemps<\/div>/);
+    sansGabarit(html);
+    assert.match(r.texte, /Ce qui ne rentre pas/);
+    assert.match(r.texte, /je ne l'ai pas forcé/);
+    // Le signalement vient avant la proposition de template.
+    assert.equal(appels[3].arguments.emplacements[0].id, 'titre');
+    assert.equal(appels[3].arguments.emplacements[0].ou, 'scenes/16x9/index.html, #titre');
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('template : proposition refusée, le tour se termine proprement', async () => {
+  const d = dossierTemp();
+  try {
+    const env = [{ name: 'FAUX_MCP_TEMPLATE_PROPOSER', value: 'La personne refuse d\'enregistrer ce template.' }];
+    const r = await jouer(TEMPLATE, d, env);
+    assert.equal(r.reponse.result.stopReason, 'end_turn');
+    assert.ok(existsSync(join(d, 'scenes/16x9/index.html')));
+    assert.match(r.texte, /tu décides/);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
