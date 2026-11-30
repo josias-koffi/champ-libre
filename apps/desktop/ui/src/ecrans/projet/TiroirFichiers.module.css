@@ -9,10 +9,17 @@
 .ariane button[aria-current='location'] { color: var(--texte); }
 .segment { display: inline-flex; align-items: center; gap: var(--espace-1); }
 .liste { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; }
-.ligne { display: grid; grid-template-columns: 24px 1fr 80px 120px; align-items: center; gap: var(--espace-2); width: 100%; min-height: 34px; padding: 0 var(--espace-2); border: 0; border-radius: var(--rayon-s); background: transparent; color: var(--texte); text-align: left; cursor: pointer; }
+.rangee { display: flex; align-items: center; gap: var(--espace-2); }
+.rangee .ligne { flex: 1; min-width: 0; width: auto; }
+.ligne { display: grid; grid-template-columns: 24px 1fr auto 80px 120px; align-items: center; gap: var(--espace-2); width: 100%; min-height: 34px; padding: 0 var(--espace-2); border: 0; border-radius: var(--rayon-s); background: transparent; color: var(--texte); text-align: left; cursor: pointer; }
 .ligne:hover { background: var(--surface-survol); }
 .icone { display: flex; color: var(--texte-doux); }
 .nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .meta { font: 400 12px/1 var(--police-mono); color: var(--texte-doux); text-align: right; white-space: nowrap; }
 .vide { margin: 0; color: var(--texte-doux); }
 .erreur { margin: 0; color: var(--accent); }
+
+.source { display: inline-flex; align-items: center; gap: var(--espace-2); font: 400 12px/1 var(--police-mono); color: var(--texte-doux); }
+.marque { color: var(--info); }
+.corriger { flex: none; height: 26px; padding: 0 var(--espace-2); border: 1px solid var(--bordure); border-radius: var(--rayon-m); background: transparent; color: var(--texte-doux); font: 400 12px/1 var(--police-texte); cursor: pointer; }
+.corriger:hover { border-color: var(--accent); color: var(--texte); }

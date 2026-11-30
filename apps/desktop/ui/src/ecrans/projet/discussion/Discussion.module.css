@@ -35,6 +35,8 @@
 
 .saisie { display: flex; align-items: flex-end; gap: var(--espace-2); padding: 6px 6px 6px var(--espace-1); border-radius: var(--rayon-xl); background: rgba(239, 231, 221, 0.09); }
 .saisie:focus-within { background: rgba(239, 231, 221, 0.12); }
+.ajouter { flex: none; display: flex; align-items: center; justify-content: center; width: 32px; height: 36px; border: 0; border-radius: var(--rayon-m); background: transparent; color: var(--texte-doux); cursor: pointer; }
+.ajouter:hover { color: var(--accent); }
 .champ { flex: 1; min-width: 0; min-height: 36px; max-height: 140px; box-sizing: border-box; padding: 8px 10px; resize: none; border: 0; border-radius: var(--rayon-m); background: transparent; color: var(--texte); font: 400 15px/1.45 var(--police-texte); }
 .champ:focus-visible { outline: none; }
 .champ::placeholder { color: var(--texte-doux); }

@@ -79,7 +79,7 @@ beforeEach(() => {
 
 async function monter() {
   render(<Discussion projet={PROJET} />)
-  await screen.findByPlaceholderText('Dis ce que tu veux…')
+  await screen.findByLabelText("Message à l'agent")
   await waitFor(() => expect(ecouteurs['agent:evenement']).toBeDefined())
   await waitFor(() => expect(ecouteurs['agent:installation']).toBeDefined())
 }
@@ -136,7 +136,7 @@ describe('Discussion', () => {
   it('envoie avec Entrée, saute une ligne avec Maj+Entrée, et ajoute le message au fil', async () => {
     await monter()
     const user = userEvent.setup()
-    const champ = screen.getByPlaceholderText('Dis ce que tu veux…')
+    const champ = screen.getByLabelText("Message à l'agent")
     await user.type(champ, 'ligne 1{Shift>}{Enter}{/Shift}ligne 2')
     expect(invoke).not.toHaveBeenCalledWith('agent_envoyer', expect.anything())
     await user.keyboard('{Enter}')
@@ -148,7 +148,7 @@ describe('Discussion', () => {
   it('pendant un tour : « Arrêter », pas d’envoi, puis fin du tour', async () => {
     await monter()
     const user = userEvent.setup()
-    const champ = screen.getByPlaceholderText('Dis ce que tu veux…')
+    const champ = screen.getByLabelText("Message à l'agent")
     await user.type(champ, 'Salut{Enter}')
     const arreter = await screen.findByRole('button', { name: 'Arrêter' })
     await user.type(champ, 'autre{Enter}')
@@ -195,9 +195,9 @@ describe('Discussion', () => {
     }
     await monter()
     const user = userEvent.setup()
-    await user.type(screen.getByPlaceholderText('Dis ce que tu veux…'), 'Salut{Enter}')
+    await user.type(screen.getByLabelText("Message à l'agent"), 'Salut{Enter}')
     expect(await screen.findByText(/Message non envoyé : Un tour est déjà en cours/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Dis ce que tu veux…')).toHaveValue('Salut')
+    expect(screen.getByLabelText("Message à l'agent")).toHaveValue('Salut')
     expect(screen.queryByText('Salut', { selector: 'div' })).not.toBeInTheDocument()
   })
 
@@ -205,10 +205,10 @@ describe('Discussion', () => {
     etatAgent = { trouves: [], choisi: null, node: false, probleme: 'Node.js est absent.' }
     render(<Discussion projet={PROJET} />)
     expect(await screen.findByText('Node.js est absent.')).toBeInTheDocument()
-    expect(screen.queryByPlaceholderText('Dis ce que tu veux…')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("Message à l'agent")).not.toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Chercher à nouveau' }))
     expect(invoke).toHaveBeenCalledWith('agent_redetecter')
-    expect(await screen.findByPlaceholderText('Dis ce que tu veux…')).toBeInTheDocument()
+    expect(await screen.findByLabelText("Message à l'agent")).toBeInTheDocument()
   })
 
   it('plusieurs agents : un sélecteur appelle agent_choisir', async () => {

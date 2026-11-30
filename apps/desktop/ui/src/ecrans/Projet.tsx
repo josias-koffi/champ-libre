@@ -18,6 +18,9 @@ import { Preparation } from './projet/apercu/Preparation'
 import { useApercu } from './projet/apercu/useApercu'
 import { useRendu } from './projet/apercu/useRendu'
 import { Export } from './projet/export/Export'
+import { BarreSources } from './projet/sources/BarreSources'
+import { useSources } from './projet/sources/useSources'
+import { EditeurTranscription } from './projet/transcription/EditeurTranscription'
 import { TiroirVersions } from './projet/versions/TiroirVersions'
 import styles from './Projet.module.css'
 
@@ -110,6 +113,9 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     annoncerPreparation: apercu.annoncerPreparation,
   })
   const exportOuvert = rendu.exportEtat !== null
+  const sources = useSources(chemin)
+  // Source dont la transcription est en correction (`sources/clip.mp4`).
+  const [correction, setCorrection] = useState<string | null>(null)
 
   // Formats à montrer : ceux du projet, puis les compositions trouvées dans scenes/ qu'il ne déclare pas.
   const formatsProjet = projet?.formats
@@ -427,7 +433,21 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
     </p>
   )
 
-  const discussion = <Discussion projet={chemin} className={styles.discussion} />
+  const discussion = (
+    <Discussion
+      projet={chemin}
+      className={styles.discussion}
+      onAjouter={() => void sources.ajouter()}
+      barre={
+        <BarreSources
+          sources={sources.sources}
+          erreur={sources.erreur}
+          onAnnuler={(c) => void sources.annuler(c)}
+          onRelancer={() => void sources.relancer()}
+        />
+      }
+    />
+  )
 
   const ongletTiroir = (id: 'fichiers' | 'versions', libelle: string) => (
     <button
@@ -461,7 +481,10 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       </div>
       {tiroir === 'fichiers' && (
         <div role="tabpanel" id="panneau-fichiers" aria-labelledby="onglet-fichiers" className={styles.panneau}>
-          <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom} />
+          <TiroirFichiers racine={chemin} sous={sous} onSousChange={setSous} version={versionTiroir} nomProjet={nom}
+            sources={sources.sources}
+            onCorriger={setCorrection}
+          />
         </div>
       )}
       {tiroir === 'versions' && (
@@ -495,6 +518,10 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       }}
       onFermer={rendu.fermerExport}
     />
+  )
+
+  const boiteCorrection = correction && (
+    <EditeurTranscription projet={chemin} source={correction} onFermer={() => setCorrection(null)} />
   )
 
   if (fond) {
@@ -540,6 +567,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
         {puces}
         {plein && sortir}
         {boiteExport}
+        {boiteCorrection}
       </div>
     )
   }
@@ -572,6 +600,7 @@ export function Projet({ chemin, dossierTravail, onRetour, onCheminChange, onDis
       </div>
       {!plein && tiroirs}
       {boiteExport}
+      {boiteCorrection}
     </div>
   )
 }

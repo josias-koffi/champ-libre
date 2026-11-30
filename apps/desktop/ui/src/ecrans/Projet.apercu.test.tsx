@@ -171,7 +171,7 @@ describe('aperçu : page hôte et lecteur', () => {
     await u.keyboard(' ')
     expect(envoi).toHaveBeenCalledWith({ champ: 'hote', type: 'lire' }, ORIGINE)
     envoi.mockClear()
-    await u.click(await screen.findByPlaceholderText('Dis ce que tu veux…'))
+    await u.click(await screen.findByLabelText("Message à l'agent"))
     await u.keyboard('a b')
     expect(envoi).not.toHaveBeenCalled()
   })

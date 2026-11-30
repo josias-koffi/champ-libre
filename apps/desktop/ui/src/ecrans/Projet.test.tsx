@@ -129,7 +129,7 @@ describe('écran Projet', () => {
     expect(screen.getByRole('button', { name: /Autonomie de l.agent : Propose et attends/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Exporter' })).toBeEnabled()
     expect(await screen.findByText(/Dis à l’agent ce que tu veux faire/)).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('Dis ce que tu veux…')).toBeEnabled()
+    expect(screen.getByLabelText("Message à l'agent")).toBeEnabled()
     expect(screen.getByRole('tab', { name: /Timeline/ })).toHaveAttribute('aria-disabled', 'true')
     expect(screen.getByRole('tab', { name: 'Versions' })).not.toHaveAttribute('aria-disabled')
   })

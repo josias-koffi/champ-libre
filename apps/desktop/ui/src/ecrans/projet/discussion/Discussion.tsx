@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { EntreePlan, GenreAgent, ReponseCarte, StatutAgent } from '../../../types'
 import { Bouton } from '../../../composants/Bouton'
+import { Icone } from '../../../composants/Icone'
 import { CarteChoix, CartePermission, CartePlan } from '../cartes'
 import { PHRASES_FIN, regrouperActions, resumeActions, type GroupeActions, type Ligne, type LigneAction } from './fil'
 import { Markdown } from './Markdown'
 import { useDiscussion } from './useDiscussion'
+import { useExemples } from '../sources/useExemples'
 import styles from './Discussion.module.css'
 
 const NOMS_AGENT: Record<GenreAgent, string> = { claude_code: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
@@ -173,9 +175,20 @@ function annonceDe(fil: Ligne[], tour: boolean): string {
   return ''
 }
 
-export function Discussion({ projet, className }: { projet: string; className?: string }) {
+type PropsDiscussion = {
+  projet: string
+  className?: string
+  /** Ligne d'avancement des sources, au-dessus du champ de saisie. */
+  barre?: ReactNode
+  /** Ouvre le sélecteur de fichiers ; sans lui, pas de bouton « Ajouter une vidéo ». */
+  onAjouter?: () => void
+}
+
+export function Discussion({ projet, className, barre, onAjouter }: PropsDiscussion) {
   const d = useDiscussion(projet)
   const [brouillon, setBrouillon] = useState('')
+  // Les exemples ne défilent que dans une discussion vide, tant que rien n'est écrit.
+  const placeholder = useExemples(d.pret && d.fil.length === 0 && brouillon === '', 'Dis ce que tu veux…')
   const filRef = useRef<HTMLDivElement>(null)
   const champRef = useRef<HTMLTextAreaElement>(null)
   const colle = useRef(true)
@@ -262,6 +275,8 @@ export function Discussion({ projet, className }: { projet: string; className?: 
         </p>
       )}
 
+      {barre}
+
       {indisponible ? (
         <div className={styles.indisponible}>
           <p role="status">{phraseIndisponible}</p>
@@ -271,12 +286,23 @@ export function Discussion({ projet, className }: { projet: string; className?: 
         </div>
       ) : (
         <div className={styles.saisie}>
+          {onAjouter && (
+            <button
+              type="button"
+              className={styles.ajouter}
+              aria-label="Ajouter une vidéo"
+              title="Ajouter une vidéo"
+              onClick={onAjouter}
+            >
+              <Icone nom="plus" taille={16} />
+            </button>
+          )}
           <textarea
             ref={champRef}
             rows={1}
             className={styles.champ}
             aria-label="Message à l'agent"
-            placeholder="Dis ce que tu veux…"
+            placeholder={placeholder}
             value={brouillon}
             onChange={(e) => setBrouillon(e.target.value)}
             onKeyDown={surTouche}
