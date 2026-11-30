@@ -181,7 +181,9 @@ describe('aperçu : page hôte et lecteur', () => {
     const envoi = espionner(iframe)
     depuisHote(iframe, { type: 'pret', duree: 42 })
     const barre = screen.getByRole('slider', { name: 'Position dans la vidéo' })
-    expect(barre).toHaveAttribute('max', '42')
+    // Le message de la page hôte est traité de façon asynchrone : on attend que la durée arrive.
+    await waitFor(() => expect(barre).toHaveAttribute('max', '42'))
+    await waitFor(() => expect(barre).toBeEnabled())
     fireEvent.change(barre, { target: { value: '7.5' } })
     expect(envoi).toHaveBeenLastCalledWith({ champ: 'hote', type: 'aller', t: 7.5 }, ORIGINE)
     expect(screen.getByText('00:00:07:15')).toBeInTheDocument()
