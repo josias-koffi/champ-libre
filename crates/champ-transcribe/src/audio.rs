@@ -39,9 +39,10 @@ pub fn arguments_ffmpeg(video: &Path) -> Vec<OsString> {
 /// Convertit des octets s16le (petit boutiste) en échantillons f32 entre -1 et 1.
 /// Un éventuel octet isolé en fin de flux est ignoré.
 pub fn s16le_vers_f32(octets: &[u8]) -> Vec<f32> {
-    octets
-        .chunks_exact(2)
-        .map(|p| f32::from(i16::from_le_bytes([p[0], p[1]])) / 32768.0)
+    let (paires, _reste) = octets.as_chunks::<2>();
+    paires
+        .iter()
+        .map(|p| f32::from(i16::from_le_bytes(*p)) / 32768.0)
         .collect()
 }
 

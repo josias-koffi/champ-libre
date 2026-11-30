@@ -45,6 +45,13 @@ jobs:
 
       - uses: actions/checkout@v7
 
+      # whisper-rs-sys génère ses liaisons C avec bindgen, qui a besoin de libclang (LLVM est installé sur
+      # les machines Windows de GitHub).
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
       # Dépendances système de Tauri 2 (Linux seulement).
       - name: Paquets système (Linux)
         if: runner.os == 'Linux'
@@ -154,6 +161,12 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v7
+      # whisper-rs-sys génère ses liaisons C avec bindgen, qui a besoin de libclang (LLVM est installé sur
+      # les machines Windows de GitHub).
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy

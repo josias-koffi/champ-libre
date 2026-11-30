@@ -382,10 +382,17 @@ mod tests {
                         )
                     };
                     let _ = flux.write_all(entete.as_bytes());
-                    let coupe = serveur
-                        .coupures
-                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
-                        .is_ok();
+                    let restantes = serveur.coupures.load(Ordering::SeqCst);
+                    let coupe = restantes > 0
+                        && serveur
+                            .coupures
+                            .compare_exchange(
+                                restantes,
+                                restantes - 1,
+                                Ordering::SeqCst,
+                                Ordering::SeqCst,
+                            )
+                            .is_ok();
                     if coupe {
                         let _ = flux.write_all(&utile[..utile.len() / 2]);
                     } else {

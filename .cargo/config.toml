@@ -17,5 +17,6 @@ GGML_AVX = "ON"
 GGML_AVX2 = "ON"
 GGML_FMA = "ON"
 GGML_F16C = "ON"
-# On utilise les liaisons Rust fournies dans la crate : pas besoin de libclang pour compiler.
-WHISPER_DONT_GENERATE_BINDINGS = "1"
+# Les liaisons Rust fournies dans la crate (WHISPER_DONT_GENERATE_BINDINGS) sont faites pour Linux :
+# sous Windows, la taille des types C diffère et la compilation échoue. On les génère donc partout, ce
+# qui demande libclang (paquet libclang-dev sous Linux, Xcode sous macOS, LLVM sous Windows).
