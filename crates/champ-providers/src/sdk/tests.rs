@@ -241,7 +241,9 @@ fn la_requete_porte_les_options_substituees() {
     let r = construire_requete(&appel).unwrap();
     assert_eq!(r["paquet"], "fal");
     assert_eq!(r["usage"], "video");
-    assert_eq!(r["destination"], "/tmp/x/clip");
+    // Chemin rendu absolu à la façon du système (sous Windows : « D:\tmp\x\clip »).
+    let attendu = super::absolu(Path::new("/tmp/x/clip")).unwrap();
+    assert_eq!(r["destination"], attendu.to_string_lossy().as_ref());
     assert_eq!(r["cle"], "k");
     let o = &r["options_fournisseur"];
     assert_eq!(o["duration"], "5");

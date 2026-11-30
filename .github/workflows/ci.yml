@@ -159,9 +159,25 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Les tests de l'app compilent l'app Tauri : mêmes paquets système et même interface construite que
+      # le job « Vérifier » (`tauri::generate_context!` exige `apps/desktop/ui/dist`).
+      - name: Paquets système (Tauri)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter ui build
 
       - uses: actions/cache@v6
         with:
