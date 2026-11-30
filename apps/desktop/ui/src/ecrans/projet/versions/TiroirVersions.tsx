@@ -22,6 +22,11 @@ export type TiroirVersionsProps = {
 
 const MAX_ESSAIS = 10
 
+/** Une image produite par le rendu (`image.png`, `carrousel/01.png`) : elle ne se lit pas dans le lecteur vidéo. */
+function estImage(fichier: string): boolean {
+  return fichier.toLowerCase().endsWith('.png')
+}
+
 function messageErreur(e: unknown): string {
   if (e instanceof Error) return e.message
   return typeof e === 'string' ? e : 'Le retour a échoué.'
@@ -122,9 +127,9 @@ export function TiroirVersions({
                   </button>
                 </div>
                 {v.note && <p className={styles.note}>{v.note}</p>}
-                {v.fichiers.length > 0 && (
+                {v.fichiers.some((f) => !estImage(f.fichier)) && (
                   <div className={styles.puces} role="group" aria-label={`Vidéos de la v${v.numero}`}>
-                    {v.fichiers.map((f) => {
+                    {v.fichiers.filter((f) => !estImage(f.fichier)).map((f) => {
                       const chemin = `${dossier}/${f.fichier}`
                       return (
                         <PuceFormat
@@ -137,6 +142,15 @@ export function TiroirVersions({
                       )
                     })}
                   </div>
+                )}
+                {v.fichiers.some((f) => estImage(f.fichier)) && (
+                  <ul className={styles.annexes} aria-label={`Images de la v${v.numero}`}>
+                    {v.fichiers
+                      .filter((f) => estImage(f.fichier))
+                      .map((f) => (
+                        <li key={f.fichier}>{f.fichier}</li>
+                      ))}
+                  </ul>
                 )}
                 {(v.annexes?.length ?? 0) > 0 && (
                   <ul className={styles.annexes} aria-label={`Autres fichiers de la v${v.numero}`}>

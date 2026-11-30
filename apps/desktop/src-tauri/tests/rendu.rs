@@ -119,6 +119,8 @@ fn demande(genre: GenreRendu, formats: &[Format]) -> DemandeRendu {
         sous_titres: None,
         clips: Vec::new(),
         transcription: false,
+        image: false,
+        carrousel: false,
     }
 }
 

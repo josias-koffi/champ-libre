@@ -22,7 +22,7 @@ use champ_render::pack::{
     Annulation, Composant, EtapePack, EtatComposant, EtatPack, Progression as ProgressionPack,
 };
 use champ_render::rendu::{
-    self, nom_de_format, DemandeRendu, ErreurRendu, ProgressionRendu, ResultatRendu,
+    self, nom_de_format, DemandeRendu, ErreurRendu, GenreRendu, ProgressionRendu, ResultatRendu,
 };
 use serde::Serialize;
 use tauri::State;
@@ -481,7 +481,10 @@ impl MoteurRendu {
         dossier: &Path,
         demande: DemandeRendu,
     ) -> Result<tokio::sync::oneshot::Receiver<IssueRendu>, String> {
-        if demande.formats.is_empty() {
+        // Une image ou un carrousel se rend sans vidéo (rendu complet seulement).
+        let pieces =
+            matches!(demande.genre, GenreRendu::Complet) && (demande.image || demande.carrousel);
+        if demande.formats.is_empty() && !pieces {
             return Err("Choisis au moins un format à rendre.".into());
         }
         let annulation = Annulation::new();
@@ -677,14 +680,36 @@ pub fn clips_lister_dans(dossier: &Path) -> Vec<String> {
     rendu::lister_clips(dossier)
 }
 
-/// Les clips du projet, par ordre alphabétique (vide s'il n'y en a pas).
+/// Ce que le projet peut ajouter à un export : ses clips, et la présence d'une image et d'un carrousel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct PiecesExportables {
+    /// Les clips, par ordre alphabétique (vide s'il n'y en a pas).
+    pub clips: Vec<String>,
+    /// `scenes/image/index.html` existe : la case « Image » est proposée.
+    pub image: bool,
+    /// `scenes/carrousel/index.html` existe : la case « Carrousel » est proposée.
+    pub carrousel: bool,
+}
+
+/// Les pièces exportables d'un projet, à la place de la liste des clips seule : la commande garde son
+/// nom (`clips_lister`), l'interface lit `clips`, `image` et `carrousel`.
+pub fn pieces_exportables_dans(dossier: &Path) -> PiecesExportables {
+    PiecesExportables {
+        clips: clips_lister_dans(dossier),
+        image: rendu::image_presente(dossier),
+        carrousel: rendu::carrousel_presente(dossier),
+    }
+}
+
+/// Les clips du projet, et la présence d'une image et d'un carrousel (voir [`PiecesExportables`]).
 #[tauri::command]
 pub async fn clips_lister(
     projet: String,
     espace: State<'_, EtatEspace>,
-) -> Result<Vec<String>, String> {
+) -> Result<PiecesExportables, String> {
     let (_, dossier) = espace.dossier_projet(&projet)?;
-    Ok(clips_lister_dans(&dossier))
+    Ok(pieces_exportables_dans(&dossier))
 }
 
 /// Les sous-titres du format, calculés depuis la composition actuelle (`scenes/`) et les transcriptions
@@ -739,6 +764,7 @@ impl ErreurTache {
             ErreurRendu::Annule { version } => (true, version),
             ErreurRendu::Echec { version, .. }
             | ErreurRendu::SortieAbsente { version, .. }
+            | ErreurRendu::Piece { version, .. }
             | ErreurRendu::Gravure { version, .. } => (false, version),
             _ => (false, None),
         };
@@ -794,6 +820,16 @@ mod tests {
             r#"{"langue":"fr","modele":"x","duree_s":3.0,"mots":[{"texte":"Salut","debut_s":0.0,"fin_s":1.0,"proba":1.0},{"texte":"tout","debut_s":1.0,"fin_s":1.5,"proba":1.0},{"texte":"le","debut_s":1.5,"fin_s":1.8,"proba":1.0},{"texte":"monde.","debut_s":1.8,"fin_s":2.5,"proba":1.0}]}"#,
         );
         assert_eq!(clips_lister_dans(t.path()), ["teaser"]);
+        let p = pieces_exportables_dans(t.path());
+        assert_eq!((p.image, p.carrousel), (false, false));
+        ecrire("scenes/image/index.html", "<html></html>");
+        let p = pieces_exportables_dans(t.path());
+        assert_eq!(
+            (p.clips, p.image, p.carrousel),
+            (vec!["teaser".to_string()], true, false)
+        );
+        ecrire("scenes/carrousel/index.html", "<html></html>");
+        assert!(pieces_exportables_dans(t.path()).carrousel);
         let s = sous_titres_apercu_dans(t.path().to_path_buf(), Format::Paysage, None)
             .await
             .unwrap();

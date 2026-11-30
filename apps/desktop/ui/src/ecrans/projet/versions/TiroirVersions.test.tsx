@@ -165,4 +165,26 @@ describe('TiroirVersions', () => {
     const v1 = screen.getByRole('listitem', { name: 'Version 1' })
     expect(within(v1).queryByRole('list', { name: /À savoir/ })).toBeNull()
   })
+
+  it('liste les images à part, sans bouton de lecture', () => {
+    monter({
+      versions: [
+        {
+          numero: 4,
+          cree_le: il_y_a(5_000),
+          origine: 'rendu',
+          fichiers: [
+            { format: '16:9', fichier: '16x9.mp4' },
+            { format: '1:1', fichier: 'image.png' },
+            { format: '4:5', fichier: 'carrousel/01.png' },
+            { format: '4:5', fichier: 'carrousel/02.png' },
+          ],
+        },
+      ],
+    })
+    const v4 = screen.getByRole('listitem', { name: 'Version 4' })
+    expect(within(v4).getAllByRole('button', { name: /^Lire en/ })).toHaveLength(1)
+    const images = within(v4).getByRole('list', { name: 'Images de la v4' })
+    expect(within(images).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['image.png', 'carrousel/01.png', 'carrousel/02.png'])
+  })
 })

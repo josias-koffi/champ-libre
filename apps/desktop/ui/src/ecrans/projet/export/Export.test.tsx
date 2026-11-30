@@ -243,6 +243,71 @@ describe('Export', () => {
   })
 })
 
+describe('Export : image et carrousel', () => {
+  it('ne propose rien sans composition', () => {
+    render(<Export {...props({ image: false, carrousel: false })} />)
+    expect(screen.queryByRole('checkbox', { name: /^Image/ })).toBeNull()
+    expect(screen.queryByRole('checkbox', { name: /^Carrousel/ })).toBeNull()
+  })
+
+  it('propose les deux cases, cochées, et les met dans la demande', () => {
+    const p = props({ image: true, carrousel: true })
+    render(<Export {...p} />)
+    expect(screen.getByRole('checkbox', { name: /^Image/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: /^Carrousel/ })).toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 4 fichiers' }))
+    expect(p.onExporter).toHaveBeenCalledWith({
+      genre: { type: 'complet' },
+      formats: ['16:9', '9:16'],
+      qualite: 'hd1080',
+      image: true,
+      carrousel: true,
+    })
+  })
+
+  it('une case décochée sort de la demande', () => {
+    const p = props({ image: true, carrousel: true })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Image/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 3 fichiers' }))
+    expect(p.onExporter).toHaveBeenCalledWith({ genre: { type: 'complet' }, formats: ['16:9', '9:16'], qualite: 'hd1080', carrousel: true })
+  })
+
+  it('on peut exporter l’image seule, sans vidéo', () => {
+    const p = props({ formatsProjet: [], image: true, carrousel: false })
+    render(<Export {...p} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Exporter 1 fichier' }))
+    expect(p.onExporter).toHaveBeenCalledWith({ genre: { type: 'complet' }, formats: [], qualite: 'hd1080', image: true })
+  })
+
+  it('demande au projet ce qui existe quand l’appelant ne le dit pas', async () => {
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockImplementation(async (c: string) => (c === 'clips_lister' ? { clips: [], image: true, carrousel: false } : null))
+    render(<Export {...props({ projet: 'Formation' })} />)
+    expect(await screen.findByRole('checkbox', { name: /^Image/ })).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: /^Carrousel/ })).toBeNull()
+    expect(invoke).toHaveBeenCalledWith('clips_lister', { projet: 'Formation' })
+  })
+
+  it('la progression nomme l’image et le carrousel', () => {
+    render(
+      <Export
+        {...props({
+          etat: {
+            type: 'en_cours',
+            progressions: [
+              { format: '1:1', clip: 'piece:image', etape: 'fini' },
+              { format: '4:5', clip: 'piece:carrousel', etape: 'capture', fraction: 0.1 },
+            ],
+          },
+        })}
+      />,
+    )
+    expect(screen.getByText('Image · 1:1')).toBeInTheDocument()
+    expect(screen.getByRole('progressbar', { name: 'Carrousel, format 4:5' })).toHaveAttribute('aria-valuenow', '10')
+  })
+})
+
 describe('Export : contrôle de la charte', () => {
   const RAPPORT: RapportControle = {
     fichiers_controles: ['scenes/a.html'],

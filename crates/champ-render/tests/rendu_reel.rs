@@ -9,7 +9,7 @@
 //!
 //! `CHAMP_DONNEES_TEST` : dossier de données réutilisé d'une fois sur l'autre (pack et HyperFrames
 //! y restent installés). Sans elle, un dossier temporaire est téléchargé puis jeté.
-//! Le projet de départ est `tests/exemple/` (deux formats, 2 secondes).
+//! Le projet de départ est `tests/exemple/` (deux formats, 2 secondes, plus une image et un carrousel).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -140,6 +140,8 @@ async fn rendu_reel_de_l_exemple() {
             sous_titres: None,
             clips: Vec::new(),
             transcription: false,
+            image: false,
+            carrousel: false,
         },
         rapport(events.clone()),
         Annulation::new(),
@@ -173,6 +175,8 @@ async fn rendu_reel_de_l_exemple() {
             sous_titres: None,
             clips: Vec::new(),
             transcription: false,
+            image: false,
+            carrousel: false,
         },
         rapport(events.clone()),
         Annulation::new(),
@@ -266,6 +270,8 @@ async fn rendu_reel_de_l_exemple() {
             sous_titres: Some(ModeSousTitres::LesDeux),
             clips: vec!["teaser".into()],
             transcription: true,
+            image: false,
+            carrousel: false,
         },
         rapport(events.clone()),
         Annulation::new(),
@@ -323,5 +329,81 @@ async fn rendu_reel_de_l_exemple() {
         .iter()
         .any(|p| p.clip.as_deref() == Some("teaser")));
     assert!(!v2.join("clips/.clip-teaser.partiel.mp4").exists());
+
+    // 5. Une image (1080×1080) et un carrousel de 3 diapositives (1080×1350), sans vidéo : snapshot.
+    let r = rendre(
+        &cmd,
+        projet.path(),
+        DemandeRendu {
+            genre: GenreRendu::Complet,
+            formats: Vec::new(),
+            qualite: Qualite::Hd1080,
+            note: Some("image et carrousel".into()),
+            sous_titres: None,
+            clips: Vec::new(),
+            transcription: false,
+            image: true,
+            carrousel: true,
+        },
+        rapport(events.clone()),
+        Annulation::new(),
+    )
+    .await
+    .expect("image et carrousel");
+    let ResultatRendu::Version(v) = r else {
+        panic!("une version attendue");
+    };
+    assert_eq!(v.numero, 3);
+    let noms: Vec<&str> = v.fichiers.iter().map(|f| f.fichier.as_str()).collect();
+    assert_eq!(
+        noms,
+        [
+            "image.png",
+            "carrousel/01.png",
+            "carrousel/02.png",
+            "carrousel/03.png"
+        ]
+    );
+    let v3 = projet.path().join("rendus/v3");
+    for (fichier, attendu) in [
+        ("image.png", (1080, 1080)),
+        ("carrousel/01.png", (1080, 1350)),
+        ("carrousel/02.png", (1080, 1350)),
+        ("carrousel/03.png", (1080, 1350)),
+    ] {
+        let octets = fs::read(v3.join(fichier)).unwrap_or_else(|e| panic!("{fichier} : {e}"));
+        let taille =
+            dimensions_png(&octets).unwrap_or_else(|| panic!("{fichier} n'est pas une PNG"));
+        println!(
+            "v3/{fichier} : {}x{}, {} octets",
+            taille.0,
+            taille.1,
+            octets.len()
+        );
+        assert_eq!(taille, attendu, "taille de {fichier}");
+    }
+    // Les diapositives sont bien différentes (un titre par seconde).
+    let un = fs::read(v3.join("carrousel/01.png")).unwrap();
+    let deux = fs::read(v3.join("carrousel/02.png")).unwrap();
+    assert_ne!(un, deux, "deux diapositives identiques");
+    assert!(
+        !projet.path().join(".champ/instantanes").exists()
+            || fs::read_dir(projet.path().join(".champ/instantanes"))
+                .unwrap()
+                .count()
+                == 0,
+        "dossier provisoire supprimé"
+    );
+    assert!(!projet.path().join("scenes/image/.hyperframes").exists());
     println!("progression : {} événements", events.lock().unwrap().len());
+}
+
+/// Largeur et hauteur d'une PNG, lues dans l'en-tête IHDR (signature, puis le premier bloc).
+fn dimensions_png(octets: &[u8]) -> Option<(u32, u32)> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    if octets.len() < 24 || octets[..8] != SIGNATURE || &octets[12..16] != b"IHDR" {
+        return None;
+    }
+    let lire = |i: usize| u32::from_be_bytes(octets[i..i + 4].try_into().unwrap());
+    Some((lire(16), lire(20)))
 }

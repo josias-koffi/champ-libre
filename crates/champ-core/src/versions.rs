@@ -49,11 +49,11 @@ pub enum OrigineVersion {
     Sauvegarde,
 }
 
-/// Une vidéo produite par un rendu.
+/// Un fichier produit par un rendu : une vidéo, ou une PNG (`image.png`, `carrousel/01.png`…).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct FichierRendu {
-    /// Format de la vidéo.
+    /// Format de la vidéo ou de l'image.
     pub format: Format,
     /// Chemin du fichier, relatif au dossier `rendus/vN`.
     pub fichier: String,
@@ -85,7 +85,7 @@ pub struct Version {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "ts", ts(optional))]
     pub note: Option<String>,
-    /// Vidéos produites, ajoutées au fur et à mesure du rendu.
+    /// Vidéos et images produites, ajoutées au fur et à mesure du rendu.
     #[serde(default)]
     pub fichiers: Vec<FichierRendu>,
     /// Autres fichiers produits par le rendu (sous-titres `.srt`, transcriptions), chemins relatifs

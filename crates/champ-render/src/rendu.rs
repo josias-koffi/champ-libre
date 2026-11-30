@@ -47,6 +47,33 @@
 //! - Annulation ou échec : les formats déjà finis restent dans la version. Si aucun n'est fini, la
 //!   version réservée est retirée (pas de version vide).
 //! - Rien ne s'écrase : un essai du même format dans la même seconde prend un suffixe `-2`, `-3`…
+//!
+//! # Images et carrousels (L7.2)
+//!
+//! Sans génération payante : l'agent compose en 1:1 ou 4:5 dans `scenes/image/` (une image) et
+//! `scenes/carrousel/` (une diapositive par seconde), et `hyperframes snapshot` en tire des PNG, rangés
+//! dans la version : `rendus/vN/image.png` et `rendus/vN/carrousel/01.png`, `02.png`… Rendu complet
+//! seulement, après les vidéos. Ce que la CLI (0.9.104) fait, lu dans son code et vérifié à la main :
+//!
+//! - `snapshot [DIR]` n'accepte qu'un **dossier de projet** avec un `index.html` à la racine (pas de
+//!   fichier d'entrée) ; `--composition` y est un `data-composition-id`, exclusif avec `--at`. Les
+//!   chemins `../../sources/…` d'une composition de `scenes/<x>/` y sortiraient du dossier servi : l'image
+//!   manquerait. On monte donc un **dossier provisoire** `.champ/instantanes/<id>/` : la composition y est
+//!   copiée à la racine et les autres dossiers du projet (`sources/`, `marque/`…) y sont liés (lien
+//!   symbolique, copie si le système refuse). Le navigateur ramène `../../sources/x` à `/sources/x` : les
+//!   chemins de la composition restent valables. Le dossier est supprimé à la fin (réussite, échec ou
+//!   annulation) : la CLI y écrit son état (`.hyperframes/`), jamais dans le projet ;
+//! - `--at 0.5,1.5,…` : la CLI capture à ces instants exacts. `--no-end` supprime l'image de fin ajoutée
+//!   par défaut ; `--keep` nomme chaque fichier `at-<secondes>s.png` (`at-0.5s.png`, sans zéro final) ;
+//! - **taille** : la PNG a la taille réelle de la composition (`data-width` × `data-height`, vérifié :
+//!   1080×1350 donne 1080×1350). Aucune option d'échelle n'est donc nécessaire ;
+//! - **instant** : milieu de chaque seconde (`0.5`, `1.5`…) pour une diapositive : la seconde `n` commence
+//!   à `n`, avec sa transition d'entrée, et finit à `n+1` avec la sortie ; le milieu est l'état posé.
+//!   Une image prend le milieu de la première seconde (0,5 s, ou la moitié de sa durée si elle est plus
+//!   courte) : on ne capture pas l'instant 0, où les entrées en scène ne sont pas jouées ;
+//! - le nombre de diapositives est la durée de la racine (`data-duration`) arrondie, au moins 1 et au plus
+//!   [`DIAPOSITIVES_MAX`] ; au-delà, le rendu est refusé avant de commencer (rien n'est tronqué en silence) ;
+//! - la CLI n'écrit pas de ligne de progression : on annonce la préparation, la capture, puis la fin.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -127,7 +154,7 @@ impl ModeSousTitres {
 
 /// La demande de la personne.
 ///
-/// `sous_titres`, `clips` et `transcription` ne s'appliquent qu'au rendu complet (l'essai les ignore).
+/// `sous_titres`, `clips`, `transcription`, `image` et `carrousel` ne s'appliquent qu'au rendu complet (l'essai les ignore).
 /// Ils sont facultatifs : une demande plus ancienne reste valable.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
@@ -155,6 +182,14 @@ pub struct DemandeRendu {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
     pub transcription: bool,
+    /// Tirer une image de `scenes/image/` : `rendus/vN/image.png`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub image: bool,
+    /// Tirer un carrousel de `scenes/carrousel/` : `rendus/vN/carrousel/01.png`, `02.png`…
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(feature = "ts", ts(optional, as = "Option<bool>"))]
+    pub carrousel: bool,
 }
 
 /// Étape d'un rendu.
@@ -231,6 +266,13 @@ pub enum ErreurRendu {
     Gravure {
         message: String,
         /// Version gardée avec les vidéos déjà finies, s'il y en a.
+        version: Option<Box<Version>>,
+    },
+    /// Image ou carrousel : composition absente, durée inutilisable, ou échec du tirage.
+    #[error("{message}")]
+    Piece {
+        message: String,
+        /// Version gardée avec ce qui est déjà fini, s'il y en a.
         version: Option<Box<Version>>,
     },
     #[error("Impossible de lancer HyperFrames ({programme}) : {source}")]
@@ -324,7 +366,15 @@ pub fn estimer(demande: &DemandeRendu, duree_s: f64) -> Duration {
     let par_format = 15.0 + rendue * coef + grave;
     let par_clip = 15.0 + 0.3 * (rendue * coef + grave);
     let clips = if complet { demande.clips.len() } else { 0 };
-    Duration::from_secs_f64(par_format * demande.formats.len() as f64 + par_clip * clips as f64)
+    // Une image ou un carrousel : un lancement du navigateur (15 s) et quelques secondes par PNG.
+    let pieces = if complet {
+        20.0 * f64::from(u8::from(demande.image)) + 30.0 * f64::from(u8::from(demande.carrousel))
+    } else {
+        0.0
+    };
+    Duration::from_secs_f64(
+        par_format * demande.formats.len() as f64 + par_clip * clips as f64 + pieces,
+    )
 }
 
 /// Les clips du projet : les dossiers de `scenes/clips/` qui contiennent un `index.html`, par ordre
@@ -432,7 +482,9 @@ pub async fn rendre(
 ) -> Result<ResultatRendu, ErreurRendu> {
     let progression: Rapport = Arc::new(progression);
     let formats = formats_uniques(&demande.formats);
-    if formats.is_empty() {
+    let pieces =
+        matches!(demande.genre, GenreRendu::Complet) && (demande.image || demande.carrousel);
+    if formats.is_empty() && !pieces {
         return Err(ErreurRendu::AucunFormat);
     }
     let compositions = compositions_de(projet, &formats)?;
@@ -532,6 +584,7 @@ async fn rendre_complet(
         }
         unites_clips.push((nom.clone(), composition_de_clip(projet, nom)?));
     }
+    let pieces = preparer_pieces(projet, demande)?;
     if incruste {
         gravure::verifier_libass(&ffmpeg)
             .await
@@ -717,6 +770,33 @@ async fn rendre_complet(
         version = versions::ajouter_annexes(projet, version.numero, &annexes, &avertissements)?;
     }
 
+    for piece in &pieces {
+        let fichiers =
+            match rendre_piece(cmd, projet, piece, &dossier, progression, annulation).await {
+                Ok(f) => f,
+                Err(e) => {
+                    // Pas de version vide : on retire celle qu'on a réservée si rien n'y est fini.
+                    if version.fichiers.is_empty() {
+                        let _ = fs::remove_dir_all(&dossier);
+                        return Err(avec_version(e, None));
+                    }
+                    return Err(avec_version(e, Some(Box::new(version))));
+                }
+            };
+        for (rel, taille) in fichiers {
+            version = versions::ajouter_fichier(
+                projet,
+                version.numero,
+                FichierRendu {
+                    format: piece.format,
+                    fichier: rel,
+                    duree_s: None,
+                    taille: Some(taille),
+                },
+            )?;
+        }
+    }
+
     if demande.transcription {
         let (p, d, s) = (projet.to_path_buf(), dossier.clone(), sources);
         let (fichiers, avertissements) =
@@ -754,6 +834,10 @@ fn avec_version(e: ErreurRendu, v: Option<Box<Version>>) -> ErreurRendu {
         }
         ErreurRendu::Annule { .. } => ErreurRendu::Annule { version: v },
         ErreurRendu::Gravure { message, .. } => ErreurRendu::Gravure {
+            message,
+            version: v,
+        },
+        ErreurRendu::Piece { message, .. } => ErreurRendu::Piece {
             message,
             version: v,
         },
@@ -1193,4 +1277,360 @@ fn nom_unique(dossier: &Path, base: &str) -> String {
         }
         n += 1;
     }
+}
+
+// ------------------------------------------------------------------------------ Images et carrousels
+
+/// Nombre maximal de diapositives d'un carrousel (une par seconde de la composition).
+pub const DIAPOSITIVES_MAX: u32 = 20;
+
+/// Composition de l'image, relative au projet.
+const COMPOSITION_IMAGE: &str = "scenes/image/index.html";
+/// Composition du carrousel, relative au projet.
+const COMPOSITION_CARROUSEL: &str = "scenes/carrousel/index.html";
+
+/// `scenes/image/index.html` existe-t-il ? Pour proposer la case « Image » à l'export.
+pub fn image_presente(projet: &Path) -> bool {
+    projet.join(COMPOSITION_IMAGE).is_file()
+}
+
+/// `scenes/carrousel/index.html` existe-t-il ? Pour proposer la case « Carrousel » à l'export.
+pub fn carrousel_presente(projet: &Path) -> bool {
+    projet.join(COMPOSITION_CARROUSEL).is_file()
+}
+
+/// Une image ou un carrousel à tirer.
+struct Piece {
+    /// `image` ou `carrousel` (nom du dossier de `scenes/`).
+    nom: &'static str,
+    /// Libellé pour la personne : « l'image », « le carrousel ».
+    libelle: &'static str,
+    composition: String,
+    /// Format de la composition (d'après `data-width` et `data-height`).
+    format: Format,
+    /// Instants capturés, en secondes.
+    instants: Vec<f64>,
+    /// Chemin de chaque PNG relatif à `rendus/vN`, dans l'ordre des instants.
+    sorties: Vec<String>,
+}
+
+impl Piece {
+    fn emettre(
+        &self,
+        progression: &Rapport,
+        etape: EtapeRendu,
+        fraction: f32,
+        message: Option<String>,
+    ) {
+        progression(ProgressionRendu {
+            format: self.format,
+            // `piece:` ne peut pas être un nom de clip (`:` est refusé) : l'interface s'y reconnaît.
+            clip: Some(format!("piece:{}", self.nom)),
+            etape,
+            fraction: Some(fraction),
+            message,
+        });
+    }
+}
+
+/// Valeur d'un attribut de la racine de la composition (la balise qui porte `data-composition-id`).
+fn attribut_racine(html: &str, attribut: &str) -> Option<f64> {
+    let debut = html[..html.find("data-composition-id")?].rfind('<')?;
+    let fin = debut + html[debut..].find('>')?;
+    let balise = &html[debut..fin];
+    let i = balise.find(&format!("{attribut}=\""))? + attribut.len() + 2;
+    let j = balise[i..].find('"')?;
+    balise[i..i + j].trim().parse().ok()
+}
+
+/// Les instants à capturer pour `n` diapositives : le milieu de chaque seconde.
+fn instants_diapositives(n: u32) -> Vec<f64> {
+    (0..n).map(|i| f64::from(i) + 0.5).collect()
+}
+
+/// Nom d'une PNG de carrousel : `01.png`, `02.png`… (trois chiffres au-delà de 99, jamais le cas ici).
+fn nom_diapositive(i: u32) -> String {
+    format!("{i:02}.png")
+}
+
+/// Nom que la CLI donne au fichier d'un instant avec `--keep` : `at-0.5s.png`, `at-12s.png`.
+fn nom_instantane(secondes: f64) -> String {
+    format!("at-{secondes}s.png")
+}
+
+/// Vérifie les pièces demandées avant toute réservation de version.
+fn preparer_pieces(projet: &Path, demande: &DemandeRendu) -> Result<Vec<Piece>, ErreurRendu> {
+    let erreur = |message: String| ErreurRendu::Piece {
+        message,
+        version: None,
+    };
+    let absente = |nom: &str| erreur(format!("Il n'y a pas de composition dans scenes/{nom}/."));
+    let mut pieces = Vec::new();
+    if demande.image {
+        if !image_presente(projet) {
+            return Err(absente("image"));
+        }
+        let html = fs::read_to_string(projet.join(COMPOSITION_IMAGE))
+            .map_err(io_ctx("lecture de scenes/image/index.html"))?;
+        // Le milieu de la première seconde, ou de la durée si elle est plus courte (pas l'instant 0).
+        let instant = attribut_racine(&html, "data-duration")
+            .filter(|d| *d > 0.0)
+            .map_or(0.5, |d| (d / 2.0).min(0.5));
+        pieces.push(Piece {
+            nom: "image",
+            libelle: "l'image",
+            format: format_de_composition(projet, COMPOSITION_IMAGE),
+            composition: COMPOSITION_IMAGE.into(),
+            instants: vec![instant],
+            sorties: vec!["image.png".into()],
+        });
+    }
+    if demande.carrousel {
+        if !carrousel_presente(projet) {
+            return Err(absente("carrousel"));
+        }
+        let html = fs::read_to_string(projet.join(COMPOSITION_CARROUSEL))
+            .map_err(io_ctx("lecture de scenes/carrousel/index.html"))?;
+        let duree = attribut_racine(&html, "data-duration")
+            .filter(|d| d.is_finite() && *d > 0.0)
+            .ok_or_else(|| {
+                erreur(
+                    "Le carrousel n'a pas de durée : data-duration manque sur la racine de \
+                     scenes/carrousel/index.html (une seconde par diapositive)."
+                        .into(),
+                )
+            })?;
+        let n = duree.round().max(1.0);
+        if n > f64::from(DIAPOSITIVES_MAX) {
+            return Err(erreur(format!(
+                "Le carrousel dure {duree} s, soit {n} diapositives : {DIAPOSITIVES_MAX} au plus. \
+                 Raccourcis la composition de scenes/carrousel/."
+            )));
+        }
+        // Entre 1 et DIAPOSITIVES_MAX : la conversion est sans perte.
+        let n = n as u32;
+        pieces.push(Piece {
+            nom: "carrousel",
+            libelle: "le carrousel",
+            format: format_de_composition(projet, COMPOSITION_CARROUSEL),
+            composition: COMPOSITION_CARROUSEL.into(),
+            instants: instants_diapositives(n),
+            sorties: (1..=n)
+                .map(|i| format!("carrousel/{}", nom_diapositive(i)))
+                .collect(),
+        });
+    }
+    Ok(pieces)
+}
+
+/// Dossier provisoire retiré à la fin, quoi qu'il arrive.
+struct DossierProvisoire(PathBuf);
+
+impl Drop for DossierProvisoire {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn copier_arbre(de: &Path, vers: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(vers)?;
+    for e in fs::read_dir(de)?.flatten() {
+        let (src, dst) = (e.path(), vers.join(e.file_name()));
+        if src.is_dir() {
+            copier_arbre(&src, &dst)?;
+        } else {
+            fs::copy(&src, &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// Met `source` à disposition dans le dossier provisoire : lien symbolique, ou copie si le système le
+/// refuse (Windows sans droit de créer des liens).
+fn lier_ou_copier(source: &Path, lien: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    let lie = std::os::unix::fs::symlink(source, lien);
+    #[cfg(windows)]
+    let lie = if source.is_dir() {
+        std::os::windows::fs::symlink_dir(source, lien)
+    } else {
+        std::os::windows::fs::symlink_file(source, lien)
+    };
+    match lie {
+        Ok(()) => Ok(()),
+        Err(_) if source.is_dir() => copier_arbre(source, lien),
+        Err(_) => fs::copy(source, lien).map(|_| ()),
+    }
+}
+
+/// Monte le dossier de projet que `snapshot` exige : la composition à la racine, le reste du projet
+/// (hors `scenes/`, `rendus/` et dossiers cachés) lié à côté. Voir la doc du module.
+fn monter_projet_provisoire(
+    projet: &Path,
+    composition: &str,
+    racine: &Path,
+) -> std::io::Result<()> {
+    fs::create_dir_all(racine)?;
+    let dossier = Path::new(composition).parent().unwrap_or(Path::new(""));
+    let source = projet.join(dossier);
+    for e in fs::read_dir(&source)?.flatten() {
+        let nom = e.file_name();
+        if nom.to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let (src, dst) = (e.path(), racine.join(&nom));
+        if src.is_dir() {
+            copier_arbre(&src, &dst)?;
+        } else {
+            fs::copy(&src, &dst)?;
+        }
+    }
+    for e in fs::read_dir(projet)?.flatten() {
+        let nom = e.file_name();
+        let texte = nom.to_string_lossy();
+        if texte.starts_with('.') || texte == "scenes" || texte == "rendus" {
+            continue;
+        }
+        let dst = racine.join(&nom);
+        if !dst.exists() {
+            lier_ou_copier(&e.path(), &dst)?;
+        }
+    }
+    Ok(())
+}
+
+/// Tire les PNG d'une pièce dans `dossier` (`rendus/vN`). Renvoie, pour chacune, son chemin relatif
+/// à `dossier` et sa taille. En cas d'échec ou d'annulation, rien ne reste dans `dossier`.
+async fn rendre_piece(
+    cmd: &CommandeHyperframes,
+    projet: &Path,
+    piece: &Piece,
+    dossier: &Path,
+    progression: &Rapport,
+    annulation: &Annulation,
+) -> Result<Vec<(String, u64)>, ErreurRendu> {
+    let echec_piece = |message: String| ErreurRendu::Piece {
+        message,
+        version: None,
+    };
+    piece.emettre(progression, EtapeRendu::Preparation, 0.0, None);
+    let issue = tirer_piece(cmd, projet, piece, dossier, progression, annulation).await;
+    match &issue {
+        Ok(_) => piece.emettre(progression, EtapeRendu::Fini, 1.0, None),
+        Err(ErreurRendu::Annule { .. }) => {
+            piece.emettre(progression, EtapeRendu::Echec, 0.0, Some("Annulé.".into()));
+        }
+        Err(e) => piece.emettre(progression, EtapeRendu::Echec, 0.0, Some(e.to_string())),
+    }
+    issue.map_err(|e| match e {
+        // Le message dit de quoi il s'agit (le format seul ne suffit pas).
+        ErreurRendu::Echec { code, sortie, .. } => echec_piece(format!(
+            "Le rendu de {} a échoué{} :\n{sortie}",
+            piece.libelle,
+            code.map(|c| format!(" (code {c})")).unwrap_or_default()
+        )),
+        autre => autre,
+    })
+}
+
+async fn tirer_piece(
+    cmd: &CommandeHyperframes,
+    projet: &Path,
+    piece: &Piece,
+    dossier: &Path,
+    progression: &Rapport,
+    annulation: &Annulation,
+) -> Result<Vec<(String, u64)>, ErreurRendu> {
+    let racine = projet.join(".champ").join("instantanes").join(format!(
+        "{}-{}-{}",
+        horodatage_utc(),
+        std::process::id(),
+        piece.nom
+    ));
+    let _nettoyage = DossierProvisoire(racine.clone());
+    let (p, c, r) = (
+        projet.to_path_buf(),
+        piece.composition.clone(),
+        racine.clone(),
+    );
+    tokio::task::spawn_blocking(move || monter_projet_provisoire(&p, &c, &r))
+        .await
+        .map_err(|e| ErreurRendu::Io {
+            contexte: "préparation du dossier provisoire".into(),
+            source: std::io::Error::other(e.to_string()),
+        })?
+        .map_err(io_ctx("préparation du dossier provisoire"))?;
+    let sortie = racine.join(".instantanes");
+
+    let instants = piece
+        .instants
+        .iter()
+        .map(|t| t.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let mut args: Vec<OsString> = cmd.args.iter().map(OsString::from).collect();
+    args.extend(["snapshot".into(), racine.as_os_str().to_owned()]);
+    args.extend(["--output".into(), sortie.as_os_str().to_owned()]);
+    args.extend([
+        "--at".into(),
+        instants.into(),
+        "--no-end".into(),
+        "--keep".into(),
+    ]);
+
+    piece.emettre(
+        progression,
+        EtapeRendu::Capture,
+        0.1,
+        Some(format!("Capture de {}…", piece.libelle)),
+    );
+    // La CLI n'écrit pas de progression : tout ce qu'elle dit va dans l'erreur éventuelle.
+    let muet: Rapport = Arc::new(|_| {});
+    lancer(cmd, &args, projet, piece.format, &muet, annulation).await?;
+
+    // Déplacement des PNG : rien n'est laissé à moitié dans la version.
+    let mut faits: Vec<PathBuf> = Vec::new();
+    let mut sorties = Vec::new();
+    let resultat: Result<(), ErreurRendu> = (|| {
+        for (t, rel) in piece.instants.iter().zip(&piece.sorties) {
+            let source = sortie.join(nom_instantane(*t));
+            let taille = match fs::metadata(&source) {
+                Ok(m) if m.len() > 0 => m.len(),
+                _ => {
+                    return Err(ErreurRendu::Piece {
+                        message: format!(
+                            "Le rendu de {} n'a produit aucune image ({}).",
+                            piece.libelle,
+                            nom_instantane(*t)
+                        ),
+                        version: None,
+                    })
+                }
+            };
+            let cible = dossier.join(rel);
+            if let Some(parent) = cible.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(io_ctx(format!("création de {}", parent.display())))?;
+            }
+            fs::rename(&source, &cible)
+                .or_else(|_| fs::copy(&source, &cible).map(|_| ()))
+                .map_err(io_ctx(format!("écriture de {}", cible.display())))?;
+            faits.push(cible);
+            sorties.push((rel.clone(), taille));
+        }
+        Ok(())
+    })();
+    if let Err(e) = resultat {
+        for f in &faits {
+            let _ = fs::remove_file(f);
+        }
+        if let Some(parent) = faits.first().and_then(|f| f.parent()) {
+            // Retire `carrousel/` s'il est vide (la version elle-même n'est pas touchée).
+            if parent != dossier {
+                let _ = fs::remove_dir(parent);
+            }
+        }
+        return Err(e);
+    }
+    Ok(sorties)
 }

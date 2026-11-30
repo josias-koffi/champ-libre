@@ -7,7 +7,7 @@ import type { Qualite } from "./Qualite";
 /**
  * La demande de la personne.
  *
- * `sous_titres`, `clips` et `transcription` ne s'appliquent qu'au rendu complet (l'essai les ignore).
+ * `sous_titres`, `clips`, `transcription`, `image` et `carrousel` ne s'appliquent qu'au rendu complet (l'essai les ignore).
  * Ils sont facultatifs : une demande plus ancienne reste valable.
  */
 export type DemandeRendu = { 
@@ -39,4 +39,12 @@ clips?: Array<string>,
 /**
  * Joindre les transcriptions des sources utilisées (`transcriptions/…json` et `.txt`).
  */
-transcription?: boolean, };
+transcription?: boolean, 
+/**
+ * Tirer une image de `scenes/image/` : `rendus/vN/image.png`.
+ */
+image?: boolean, 
+/**
+ * Tirer un carrousel de `scenes/carrousel/` : `rendus/vN/carrousel/01.png`, `02.png`…
+ */
+carrousel?: boolean, };
