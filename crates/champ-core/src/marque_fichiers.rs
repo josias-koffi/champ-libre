@@ -692,7 +692,8 @@ mod tests {
 
     #[test]
     fn noms_rendus_portables() {
-        let (r, e) = nom_portable(Path::new("a:b?c.png"));
+        // Pas de « : » en deuxième position : sous Windows, « a:… » se lit comme un lecteur.
+        let (r, e) = nom_portable(Path::new("a?b*c.png"));
         assert_eq!((r.as_str(), e.as_str()), ("a_b_c", "png"));
         let (r, _) = nom_portable(Path::new("CON.txt"));
         assert_eq!(r, "_CON");
