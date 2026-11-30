@@ -4,6 +4,7 @@ pub mod agents;
 pub mod autonomie;
 pub mod consignes;
 pub mod controle;
+pub mod marque_fichiers;
 pub mod marques;
 pub mod projet;
 pub mod reglages;
