@@ -1,0 +1,133 @@
+# Paquets de Champ Libre pour macOS (Apple et Intel), Windows et Linux (lot L8, issue #76).
+#
+# Déclenché par un tag `v*` ou à la main. La release créée est TOUJOURS un brouillon (`releaseDraft: true`) :
+# rien n'est publié sans qu'une personne relise et publie la release elle-même.
+# La signature (Apple, Windows) et l'updater ne sont pas encore branchés : les emplacements sont
+# prévus, en commentaire, dans le bloc `env:` de l'étape tauri-action.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Étiquette de la release (par exemple v0.1.0). Le brouillon est créé sous ce nom."
+        required: true
+        type: string
+
+# Une seule release à la fois par étiquette ; on n'annule jamais une construction en cours.
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # Étiquette effective : celle du tag poussé, ou celle saisie à la main.
+  ETIQUETTE: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+
+jobs:
+  paquets:
+    name: Paquets (${{ matrix.nom }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    # Crée le brouillon de release et y dépose les paquets.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nom: macOS Apple Silicon
+            os: macos-latest
+            cible: aarch64-apple-darwin
+          # Intel : compilé en croisé depuis la machine Apple Silicon (les machines Intel de GitHub sont retirées).
+          - nom: macOS Intel
+            os: macos-latest
+            cible: x86_64-apple-darwin
+          - nom: Windows
+            os: windows-latest
+            cible: x86_64-pc-windows-msvc
+          # 22.04 : l'AppImage embarque la glibc de la machine de build, donc plus ancienne = plus compatible.
+          - nom: Linux
+            os: ubuntu-22.04
+            cible: x86_64-unknown-linux-gnu
+    steps:
+      # Sous Windows, on garde les fins de ligne LF (comme dans ci.yml).
+      - name: Fins de ligne (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v7
+
+      # whisper-rs-sys génère ses liaisons C avec bindgen, qui a besoin de libclang (LLVM est installé sur
+      # les machines Windows de GitHub).
+      - name: libclang (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
+
+      # Dépendances système de Tauri 2 (Linux seulement), comme dans ci.yml.
+      - name: Paquets système (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl wget file patchelf \
+            libwebkit2gtk-4.1-dev libsoup-3.0-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev
+
+      # La version de pnpm est lue dans `packageManager` (package.json racine).
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # La chaîne d'outils vient de `rust-toolchain.toml` ; la cible est ajoutée pour la compilation croisée.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.cible }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.cible }}
+
+      # `tauri build` refait ce build via `beforeBuildCommand` ; on le garde ici pour échouer tôt et clairement.
+      - name: Interface
+        run: pnpm --filter ui build
+
+      # Ressources de l'installeur : HyperFrames et adaptateurs ACP aux versions figées dans le code Rust
+      # (avec l'esbuild de la cible), et notices de licences. Voir apps/desktop/src-tauri/scripts/.
+      - name: Ressources embarquées
+        run: node apps/desktop/src-tauri/scripts/preparer-ressources.mjs --cible ${{ matrix.cible }}
+
+      - name: Paquets et brouillon de release
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # --- À brancher (lot de signature) : ne rien décommenter avant ---
+          # macOS : signature et notarisation.
+          # APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          # APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          # APPLE_ID: ${{ secrets.APPLE_ID }}
+          # APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          # APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Mises à jour automatiques (updater Tauri) : clé de signature des paquets.
+          # TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          # TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Windows : signature du code (selon le service retenu).
+        with:
+          projectPath: apps/desktop/src-tauri
+          # La CLI Tauri est dans le paquet `ui` (voir apps/desktop/ui/scripts/tauri.mjs).
+          tauriScript: pnpm --filter ui tauri
+          args: --target ${{ matrix.cible }}
+          tagName: ${{ env.ETIQUETTE }}
+          releaseName: Champ Libre ${{ env.ETIQUETTE }}
+          releaseBody: "Brouillon, à relire avant publication."
+          # Jamais de release publique automatique : une personne la publie après relecture.
+          releaseDraft: true
+          prerelease: false

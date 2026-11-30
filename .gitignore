@@ -7,3 +7,9 @@ dist/
 # Tauri : gen/schemas reste suivi
 *.tsbuildinfo
 /.donnees-test/
+# Ressources de l'installeur : préparées par `apps/desktop/src-tauri/scripts/preparer-ressources.mjs`.
+# Les dossiers restent suivis (`.gitkeep`) : Tauri exige qu'ils existent, même sans préparation.
+/apps/desktop/src-tauri/ressources/embarques/*
+!/apps/desktop/src-tauri/ressources/embarques/.gitkeep
+/apps/desktop/src-tauri/ressources/THIRD-PARTY-NOTICES/*
+!/apps/desktop/src-tauri/ressources/THIRD-PARTY-NOTICES/.gitkeep
