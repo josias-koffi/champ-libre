@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::agents::{AgentTrouve, GenreAgent};
+use crate::budget::Montant;
 
 /// Nom du fichier de réglages, dans le dossier de configuration.
 pub const FICHIER_REGLAGES: &str = "reglages.json";
@@ -46,6 +47,9 @@ pub struct Reglages {
     /// Agent choisi par la personne (absent tant qu'elle n'a pas choisi).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<GenreAgent>,
+    /// Plafond de dépense par mois, tous projets confondus. Absent = pas de plafond mensuel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plafond_mensuel: Option<Montant>,
     /// Champs inconnus, conservés tels quels.
     #[serde(flatten)]
     pub autres: Map<String, Value>,
@@ -343,6 +347,27 @@ mod tests {
         assert!(mettre_de_cote_si_illisible(t.path()).unwrap());
         assert!(!t.path().join(FICHIER_REGLAGES).exists());
         assert_eq!(fs::read_to_string(&ill).unwrap(), "oups");
+    }
+
+    #[test]
+    fn plafond_mensuel_absent_puis_aller_retour() {
+        let t = tempfile::tempdir().unwrap();
+        fs::write(t.path().join(FICHIER_REGLAGES), r#"{"theme":"sombre"}"#).unwrap();
+        let mut r = lire(t.path()).unwrap();
+        assert_eq!(r.plafond_mensuel, None);
+        ecrire(t.path(), &r).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_REGLAGES)).unwrap();
+        assert!(!brut.contains("plafond"));
+
+        r.plafond_mensuel = Some(crate::budget::PLAFOND_MENSUEL_SUGGERE);
+        ecrire(t.path(), &r).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_REGLAGES)).unwrap();
+        assert!(brut.contains(r#""plafond_mensuel": 30000000"#));
+        assert!(brut.contains("sombre"));
+        assert_eq!(
+            lire(t.path()).unwrap().plafond_mensuel,
+            Some(Montant(30_000_000))
+        );
     }
 
     #[test]

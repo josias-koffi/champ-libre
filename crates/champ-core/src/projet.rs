@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 
+use crate::budget::Montant;
+
 /// Nom du fichier qui fait d'un dossier un projet.
 pub const FICHIER_PROJET: &str = "projet.json";
 
@@ -90,6 +92,10 @@ pub struct Projet {
     /// Fournisseur préféré pour chaque usage (usage → fournisseur).
     #[serde(default)]
     pub fournisseurs_preferes: BTreeMap<String, String>,
+    /// Plafond de dépense du projet, en dollars. Absent = pas de plafond de projet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub plafond: Option<Montant>,
     /// Date de création, en RFC 3339. Absente du fichier, elle reste absente : on n'en invente pas.
     #[serde(
         default,
@@ -118,6 +124,7 @@ impl Projet {
             formats: formats_par_defaut(),
             autonomie: Autonomie::default(),
             fournisseurs_preferes: BTreeMap::new(),
+            plafond: None,
             cree_le: Some(maintenant()),
             autres: Map::new(),
         }
@@ -387,6 +394,24 @@ mod tests {
         assert!(brut.contains("\"fais_et_montre\""));
         // Pas de fichier temporaire oublié.
         assert_eq!(fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn plafond_lu_ecrit_et_absent_reste_absent() {
+        let t = tempfile::tempdir().unwrap();
+        ecrire_brut(t.path(), r#"{"nom":"X"}"#);
+        let mut p = lire(t.path()).unwrap();
+        assert_eq!(p.plafond, None);
+        ecrire(t.path(), &p).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_PROJET)).unwrap();
+        assert!(!brut.contains("plafond"));
+
+        p.plafond = Some(Montant::depuis_dollars(5.0));
+        ecrire(t.path(), &p).unwrap();
+        let brut = fs::read_to_string(t.path().join(FICHIER_PROJET)).unwrap();
+        assert!(brut.contains(r#""plafond": 5000000"#));
+        assert_eq!(lire(t.path()).unwrap().plafond, Some(Montant(5_000_000)));
+        assert_eq!(Projet::nouveau("N").plafond, None);
     }
 
     #[test]
