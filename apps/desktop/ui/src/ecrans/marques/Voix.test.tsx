@@ -129,7 +129,11 @@ describe('Voix de la marque', () => {
     const u = userEvent.setup()
     const ouvrir = vi.fn()
     ecoute = async () => {
-      throw "Aucune clé n'est rangée pour Google Gemini TTS : ajoute-la d'abord (réglages des fournisseurs)."
+      throw {
+        genre: 'cle_manquante',
+        message: "Aucune clé n'est rangée pour Google Gemini TTS : ajoute-la d'abord (réglages des fournisseurs).",
+        fournisseur: 'google',
+      }
     }
     render(<Hote debut={{ fournisseur: 'google', nom: 'Algieba' }} onOuvrirReglages={ouvrir} />)
     await screen.findByRole('option', { name: 'Google Gemini TTS' })
@@ -142,12 +146,24 @@ describe('Voix de la marque', () => {
   it('plafond atteint : le message de l’app est affiché tel quel', async () => {
     const u = userEvent.setup()
     ecoute = async () => {
-      throw 'Le plafond mensuel est atteint.'
+      throw { genre: 'plafond', message: 'Le plafond mensuel est atteint.', fournisseur: 'google' }
     }
     render(<Hote debut={{ fournisseur: 'google', nom: 'Algieba' }} />)
     await screen.findByRole('option', { name: 'Google Gemini TTS' })
     await u.click(screen.getByRole('button', { name: 'Écouter' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Le plafond mensuel est atteint.')
+  })
+
+  it('une erreur de genre autre n’ouvre pas les réglages, même si le texte parle de clé', async () => {
+    const u = userEvent.setup()
+    ecoute = async () => {
+      throw { genre: 'autre', message: "Aucune clé n'est valide pour cette voix.", fournisseur: null }
+    }
+    render(<Hote debut={{ fournisseur: 'google', nom: 'Algieba' }} onOuvrirReglages={vi.fn()} />)
+    await screen.findByRole('option', { name: 'Google Gemini TTS' })
+    await u.click(screen.getByRole('button', { name: 'Écouter' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent("Aucune clé n'est valide pour cette voix.")
+    expect(screen.queryByRole('button', { name: 'Ouvrir les réglages' })).toBeNull()
   })
 
   it('garde une valeur inconnue sans la perdre', async () => {

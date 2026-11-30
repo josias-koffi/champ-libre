@@ -160,6 +160,11 @@ const SCENARIOS: &[(&str, &str)] = &[
           { "dire": "ERREUR=[{{mcp}}]" }
         ] ] }"#,
     ),
+    // Le vrai scénario du faux agent, celui qu'on essaie à la main (`CHAMP_FAUX_AGENT=generer`).
+    (
+        "generer-reel",
+        include_str!("../../../../crates/champ-agent/tests/faux-agent/scenarios/generer.json"),
+    ),
     (
         "generer-un",
         r#"{ "mode_initial": "default", "tours": [ [
@@ -338,5 +343,78 @@ async fn arreter_le_tour_arrete_la_generation_et_note_la_ligne_annulee() {
     assert_eq!(lignes[0].statut, StatutCout::Annulee);
     assert_eq!(c.fournisseurs.journal().lire().len(), 1);
     assert!(!c.projet.join("sources/genere/phare.png").exists());
+    c.fermer().await;
+}
+
+/// Le fichier du dossier `sources/genere/` qui a cette extension.
+fn fichier_genere(projet: &Path, extension: &str) -> Option<PathBuf> {
+    std::fs::read_dir(projet.join("sources/genere"))
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == extension))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scenario_generer_carte_acceptee_l_image_est_dans_la_composition() {
+    let mut c = cadre("generer-reel", Options::default());
+    c.agents.envoyer(CLE, &c.projet, "Génère", &[]).unwrap();
+
+    let carte = c.attendre_carte().await;
+    let ContenuCarte::Cout(cout) = &carte.contenu else {
+        panic!("carte de coût attendue : {:?}", carte.contenu)
+    };
+    assert_eq!(cout.devis, Montant(30_000));
+    assert_eq!(cout.raison.as_deref(), Some("Plan d'ouverture"));
+    c.repondre(&carte, true);
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+
+    // L'image, sa fiche et les deux journaux.
+    let image = fichier_genere(&c.projet, "png").expect("image générée");
+    let nom = image.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(image.is_file());
+    assert!(image.with_extension("fiche.json").is_file());
+    let lignes = budget::lire_journal(&c.projet);
+    assert_eq!(lignes.len(), 1, "{lignes:?}");
+    assert_eq!(lignes[0].statut, StatutCout::Reussie);
+    assert_eq!(c.fournisseurs.journal().lire().len(), 1);
+
+    // La composition écrite par l'agent montre cette image, par son chemin relatif.
+    let html = std::fs::read_to_string(c.projet.join("scenes/16x9/index.html")).unwrap();
+    assert!(
+        html.contains(&format!("src=\"../../sources/genere/{nom}\"")),
+        "{html}"
+    );
+    assert!(html.contains("Bureau au lever du soleil"));
+    assert!(html.contains("window.__timelines = window.__timelines || {};"));
+    assert!(c.texte().contains("L'image est dans la composition"));
+    c.fermer().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn scenario_generer_carte_refusee_composition_sans_image() {
+    let mut c = cadre("generer-reel", Options::default());
+    c.agents.envoyer(CLE, &c.projet, "Génère", &[]).unwrap();
+
+    let carte = c.attendre_carte().await;
+    c.repondre(&carte, false);
+    assert_eq!(c.attendre_fin().await, FinDeTour::Termine);
+
+    // Rien n'est généré ni compté : aucune ligne réussie, aucun fichier.
+    assert!(fichier_genere(&c.projet, "png").is_none());
+    assert!(!budget::lire_journal(&c.projet)
+        .iter()
+        .any(|l| l.statut == StatutCout::Reussie));
+    assert!(c.fournisseurs.journal().lire().is_empty());
+    assert!(c.serveur.requetes().is_empty());
+
+    // La composition est écrite quand même : le titre seul sur fond uni, et l'agent le dit.
+    let html = std::fs::read_to_string(c.projet.join("scenes/16x9/index.html")).unwrap();
+    assert!(
+        !html.contains("<img") && !html.contains("sources/genere"),
+        "{html}"
+    );
+    assert!(html.contains("Bureau au lever du soleil"));
+    assert!(c.texte().contains("Pas d'image générée"));
     c.fermer().await;
 }

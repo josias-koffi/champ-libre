@@ -37,7 +37,7 @@ fournisseurs.
 
 - React, TypeScript et Vite, dans la DA validée (Syne, IBM Plex, graphite et tungstène).
 - Écrans : Projets, Projet (discussion et image, plein champ), Marques, Templates, Réglages, onboarding.
-- Les cartes de l'agent (permission, plan à cocher, choix ; coût et clé manquante viendront avec L6) sont des
+- Les cartes de l'agent (permission, plan à cocher, choix, coût, clé manquante et plafond atteint) sont des
   types Rust partagés avec l'interface par ts-rs, et rendues par elle. On n'utilise pas la bibliothèque A2UI,
   mais on garde son principe : un catalogue fermé de cartes, et toute demande invalide est renvoyée à l'agent
   avec un message d'erreur qu'il peut corriger.
@@ -54,8 +54,8 @@ Un espace de travail Cargo, une bibliothèque par sujet :
 | `champ-index` | Index SQLite (FTS5) des projets, marques et transcriptions pour la recherche. Simple cache : reconstruit depuis le disque. Depuis L4 (schéma version 2) : les transcriptions sont indexées par passages de 10 à 15 s, et `chercher_passages` retrouve un mot prononcé |
 | `champ-agent` | Client ACP v1 (livré en L2) : lance l'agent, sessions, flux de messages, demandes de permission |
 | `champ-mcp` | Serveur MCP local (livré en L2) qui expose les outils Champ à l'agent |
-| `champ-providers` | Fournisseurs décrits par fichiers, devis, appels, suivi des tâches longues |
-| `champ-secrets` | Clés dans le coffre du système via `keyring` : Trousseau macOS, Gestionnaire d'identification Windows, Secret Service sous Linux |
+| `champ-providers` | Fournisseurs (livré en L6), voir §2.7 : fichiers TOML (`fournisseurs/` : fal, Google, OpenRouter), catalogue, devis arrondis vers le haut, durées permises, test de clé, et appels par le Vercel AI SDK (`sdk/generer.mjs`, installé au premier usage) avec avancement et arrêt |
+| `champ-secrets` | Clés dans le coffre du système via `keyring` (livré en L6) : Trousseau macOS, Gestionnaire d'identification Windows, Secret Service sous Linux. Un faux coffre en mémoire sert aux tests |
 | `champ-apercu` | Serveur HTTP local de l'aperçu (livré en L3) : `127.0.0.1:<port>/<jeton>/<montage>/<chemin>`, requêtes Range, fichiers lus en flux, montages ajoutés et retirés à chaud, réécriture à la volée des pages `.html` (GSAP) |
 | `champ-render` | Pilotage de HyperFrames et FFmpeg (livré en L3) : `pack` (Node, FFmpeg, Chrome : manifeste, téléchargement vérifié, état), `hyperframes` (installation de la CLI et du lecteur, commande à lancer), `rendu` (essai, rendu complet, annulation, progression, estimation). Ajoutés en L4 : `sonde` (ffprobe), `proxy` (copies légères 720p), `sous_titres` et `gravure` (sous-titres incrustés), `transcriptions` (copies livrées avec une version) |
 | `champ-transcribe` | Transcription locale (livrée en L4), voir §2.8. Modèle `small-q5_1` par défaut (182 Mo, environ 28 min pour 1 h sans carte graphique), `medium-q5_0` en option, `tiny` pour la CI, téléchargés au premier usage |
@@ -105,7 +105,7 @@ pas besoin.
 
 Le serveur MCP est déclaré en **stdio** : l'agent lance `champ mcp`, qui relaie chaque appel au cœur par une
 socket sur `127.0.0.1`, protégée par un jeton propre à la session. Le stdio est accepté par tous les agents
-ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; `marque_lire`, `marque_proposer` et `regle_proposer` sont livrés au lot L5 ; `generer` arrive en L6. `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
+ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; `marque_lire`, `marque_proposer` et `regle_proposer` sont livrés au lot L5 ; `fournisseurs_lire` et `generer` sont livrés au lot L6. `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
 Outils prévus :
 
 | Outil | Effet |
@@ -116,7 +116,8 @@ Outils prévus :
 | `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne. Pour un résumé de vidéo : `cible_s` (durée visée) et, par étape, `debut_s` et `source` ; la carte montre le total face à la cible |
 | `demander_choix` | Affiche des options (template ou mise en page libre, par exemple) et attend |
 | `apercu_afficher` | Recharge l'aperçu, place la tête de lecture, affiche le cadre d'un format |
-| `generer` | Image, vidéo ou voix chez un fournisseur. Devis, confirmation selon l'autonomie, appel, fichier rangé dans `sources/genere/` |
+| `fournisseurs_lire` | Ce qu'on peut faire pour une image, une vidéo ou une voix (`usage` facultatif) : la voie gratuite d'abord, puis chaque modèle avec son prix, ses durées permises et la présence de la clé (jamais sa valeur) |
+| `generer` | Image, vidéo ou voix chez un fournisseur (`usage`, `texte`, `raison`, et facultativement `fournisseur`, `modele`, `duree_s`, `format`, `voix`, `images`, `nom`). Devis, **carte de coût toujours pour une génération payante**, appel, fichier rangé dans `sources/genere/` avec sa fiche. Attend la fin, avec avancement et arrêt ; un refus, une clé manquante « faire sans », un plafond atteint ou un échec reviennent à l'agent en une phrase qui l'envoie vers la voie gratuite |
 | `transcrire` | Lance la transcription locale d'une source et attend la fin |
 | `transcription_lire` | Lit une transcription par plage de temps (`debut_s`, `fin_s`), limitée à 20 min ou 6000 mots par appel, avec la suite à demander |
 | `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/`. Depuis L4 : `sous_titres` (incrustés, fichier `.srt`, ou les deux ; sans ce paramètre, rien) et `clips` |
@@ -130,7 +131,8 @@ Champ Libre écrit à la racine du dossier de travail un fichier de consignes (`
 `CLAUDE.md` qui y renvoie) et y place les skills HyperFrames :
 
 - proposer, ne jamais imposer un template ou un bloc ;
-- passer par l'outil `generer` pour toute dépense ;
+- passer par l'outil `generer` pour toute dépense : lire `fournisseurs_lire` d'abord, proposer aussi la voie
+  gratuite, ne pas insister après un refus ;
 - respecter la charte et vérifier les règles avant un rendu ;
 - faire un essai court avant le rendu complet.
 
@@ -232,16 +234,59 @@ interdit de s'en servir dans un outil d'animation sans code qui concurrence Webf
 
 ### 2.7 Fournisseurs
 
-Un fournisseur est décrit par un fichier `providers/<nom>.toml` : usages (vidéo, image, voix,
-transcription), modèles, adresse, type de clé, règle de prix, forme de la réponse (directe ou tâche à
-interroger). Ajouter un fournisseur courant revient à ajouter un fichier.
+Livré au lot L6. Un fournisseur est décrit par un fichier `<nom>.toml` (le nom du fichier est son identifiant) :
+`nom`, `site`, `protocole = "ai-sdk"`, `paquet` (`fal`, `google` ou `openrouter`), `adresse_base`,
+`prix_verifies_le`, une table `[cle]` (libellé, lien pour la créer, aide), puis des `[[modeles]]` : `id` (tel que le
+SDK l'attend), `nom`, `usage` (vidéo, image, voix, transcription), `prix`, `gratuit_jusqu_a`, `parametres`
+(durées, formats, voix) et `options_fournisseur`. Les fichiers livrés (`crates/champ-providers/fournisseurs/` : fal,
+Google, OpenRouter) sont intégrés à l'app. La personne en ajoute ou en remplace en déposant un fichier dans
+`<dossier de travail>/fournisseurs/` : ajouter un fournisseur courant revient à ajouter un fichier. Un fichier invalide
+est signalé dans Réglages sans bloquer les autres.
 
-- Premiers fichiers : fal, Google (Gemini TTS, Gemini Flash Image, Veo), Sand.ai (MAGI-2), Higgsfield,
-  OpenRouter, Replicate.
-- Chaque usage a sa voie gratuite : composition locale, Whisper local, offre gratuite Gemini TTS.
-- Devis avant appel, plafond par projet et par mois, total dépensé suivi dans le cœur.
-- Les fournisseurs plus atypiques passent par leur serveur MCP, ajouté en mode expert.
+- **Prix.** Règles `par_seconde`, `par_image`, `par_millier_caracteres`, `fixe` (par appel) et `gratuit`. **Pas de
+  prix connu, pas d'appel** : un modèle sans prix rend le fichier invalide. Les prix en jetons sont convertis en
+  prix par unité avec une hypothèse écrite dans le fichier. Le **devis est arrondi vers le haut** au micro-dollar : on
+  n'annonce jamais moins que le vrai coût, et le prix affiché est celui du palier payant même quand une offre gratuite
+  existe.
+- **Durées permises.** `duree_min_s` et `duree_max_s`, ou une liste fermée `durees` (Veo : 4, 6 ou 8 s). Le devis
+  refuse les autres et le dit à l'agent ; sans durée demandée, l'app prend la plus courte (5 s au plus).
+- **Appels par le Vercel AI SDK**, dans un petit script Node (`crates/champ-providers/sdk/generer.mjs`) lancé par le
+  cœur : une requête JSON sur une ligne, des lignes d'avancement, puis le fichier ou l'erreur ; fermer l'entrée annule.
+  On évite ainsi de réécrire un client par fournisseur (adresses, formats, tâches longues) : un fournisseur de plus,
+  c'est un fichier, pas du code. Le coffre, le catalogue, les prix, le devis, le budget et le test de clé restent en
+  Rust.
+- **Versions figées et installation au premier usage.** `sdk/package.json` et `package-lock.json` figent le SDK et ses
+  paquets. À la première génération (ou écoute de voix), l'app prépare ses outils : si le pack d'exécution manque, elle
+  le télécharge (même mécanisme que HyperFrames, §2.6), puis installe le SDK avec son Node (`npm ci
+  --ignore-scripts`) dans `<données>/ai-sdk-<empreinte>/`. Changer une version change l'empreinte et donc de dossier ;
+  l'ancien est supprimé après une installation réussie. Le message « Préparation des outils de génération » est
+  montré pendant ce temps.
+- **Coffre.** La clé est saisie dans une carte ou dans Réglages › Fournisseurs et clés, testée par une requête légère
+  et gratuite, puis rangée dans le coffre du système (`champ-secrets`). L'agent ne la voit jamais : elle passe au
+  script par son entrée standard, jamais par un argument ni un fichier.
+- **Cartes.** Trois, toutes dans la discussion. La **carte de coût** (fournisseur, modèle, prix et son calcul, durée,
+  raison de l'agent) s'affiche **avant toute génération payante, quel que soit le niveau d'autonomie, même en « fais et
+  montre »** : seule une génération gratuite suit l'autonomie. La **carte de clé manquante** propose de saisir la clé
+  (rangée au coffre, puis la génération continue) ou de « Faire sans ». La **carte de plafond** bloque : seule la
+  personne peut « Relever le plafond » ou « Faire sans ». Dans les deux cas « faire sans », l'agent reçoit un texte qui
+  l'envoie vers la voie gratuite sans insister. Une carte d'avancement montre la génération en cours et permet de
+  l'arrêter (un arrêt est une ligne « annulée » au journal).
+- **Budget.** Plafond par projet (`projet.json`) et plafond mensuel (réglages de l'app), vérifiés avant l'appel :
+  dépassé, la génération est bloquée. Les montants sont en micro-dollars. Le menu « Budget » du projet montre la
+  dépense et les dernières générations.
+- **Journaux.** `<projet>/.champ/couts.jsonl` (une ligne par génération : devis, coût réel, statut réussie, échouée ou
+  annulée) et le journal de l'app (`couts.jsonl` dans le dossier des réglages), qui compte aussi les écoutes de voix et
+  sert au total du mois.
+- **Fichiers.** Le résultat est rangé dans `sources/genere/` avec une fiche `<nom>.fiche.json` (demande, raison,
+  fournisseur, modèle, devis, coût réel, date). L'agent l'utilise par son chemin relatif dans la composition.
+- **Voie gratuite pour chaque usage** : composition locale avec les images de la personne et du texte animé, Whisper
+  local, offre gratuite de Gemini TTS pour la voix. L'agent la propose toujours aussi.
+- Les fournisseurs plus atypiques passent par leur serveur MCP, ajouté en mode expert (pas livré).
 - Plus tard : un fournisseur « Champ Libre » (nos crédits, avec commission).
+
+Tests : le faux serveur des fournisseurs et un faux SDK (`apps/desktop/src-tauri/tests/support/faux-generer.mjs`) ;
+le scénario `generer` du faux agent (carte acceptée, carte refusée) ; le job CI « Génération par le SDK » joue le
+vrai SDK contre le faux serveur, sans clé ni réseau.
 
 ### 2.8 Transcription
 
@@ -313,12 +358,13 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
 ├── .claude/skills/hyperframes/   skill qui renvoie vers ce guide (SKILL.md)
 ├── marques/<marque>/             marque.json (la fiche : couleurs, polices, logo, ton, voix, règles), charte/ (documents d'origine),
 │                                 logo.<ext>, polices/
+├── fournisseurs/                 fichiers <nom>.toml ajoutés ou remplacés par la personne (ceux de l'app sont intégrés)
 ├── templates/<template>/         structure, exemples, notes
 └── projets/                      rangés librement, sur autant de niveaux qu'on veut
     └── <client>/<projet>/
         ├── projet.json           marque (nom du dossier), formats, autonomie, fournisseurs préférés
         ├── marque/               copie de la marque : logo, polices/, polices.css, marque.json (les compositions la citent en ../../marque/…)
-        ├── sources/              fichiers déposés, et genere/ pour les générations
+        ├── sources/              fichiers déposés, et genere/ pour les générations (<nom>.png|mp4|wav et <nom>.fiche.json)
         ├── proxys/               copies légères 720p pour l'aperçu (régénérables) : <chemin>.mp4 et <chemin>.json (empreinte)
         ├── transcriptions/       <chemin sous sources>.json ; .brut/ (original avant correction), .travail/ (reprise)
         ├── plan.md               plan proposé et validé
@@ -328,7 +374,7 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
         │   ├── essais/           essais courts (<date>-<format>.mp4), pas des versions
         │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), scenes/ et marque/ (copies), version.json, et selon
         │                         l'export clips/, resume.md, transcriptions/
-        └── .champ/               discussion.jsonl (le journal de la discussion), journal des coûts, état local
+        └── .champ/               discussion.jsonl (le journal de la discussion), couts.jsonl (journal des coûts du projet), état local
 ```
 
 `.champ/discussion.jsonl` : une ligne JSON par entrée (messages, cartes et réponses, accordé seul, fin de
@@ -341,7 +387,7 @@ Un renommage ou un déplacement dans le Finder ou l'Explorateur est vu par `cham
 ## 4. Sécurité et vie privée
 
 - Les clés restent dans le coffre du système. Elles ne sont jamais écrites dans un fichier ni données à
-  l'agent.
+  l'agent. Aucune génération payante ne part sans que la personne ait vu le prix (carte de coût).
 - Le serveur MCP n'écoute que sur la machine, avec un jeton.
 - L'agent est limité au dossier du projet par la politique de permissions.
 - La transcription est locale par défaut. Rien ne part chez un fournisseur sans action de la personne.
@@ -352,6 +398,9 @@ Un renommage ou un déplacement dans le Finder ou l'Explorateur est vu par `cham
 - Tests : `cargo test`, vitest pour l'interface, e2e via `tauri-driver`. **Jamais de vrai agent dans les
   tests** : un faux agent ACP rejoue des scénarios, comme `fake-claude` dans l'ancien dépôt. Les gates
   lourdes passent par `gate.sh`.
+- Génération : le job CI « Génération par le SDK (faux serveur) » (Linux) installe le vrai SDK aux versions figées et
+  le joue contre un faux serveur de fournisseurs (écoute d'une voix, image rangée dans un projet), sans clé ni
+  réseau externe. Les tests `#[ignore]` du lot sont lancés avec `--ignored`.
 - CI GitHub Actions sur macOS, Windows et Linux avec `tauri-action` : `.dmg`, `.msi`/`.exe`,
   `.AppImage`/`.deb`/`.rpm`. Mises à jour avec le module de mise à jour de Tauri, depuis les releases
   GitHub.
@@ -388,7 +437,7 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | L3 | Aperçu et rendu : aperçu en direct, formats et cadre, plein champ, essai, versions, export |
 | L4 | Partir d'une vidéo : import, proxys, transcription, sous-titres, résumé, clips. Livré ; ce qui reste ouvert est en §2.8 |
 | L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu. Livré, voir §2.9 |
-| L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment |
+| L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment. Livré, voir §2.7 |
 | L7 | Créer depuis un texte, campagne (carrousel et image), templates |
 | L8 | Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour |
 

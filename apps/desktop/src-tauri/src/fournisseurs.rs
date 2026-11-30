@@ -17,7 +17,8 @@
 //! - `cle_tester(fournisseur)` : reteste la clé rangée ; `cle_retirer(fournisseur)` ;
 //! - `budget_lire(projet?) -> VueBudget` ; `plafond_mensuel_ecrire(montant | null)` ;
 //!   `projet_plafond_ecrire(projet, montant | null)` ; `couts_lire(projet) -> LigneCout[]` ;
-//! - `voix_ecouter(fournisseur, modele?, voix, texte?, accepter) -> ResultatEcoute` : voir [`ResultatEcoute`].
+//! - `voix_ecouter(fournisseur, modele?, voix, texte?, accepter) -> ResultatEcoute` : voir [`ResultatEcoute`] ;
+//!   en cas d'échec l'erreur est une [`ErreurEcoute`] (`genre` : `cle_manquante`, `plafond`, `preparation`, `autre`).
 //!
 //! Les montants sont des `Montant` (micro-dollars, un nombre côté TypeScript) ; l'interface les affiche avec
 //! sa propre mise en forme ou avec le `texte` quand il est fourni.
@@ -582,6 +583,53 @@ pub struct ResultatEcoute {
     pub depuis_cache: bool,
 }
 
+/// Pourquoi une écoute n'a pas eu lieu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum GenreErreurEcoute {
+    /// Aucune clé n'est rangée pour ce fournisseur : l'interface propose d'ouvrir les réglages.
+    CleManquante,
+    /// Le plafond mensuel bloque l'écoute.
+    Plafond,
+    /// La préparation des outils de génération a échoué.
+    Preparation,
+    /// Toute autre erreur : le `message` suffit.
+    Autre,
+}
+
+/// L'erreur de `voix_ecouter` : le `genre` dit quoi faire, le `message` (en français) est à montrer tel quel.
+#[derive(Debug, Clone, PartialEq, Serialize, ts_rs::TS)]
+#[ts(export)]
+pub struct ErreurEcoute {
+    pub genre: GenreErreurEcoute,
+    pub message: String,
+    /// Le fournisseur concerné (son identifiant), quand l'erreur le concerne.
+    pub fournisseur: Option<String>,
+}
+
+impl ErreurEcoute {
+    fn autre(message: impl Into<String>) -> Self {
+        Self {
+            genre: GenreErreurEcoute::Autre,
+            message: message.into(),
+            fournisseur: None,
+        }
+    }
+}
+
+impl From<String> for ErreurEcoute {
+    fn from(message: String) -> Self {
+        Self::autre(message)
+    }
+}
+
+impl std::fmt::Display for ErreurEcoute {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// Ce que `ecouter_sync` a fait.
 pub enum Ecoute {
     /// Il faut l'accord de la personne.
@@ -617,7 +665,7 @@ pub fn ecouter_sync(
     texte: Option<&str>,
     accepter: bool,
     preparer: Option<generation::Preparer>,
-) -> Result<Ecoute, String> {
+) -> Result<Ecoute, ErreurEcoute> {
     let catalogue = etat.catalogue();
     let f = catalogue
         .fournisseur(fournisseur)
@@ -627,7 +675,9 @@ pub fn ecouter_sync(
         .filter(|t| !t.is_empty())
         .unwrap_or(PHRASE_ECOUTE);
     if texte.chars().count() > 400 {
-        return Err("Le texte d'une écoute est limité à 400 caractères.".into());
+        return Err(ErreurEcoute::autre(
+            "Le texte d'une écoute est limité à 400 caractères.",
+        ));
     }
     let demande_devis = DemandeDevis {
         nb_caracteres: Some(u32::try_from(texte.chars().count()).unwrap_or(u32::MAX)),
@@ -666,12 +716,14 @@ pub fn ecouter_sync(
         return Ok(Ecoute::Fichier(existant, resume(false, None, true)));
     }
     let cle = champ_secrets::lire(&f.id)
-        .map_err(|e| e.to_string())?
-        .ok_or_else(|| {
-            format!(
+        .map_err(|e| ErreurEcoute::autre(e.to_string()))?
+        .ok_or_else(|| ErreurEcoute {
+            genre: GenreErreurEcoute::CleManquante,
+            message: format!(
                 "Aucune clé n'est rangée pour {} : ajoute-la d'abord (réglages des fournisseurs).",
                 f.nom
-            )
+            ),
+            fournisseur: Some(f.id.clone()),
         })?;
     let payant = devis.montant > Montant::ZERO;
     if payant {
@@ -683,12 +735,17 @@ pub fn ecouter_sync(
             b.depense_mois,
             b.plafond_mensuel,
         )
-        .map_err(|blocage| generation_bloquee(&blocage))?;
+        .map_err(|blocage| ErreurEcoute {
+            genre: GenreErreurEcoute::Plafond,
+            message: generation_bloquee(&blocage),
+            fournisseur: Some(f.id.clone()),
+        })?;
         if !accepter {
             return Ok(Ecoute::Accord(resume(true, None, false)));
         }
     }
-    std::fs::create_dir_all(etat.cache_ecoutes()).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(etat.cache_ecoutes())
+        .map_err(|e| ErreurEcoute::autre(e.to_string()))?;
     let destination = etat.cache_ecoutes().join(&nom_fichier);
     let demande = DemandeGeneration {
         usage: Some(Usage::Voix),
@@ -725,7 +782,17 @@ pub fn ecouter_sync(
     if let Err(e) = etat.journal().ajouter(PROJET_ECOUTES, &ligne) {
         eprintln!("Coûts : journal de l'app non mis à jour : {e}");
     }
-    let res = resultat.map_err(|e| e.to_string())?;
+    let res = resultat.map_err(|e| ErreurEcoute {
+        genre: match &e {
+            ErreurGeneration::OutilsAbsents => GenreErreurEcoute::Preparation,
+            ErreurGeneration::Demande(m) if m.starts_with("préparation impossible") => {
+                GenreErreurEcoute::Preparation
+            }
+            _ => GenreErreurEcoute::Autre,
+        },
+        message: e.to_string(),
+        fournisseur: Some(f.id.clone()),
+    })?;
     Ok(Ecoute::Fichier(res.fichier, resume(false, None, false)))
 }
 
@@ -868,7 +935,7 @@ pub async fn voix_ecouter(
     etat: State<'_, EtatFournisseurs>,
     outils: State<'_, crate::outils_generation::OutilsGeneration>,
     apercu: State<'_, Apercu>,
-) -> Result<ResultatEcoute, String> {
+) -> Result<ResultatEcoute, ErreurEcoute> {
     let etat = etat.inner().clone();
     let outils = outils.inner().clone();
     let cache = etat.cache_ecoutes().to_path_buf();
@@ -884,15 +951,20 @@ pub async fn voix_ecouter(
         )
     })
     .await
-    .map_err(erreur_tache)??;
+    .map_err(|e| ErreurEcoute::autre(erreur_tache(e)))??;
     match fait {
         Ecoute::Accord(r) => Ok(r),
         Ecoute::Fichier(chemin, mut r) => {
             let nom = chemin
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .ok_or("Fichier son illisible.")?;
-            r.url = Some(apercu.url_ecoute(&cache, &nom).await?);
+                .ok_or_else(|| ErreurEcoute::autre("Fichier son illisible."))?;
+            r.url = Some(
+                apercu
+                    .url_ecoute(&cache, &nom)
+                    .await
+                    .map_err(ErreurEcoute::autre)?,
+            );
             Ok(r)
         }
     }
@@ -1145,7 +1217,9 @@ parametres = {{ voix = ["Ana"] }}
         let e = ecouter_sync(&c.etat, "cmd-voix", None, "Ana", None, false, None)
             .err()
             .unwrap();
-        assert!(e.contains("Aucune clé"), "{e}");
+        assert_eq!(e.genre, GenreErreurEcoute::CleManquante);
+        assert_eq!(e.fournisseur.as_deref(), Some("cmd-voix"));
+        assert!(e.message.contains("Aucune clé"), "{e}");
         champ_secrets::enregistrer("cmd-voix", &c.serveur.cle()).unwrap();
 
         // Payant, sans accord : le devis, aucun appel.

@@ -74,4 +74,25 @@ Deux parcours, choisis d'après la réponse de `projet_lire` (la session de marq
 `mcp-video-de-test.mjs` sait aussi répondre à `marque_lire`, `marque_proposer`, `regle_proposer` et `rendre`
 (`FAUX_MCP_MARQUE_LIRE`, `FAUX_MCP_MARQUE_PROPOSER`, `FAUX_MCP_REGLE_PROPOSER`, `FAUX_MCP_RENDRE`). Tests : `video.test.mjs`.
 
+## Scénario `generer`
+
+Le parcours d'une image générée, avec le faux agent seulement (aucune dépense tant que la carte de coût n'est pas
+acceptée avec une vraie clé) : `projet_lire`, `fournisseurs_lire` (`usage` image), un message qui propose une image et
+la voie gratuite, puis `generer` (`usage` image, « Bureau au lever du soleil, lumière chaude », `format` 16:9, `raison`
+« Plan d'ouverture »). `extraire` cherche `sources/genere/<nom>.<png|jpg|webp>` dans la réponse ; ensuite :
+
+- **réussite** (chemin trouvé) : `scenes/16x9/index.html` montre l'image (`../../sources/genere/…`) avec un titre,
+  `apercu_afficher`, un message ;
+- **sinon** (refus de la carte, « faire sans », plafond, échec) : la même composition sans image (titre seul sur fond
+  uni), `apercu_afficher`, et un message qui dit « Pas d'image générée » et que l'agent passe à la voie gratuite.
+
+La composition garde la structure de `video.json` (`window.__timelines`, `#root` avec `data-composition-id`). Le
+scénario ne distingue pas les causes d'échec : toutes mènent au titre seul.
+
+`mcp-video-de-test.mjs` répond aussi à `fournisseurs_lire` et `generer` (`FAUX_MCP_FOURNISSEURS_LIRE`,
+`FAUX_MCP_GENERER`, par défaut une réussite avec `sources/genere/bureau.png`). Tests Node : `video.test.mjs` (réussite,
+et refus, « faire sans », plafond, échec). Test de bout en bout côté app :
+`apps/desktop/src-tauri/tests/outils_generer.rs` (`scenario_generer_*`) joue ce fichier avec le vrai serveur MCP, un
+faux serveur de fournisseurs et un faux SDK, carte acceptée puis refusée.
+
 Tests : `node --test crates/champ-agent/tests/faux-agent/`.

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { Bouton } from '../../composants/Bouton'
 import { texteMontant } from '../../composants/montant'
-import type { Marque, PayloadPreparationGeneration, ResultatEcoute, VueFournisseur, VueFournisseurs, VueModele } from '../../types'
+import type { ErreurEcoute, Marque, PayloadPreparationGeneration, ResultatEcoute, VueFournisseur, VueFournisseurs, VueModele } from '../../types'
 import { messageErreur } from './outils'
 import styles from './Marques.module.css'
 
@@ -15,6 +15,12 @@ function correspond(texte: string, f: VueFournisseur): boolean {
   const t = texte.trim().toLowerCase()
   if (!t) return false
   return [f.id.toLowerCase(), f.nom.toLowerCase()].some((x) => x !== '' && (t === x || t.includes(x) || x.includes(t)))
+}
+
+/** L'erreur structurée de `voix_ecouter` ; toute autre forme d'erreur devient `autre` avec son texte. */
+function erreurEcoute(e: unknown): ErreurEcoute {
+  if (typeof e === 'object' && e !== null && 'genre' in e && 'message' in e) return e as ErreurEcoute
+  return { genre: 'autre', message: messageErreur(e), fournisseur: null }
 }
 
 type Etat =
@@ -104,12 +110,12 @@ export function SectionVoix({ marque, onChange, onOuvrirReglages }: Props) {
       else setEtat({ genre: 'erreur', message: 'Le son n’est pas arrivé. Réessaie.', cle: false })
     } catch (e) {
       if (mien !== numero.current) return
-      const brut = messageErreur(e)
-      const cle = /aucune clé/i.test(brut)
+      const erreur = erreurEcoute(e)
+      const cle = erreur.genre === 'cle_manquante'
       setEtat({
         genre: 'erreur',
         cle,
-        message: cle ? `Ajoute une clé ${connu.nom} dans Réglages › Fournisseurs et clés.` : brut,
+        message: cle ? `Ajoute une clé ${connu.nom} dans Réglages › Fournisseurs et clés.` : erreur.message,
       })
     }
   }
