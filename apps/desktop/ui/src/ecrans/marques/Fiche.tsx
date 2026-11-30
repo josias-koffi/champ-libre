@@ -7,6 +7,7 @@ import type { Couleur, FichierImporte, Marque, PayloadFin, Police, Regle, Result
 import { arianeDossier } from '../Projets'
 import { COULEURS_MAX, libelleOrigine, messageErreur, nettoyer, normaliserHex, nouvelleRegle } from './outils'
 import { FILTRES_CHARTE } from './fichiers'
+import { SectionVoix } from './Voix'
 import styles from './Marques.module.css'
 
 const ROLES: { valeur: RoleCouleur; libelle: string }[] = [
@@ -30,9 +31,11 @@ type Props = {
   /** Relance l'agent d'import dans cette marque. */
   onLancerImport: () => void
   onOuvrirProjet?: (chemin: string) => void
+  /** Ouvre Réglages › Fournisseurs et clés (lien de l'erreur « clé manquante » de l'écoute de la voix). */
+  onOuvrirReglages?: () => void
 }
 
-export function Fiche({ dossier, dossierTravail, onModifiee, onLancerImport, onOuvrirProjet }: Props) {
+export function Fiche({ dossier, dossierTravail, onModifiee, onLancerImport, onOuvrirProjet, onOuvrirReglages }: Props) {
   const [enregistree, setEnregistree] = useState<Marque | null>(null)
   const [brouillon, setBrouillon] = useState<Marque | null>(null)
   const [erreurLecture, setErreurLecture] = useState<string | null>(null)
@@ -221,7 +224,7 @@ export function Fiche({ dossier, dossierTravail, onModifiee, onLancerImport, onO
         <SectionCouleurs couleurs={brouillon.couleurs} onChange={(couleurs) => changer({ couleurs })} />
         <SectionPolices polices={brouillon.polices} onChange={(polices) => changer({ polices })} />
         <SectionLogo logo={brouillon.logo ?? ''} onChange={(logo) => changer({ logo })} />
-        <SectionVoix marque={brouillon} onChange={changer} />
+        <SectionVoix marque={brouillon} onChange={changer} onOuvrirReglages={onOuvrirReglages} />
       </div>
 
       <section aria-labelledby="titre-regles" className={styles.section}>
@@ -396,45 +399,6 @@ function SectionLogo({ logo, onChange }: { logo: string; onChange: (l: string) =
         <input id={id} className={styles.champ} placeholder="logo.svg" value={logo} onChange={(e) => onChange(e.target.value)} />
       </label>
       <p className={styles.note}>{logo ? logo : 'Pas de logo choisi. Ajoute-le avec « Ajouter des fichiers à la charte ».'}</p>
-    </section>
-  )
-}
-
-function SectionVoix({ marque, onChange }: { marque: Marque; onChange: (suite: Partial<Marque>) => void }) {
-  const voix = marque.voix ?? { fournisseur: '', nom: '' }
-  return (
-    <section aria-labelledby="titre-voix" className={styles.section}>
-      <h2 id="titre-voix" className={styles.sectionTitre}>Voix et ton</h2>
-      <label className={styles.etiquetteChamp}>
-        Ton
-        <textarea
-          className={`${styles.champ} ${styles.zone}`}
-          placeholder="Tutoiement, phrases courtes, jamais de jargon."
-          value={marque.ton ?? ''}
-          onChange={(e) => onChange({ ton: e.target.value })}
-        />
-      </label>
-      <div className={styles.rangee}>
-        <label className={`${styles.etiquetteChamp} ${styles.champLarge}`}>
-          Fournisseur de la voix
-          <input
-            className={styles.champ}
-            placeholder="Google Gemini TTS"
-            value={voix.fournisseur}
-            onChange={(e) => onChange({ voix: { ...voix, fournisseur: e.target.value } })}
-          />
-        </label>
-        <label className={`${styles.etiquetteChamp} ${styles.champLarge}`}>
-          Nom de la voix
-          <input
-            className={styles.champ}
-            placeholder="Algieba"
-            value={voix.nom}
-            onChange={(e) => onChange({ voix: { ...voix, nom: e.target.value } })}
-          />
-        </label>
-      </div>
-      <p className={styles.note}>L’écoute de la voix viendra avec les fournisseurs.</p>
     </section>
   )
 }
