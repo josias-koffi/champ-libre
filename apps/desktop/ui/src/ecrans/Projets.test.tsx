@@ -140,8 +140,10 @@ describe('écran Projets', () => {
   it('charge l’arbre réel au montage, sans attendre index:pret', async () => {
     render(<Projets />)
     const arbre = await screen.findByRole('tree')
+    // L'arbre peut s'afficher avant ses entrées (machine de CI lente) : on attend la première.
+    const lumen = await within(arbre).findByRole('treeitem', { name: 'Atelier Lumen' })
     expect(appels('arbre_lire')).toHaveLength(1)
-    expect(within(arbre).getByRole('treeitem', { name: 'Atelier Lumen' })).toHaveAttribute('aria-expanded', 'false')
+    expect(lumen).toHaveAttribute('aria-expanded', 'false')
     expect(within(arbre).getByRole('treeitem', { name: 'Essais' })).toHaveAttribute('aria-expanded', 'false')
     expect(within(arbre).getByRole('treeitem', { name: 'Exemple' })).not.toHaveAttribute('aria-expanded')
     expect(within(arbre).queryByText('Campagne printemps')).not.toBeInTheDocument()
