@@ -29,3 +29,5 @@ sha2 = "0.10"
 # Recherche des exécutables (PATH, PATHEXT et `.cmd` sous Windows).
 which = "6"
 ts-rs = { version = "12", optional = true }
+# Lecture de la famille des polices (table `name`).
+ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
