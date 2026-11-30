@@ -124,6 +124,50 @@ fn projets_sous(racine: &Path, relatif: &str) -> Vec<String> {
     sortie
 }
 
+/// Dossier de la marque (`atelier-lumen`) touchée par un chemin relatif `marques/<d>/…`.
+/// `Some(None)` : le dossier `marques/` lui-même (tout relire) ; `None` : sans rapport avec les marques.
+fn marque_de_chemin(chemin: &str) -> Option<Option<&str>> {
+    let mut segments = chemin.split('/').filter(|s| !s.is_empty());
+    if segments.next()? != champ_core::marques::DOSSIER_MARQUES {
+        return None;
+    }
+    Some(segments.next())
+}
+
+/// Les marques à réindexer pour un événement : `Ok(dossiers)`, ou `Err(())` pour tout relire.
+fn marques_touchees(evenement: &Evenement) -> Result<Vec<&str>, ()> {
+    let chemins: Vec<&str> = match evenement {
+        Evenement::Cree { chemin } | Evenement::Supprime { chemin } => vec![chemin],
+        Evenement::Renomme { de, vers } => vec![de, vers],
+        _ => Vec::new(),
+    };
+    let mut dossiers = Vec::new();
+    for c in chemins {
+        match marque_de_chemin(c) {
+            None => {}
+            Some(None) => return Err(()),
+            Some(Some(d)) if !d.starts_with('.') && !dossiers.contains(&d) => dossiers.push(d),
+            Some(Some(_)) => {}
+        }
+    }
+    Ok(dossiers)
+}
+
+/// Relit les marques touchées par un événement : une marque disparue est retirée de l'index.
+fn indexer_marques(
+    index: &mut Index,
+    racine: &Path,
+    evenement: &Evenement,
+) -> Result<(), ErreurIndex> {
+    match marques_touchees(evenement) {
+        Ok(dossiers) => dossiers.into_iter().try_for_each(|d| {
+            // `indexer_marque` retire déjà la marque quand son `marque.json` a disparu.
+            index.indexer_marque(racine, d)
+        }),
+        Err(()) => index.reconstruire_marques(&racine.join(champ_core::marques::DOSSIER_MARQUES)),
+    }
+}
+
 /// Met l'index à jour pour un événement du disque. En cas d'échec, on relit tout : l'index n'est qu'un cache.
 fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
     let Ok(mut index) = index.lock() else {
@@ -145,7 +189,8 @@ fn appliquer(index: &Mutex<Index>, racine: &Path, evenement: &Evenement) {
         Evenement::Rescanner => index.reconstruire(racine),
         // La composition n'est pas dans l'index.
         Evenement::CompositionModifiee { .. } => Ok(()),
-    };
+    }
+    .and_then(|()| indexer_marques(&mut index, racine, evenement));
     if let Err(e) = resultat {
         eprintln!("Index : mise à jour impossible ({e}), reconstruction complète.");
         let _ = index.reconstruire(racine);
@@ -247,6 +292,21 @@ impl EtatEspace {
             .as_ref()
             .map(|o| o.racine.clone())
             .ok_or_else(|| AUCUN_DOSSIER.to_string())
+    }
+
+    /// Chemin absolu du dossier de travail ouvert.
+    pub fn dossier_travail(&self) -> Result<PathBuf, String> {
+        Ok(self.racine()?.chemin().to_path_buf())
+    }
+
+    /// Travaille sur l'index (attend la fin d'une reconstruction en cours).
+    pub fn avec_index<T>(
+        &self,
+        travail: impl FnOnce(&mut Index) -> Result<T, ErreurIndex>,
+    ) -> Result<T, String> {
+        let index = self.index_partage()?;
+        let mut index = verrou(&index)?;
+        travail(&mut index).map_err(|e| e.to_string())
     }
 
     /// Chemin absolu du dossier de travail ouvert, s'il y en a un.
@@ -445,6 +505,30 @@ mod tests {
             }
             assert!(Instant::now() < fin, "« {texte} » jamais indexé");
             let _ = rx.recv_timeout(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn la_surveillance_indexe_et_retire_les_marques() {
+        let (travail, _cache, etat, _rx) = cadre();
+        let dossier = travail.path().join("marques/lumen");
+        let (chemin, _) =
+            champ_core::marques::creer(travail.path().join("marques"), "Lumen").unwrap();
+        assert_eq!(chemin, dossier);
+        let fin = Instant::now() + ATTENTE;
+        let trouve = |etat: &EtatEspace| {
+            etat.avec_index(|i| i.chercher_marques("lumen", 5))
+                .unwrap()
+                .len()
+        };
+        while trouve(&etat) == 0 {
+            assert!(Instant::now() < fin, "marque jamais indexée");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::fs::remove_dir_all(&dossier).unwrap();
+        while trouve(&etat) != 0 {
+            assert!(Instant::now() < fin, "marque jamais retirée");
+            std::thread::sleep(Duration::from_millis(100));
         }
     }
 

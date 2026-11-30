@@ -34,6 +34,10 @@ const DOSSIER_RENDUS: &str = "rendus";
 /// Dossier de la composition, dans le projet et dans chaque version.
 const DOSSIER_SCENES: &str = "scenes";
 
+/// Copie de la marque dans le projet (`marque/`) : les compositions la citent en
+/// `../../marque/...`, donc chaque version la garde avec `scenes/`.
+const DOSSIER_MARQUE: &str = "marque";
+
 /// Pourquoi une version existe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -263,6 +267,11 @@ pub fn reserver(
         });
     }
 
+    let marque = projet.join(DOSSIER_MARQUE);
+    if marque.is_dir() {
+        copier_arbre(&marque, &dossier.join(DOSSIER_MARQUE))?;
+    }
+
     let version = Version {
         numero,
         cree_le: OffsetDateTime::now_utc(),
@@ -317,8 +326,8 @@ pub fn ajouter_annexes(
 }
 
 /// Revient à une version : garde d'abord l'état actuel (version `Sauvegarde`, renvoyée), puis
-/// remplace `scenes/` par celui de la version. L'ancien `scenes/` va dans
-/// `.champ/corbeille/scenes-<horodatage>`.
+/// remplace `scenes/` (et `marque/` si la version en a un) par ceux de la version. Les anciens
+/// dossiers vont dans `.champ/corbeille/<nom>-<horodatage>`.
 pub fn revenir_a(projet: &Path, numero: u32) -> Result<Version, ErreurVersions> {
     let source = dossier_version(projet, numero).join(DOSSIER_SCENES);
     if !source.is_dir() {
@@ -334,19 +343,36 @@ pub fn revenir_a(projet: &Path, numero: u32) -> Result<Version, ErreurVersions> 
     let horodatage = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let temporaire = projet.join(format!(".scenes-retour-{horodatage}"));
-    let actuel = projet.join(DOSSIER_SCENES);
+    remplacer_dossier(projet, DOSSIER_SCENES, &source, horodatage)?;
 
-    if let Err(e) = copier_arbre(&source, &temporaire) {
+    // `marque/` suit `scenes/` si la version en avait un (sinon on laisse celui du projet).
+    let marque_version = dossier_version(projet, numero).join(DOSSIER_MARQUE);
+    if marque_version.is_dir() {
+        remplacer_dossier(projet, DOSSIER_MARQUE, &marque_version, horodatage)?;
+    }
+    Ok(sauvegarde)
+}
+
+/// Remplace `<projet>/<nom>` par une copie de `source`. L'ancien dossier va dans
+/// `.champ/corbeille/<nom>-<horodatage>` (même disque : simple renommage).
+fn remplacer_dossier(
+    projet: &Path,
+    nom: &str,
+    source: &Path,
+    horodatage: u128,
+) -> Result<(), ErreurVersions> {
+    let temporaire = projet.join(format!(".{nom}-retour-{horodatage}"));
+    let actuel = projet.join(nom);
+
+    if let Err(e) = copier_arbre(source, &temporaire) {
         let _ = fs::remove_dir_all(&temporaire);
         return Err(e);
     }
 
-    // L'ancien `scenes/` va à la corbeille (même disque : simple renommage).
     let mut mis_de_cote: Option<PathBuf> = None;
     if fs::symlink_metadata(&actuel).is_ok() {
         let corbeille = projet.join(".champ").join("corbeille");
-        let cible = corbeille.join(format!("scenes-{horodatage}"));
+        let cible = corbeille.join(format!("{nom}-{horodatage}"));
         let deplacement = fs::create_dir_all(&corbeille)
             .and_then(|()| fs::rename(&actuel, &cible))
             .map_err(io_ctx(format!(
@@ -369,7 +395,7 @@ pub fn revenir_a(projet: &Path, numero: u32) -> Result<Version, ErreurVersions> 
             e,
         ));
     }
-    Ok(sauvegarde)
+    Ok(())
 }
 
 /// Copie récursive. Les liens symboliques sont recréés comme liens, jamais suivis.
@@ -585,6 +611,27 @@ mod tests {
     fn lister_sans_rendus() {
         let t = tempfile::tempdir().unwrap();
         assert!(lister(t.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn la_version_copie_et_restaure_marque() {
+        let t = projet_avec_scenes();
+        let marque = t.path().join("marque");
+        fs::create_dir_all(&marque).unwrap();
+        fs::write(marque.join("logo.svg"), "v1").unwrap();
+        reserver(t.path(), OrigineVersion::Rendu, None).unwrap();
+        assert_eq!(lire(&t.path().join("rendus/v1/marque/logo.svg")), "v1");
+
+        fs::write(marque.join("logo.svg"), "v2").unwrap();
+        revenir_a(t.path(), 1).unwrap();
+        assert_eq!(lire(&marque.join("logo.svg")), "v1");
+        // La sauvegarde a gardé l'état modifié.
+        assert_eq!(lire(&t.path().join("rendus/v2/marque/logo.svg")), "v2");
+        let corbeille: Vec<_> = fs::read_dir(t.path().join(".champ/corbeille"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(corbeille.iter().any(|n| n.starts_with("marque-")));
     }
 
     #[test]

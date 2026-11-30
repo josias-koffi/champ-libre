@@ -5,6 +5,7 @@ pub mod apercu;
 pub mod cartes;
 pub mod discussion;
 mod espace;
+pub mod marques;
 pub mod moteur;
 pub mod rendu;
 pub mod sessions;
@@ -804,6 +805,18 @@ pub fn run() {
             projet_formats_ecrire,
             chercher,
             ouvrir_dans_gestionnaire,
+            marques::marques_lister,
+            marques::marque_lire,
+            marques::marque_creer,
+            marques::marque_ecrire,
+            marques::marque_importer,
+            marques::regle_activer,
+            marques::regle_retirer,
+            marques::marques_chercher,
+            marques::marque_projets,
+            marques::marque_ouvrir_dossier,
+            marques::projet_rattacher_marque,
+            marques::charte_controler,
             agent_etat,
             agent_choisir,
             agent_redetecter,
