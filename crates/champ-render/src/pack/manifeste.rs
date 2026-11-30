@@ -8,8 +8,9 @@
 //! - Node : nodejs.org, MIT, SHA-256 du `SHASUMS256.txt` officiel.
 //! - FFmpeg et ffprobe : builds statiques **GPL v3** (libx264, libx265), lancés comme un programme
 //!   séparé. Linux et Windows : BtbN/FFmpeg-Builds (lié depuis ffmpeg.org), tag mensuel figé.
-//!   macOS : ffmpeg.martin-riedl.de, releases datées. Un miroir à nous viendra au lot L8 ; si on
-//!   redistribue, il faudra fournir la licence et la source correspondante.
+//!   macOS : ffmpeg.martin-riedl.de, releases datées. Ces archives sont aussi republiées à
+//!   l'identique sur notre release `pack-ffmpeg-9.0.2` (champ `miroirs`, essayé avant l'adresse
+//!   d'origine), avec la licence et la source correspondante.
 //! - Chrome : `chrome-headless-shell` de Chrome for Testing, chez Google, jamais redistribué par nous.
 //!   La version est celle que fige `hyperframes` 0.9.104.
 
@@ -47,7 +48,11 @@ impl FormatArchive {
 /// Une archive à télécharger et à extraire.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ArchiveManifeste {
+    /// Adresse d'origine (hébergeur officiel ou tiers). Toujours essayée en dernier.
     pub url: String,
+    /// Miroirs à nous, essayés avant `url`, dans l'ordre. Mêmes octets, donc même `sha256`.
+    #[serde(default)]
+    pub miroirs: Vec<String>,
     /// Empreinte SHA-256, en hexadécimal minuscule.
     pub sha256: String,
     pub format: FormatArchive,
@@ -60,6 +65,17 @@ pub struct ArchiveManifeste {
     /// dans l'archive, une fois la racine retirée.
     #[serde(default)]
     pub executables: BTreeMap<String, String>,
+}
+
+impl ArchiveManifeste {
+    /// Adresses à essayer dans l'ordre : les miroirs, puis l'adresse d'origine.
+    pub fn adresses(&self) -> Vec<&str> {
+        self.miroirs
+            .iter()
+            .map(String::as_str)
+            .chain(std::iter::once(self.url.as_str()))
+            .collect()
+    }
 }
 
 /// Ce qu'il faut pour une plateforme : une ou plusieurs archives, ou une raison d'indisponibilité.
@@ -154,6 +170,7 @@ mod tests {
                         .bytes()
                         .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
                     assert!(a.url.starts_with("https://"));
+                    assert!(a.miroirs.iter().all(|m| m.starts_with("https://")));
                     assert!(a.taille > 0, "{}", a.url);
                     assert!(!a.executables.is_empty());
                 }
@@ -177,6 +194,31 @@ mod tests {
             assert_eq!(noms(Composant::Node, p), ["node", "npm"]);
             assert_eq!(noms(Composant::Ffmpeg, p), ["ffmpeg", "ffprobe"]);
             assert_eq!(noms(Composant::Chrome, p), ["chrome"]);
+        }
+    }
+
+    #[test]
+    fn ffmpeg_a_un_miroir_avant_l_origine_et_chrome_n_en_a_pas() {
+        const BASE: &str =
+            "https://github.com/josias-koffi/champ-libre/releases/download/pack-ffmpeg-9.0.2/";
+        let m = manifeste();
+        let mut noms = std::collections::BTreeSet::new();
+        for plat in m.ffmpeg.plateformes.values() {
+            for a in &plat.archives {
+                assert_eq!(a.miroirs.len(), 1, "{}", a.url);
+                assert!(a.miroirs[0].starts_with(BASE), "{}", a.miroirs[0]);
+                assert!(noms.insert(a.miroirs[0].clone()), "nom de miroir en double");
+                let adresses = a.adresses();
+                assert_eq!(adresses, [a.miroirs[0].as_str(), a.url.as_str()]);
+            }
+        }
+        for c in [Composant::Node, Composant::Chrome] {
+            for plat in m.composant(c).plateformes.values() {
+                for a in &plat.archives {
+                    assert!(a.miroirs.is_empty(), "{c:?} ne doit pas être republié");
+                    assert_eq!(a.adresses(), [a.url.as_str()]);
+                }
+            }
         }
     }
 }

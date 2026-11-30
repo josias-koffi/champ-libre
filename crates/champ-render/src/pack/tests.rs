@@ -198,6 +198,7 @@ fn manifeste_pour(
 ) -> Manifeste {
     let archive = ArchiveManifeste {
         url: format!("{base}{chemin}"),
+        miroirs: vec![],
         sha256: sha(octets),
         format,
         taille: octets.len() as u64,
@@ -545,6 +546,75 @@ fn http_404_est_une_erreur_claire() {
         .push_str("-inconnu");
     let err = installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap_err();
     assert!(err.to_string().contains("404"), "{err}");
+}
+
+#[test]
+fn repli_sur_l_adresse_d_origine_quand_le_miroir_echoue() {
+    let (mut m, s, d) = simple(tar_gz(1000, false, None), FormatArchive::TarGz);
+    let a = &mut m.node.plateformes.get_mut(PLAT).unwrap().archives[0];
+    a.miroirs = vec![a.url.replace("/a", "/miroir-absent")];
+    installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap();
+    // Un seul essai sur le miroir : un 404 ne se réessaie pas (miroir pas encore publié). Puis l'origine répond.
+    assert_eq!(s.requetes.load(Ordering::SeqCst), 2);
+    assert!(!contenu_pack(d.path()).is_empty());
+}
+
+#[test]
+fn le_miroir_sert_d_abord_et_l_origine_n_est_pas_touchee() {
+    let octets = tar_gz(1000, false, None);
+    let miroir = Arc::new(Serveur::default());
+    let origine = Arc::new(Serveur::default());
+    let base_m = lancer_serveur(
+        BTreeMap::from([("/m".to_owned(), octets.clone())]),
+        miroir.clone(),
+    );
+    let base_o = lancer_serveur(
+        BTreeMap::from([("/a".to_owned(), octets.clone())]),
+        origine.clone(),
+    );
+    let mut m = manifeste_pour("1.0.0", &base_o, "/a", &octets, FormatArchive::TarGz);
+    m.node.plateformes.get_mut(PLAT).unwrap().archives[0].miroirs = vec![format!("{base_m}/m")];
+    let d = tempfile::tempdir().unwrap();
+    installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap();
+    assert_eq!(miroir.requetes.load(Ordering::SeqCst), 1);
+    assert_eq!(origine.requetes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn un_miroir_qui_sert_d_autres_octets_est_ecarte() {
+    let octets = tar_gz(1000, false, None);
+    let faux = tar_gz(1500, false, None);
+    let miroir = Arc::new(Serveur::default());
+    let base_m = lancer_serveur(BTreeMap::from([("/m".to_owned(), faux)]), miroir.clone());
+    let (mut m, s, d) = simple(octets, FormatArchive::TarGz);
+    m.node.plateformes.get_mut(PLAT).unwrap().archives[0].miroirs = vec![format!("{base_m}/m")];
+    installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap();
+    assert_eq!(miroir.requetes.load(Ordering::SeqCst), 1);
+    assert_eq!(s.requetes.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn echec_quand_toutes_les_adresses_echouent() {
+    let (mut m, _s, d) = simple(zip_test(100, None), FormatArchive::Zip);
+    let a = &mut m.node.plateformes.get_mut(PLAT).unwrap().archives[0];
+    a.miroirs = vec![a.url.replace("/a", "/m1"), a.url.replace("/a", "/m2")];
+    a.url.push_str("-inconnu");
+    let err = installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap_err();
+    assert!(matches!(err, ErreurPack::Telechargement { .. }), "{err}");
+    assert!(err.to_string().contains("404"), "{err}");
+    assert_eq!(contenu_pack(d.path()), [".telechargements"]);
+}
+
+#[test]
+fn l_empreinte_est_verifiee_meme_si_toutes_les_adresses_servent_le_meme_faux_fichier() {
+    let (mut m, s, d) = simple(tar_gz(1000, false, None), FormatArchive::TarGz);
+    let a = &mut m.node.plateformes.get_mut(PLAT).unwrap().archives[0];
+    a.sha256 = "0".repeat(64);
+    a.miroirs = vec![a.url.clone()];
+    let err = installer_test(&m, d.path(), &Annulation::new(), &pack_vide()).unwrap_err();
+    assert!(matches!(err, ErreurPack::Empreinte { .. }), "{err}");
+    assert_eq!(s.requetes.load(Ordering::SeqCst), 2);
+    assert_eq!(contenu_pack(d.path()), [".telechargements"]);
 }
 
 #[test]
