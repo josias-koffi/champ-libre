@@ -8,6 +8,7 @@ mod espace;
 pub mod moteur;
 pub mod rendu;
 pub mod sessions;
+pub mod sources;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,6 +32,7 @@ use espace::{Emetteur, EtatEspace, Notification};
 use moteur::Reel;
 use rendu::{EssaiRendu, EtatRendu, MoteurRendu, PayloadRecharger, Portee, SortieMoteur};
 use sessions::{ConfigAgents, EtatAgents, Sortie, StatutSession};
+use sources::MoteurSources;
 
 /// Réglages de l'app, chargés au démarrage, avec le dossier où ils sont enregistrés.
 struct EtatReglages {
@@ -230,6 +232,14 @@ fn emetteur_rendu(app: &tauri::AppHandle) -> rendu::Emetteur {
             SortieMoteur::Erreur(p) => app.emit(nom, p),
             SortieMoteur::Recharger(p) => app.emit(nom, p),
         };
+    })
+}
+
+/// Branche les sources sur l'événement Tauri `sources` (voir [`sources::EVENEMENT`]).
+fn emetteur_sources(app: &tauri::AppHandle) -> sources::Emetteur {
+    let app = app.clone();
+    Arc::new(move |etat| {
+        let _ = app.emit(sources::EVENEMENT, etat);
     })
 }
 
@@ -447,8 +457,11 @@ async fn apercu_ouvrir(
     projet: String,
     apercu: State<'_, Apercu>,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<InfoApercu, String> {
     let (cle, dossier) = espace.dossier_projet(&projet)?;
+    // Reprise des proxys périmés et des transcriptions non finies.
+    sources.relancer(&cle, &dossier);
     apercu.ouvrir(&cle, &dossier).await
 }
 
@@ -715,6 +728,13 @@ pub fn run() {
                     agents.lancer_detection(Recherche::du_systeme());
                 }
             }
+            let fichier_index = app.path().app_cache_dir()?.join("index.sqlite");
+            app.manage(MoteurSources::nouveau(
+                fournisseur.clone(),
+                emetteur_sources(app.handle()),
+                app.path().app_data_dir()?,
+                fichier_index,
+            ));
             let moteur = MoteurRendu::nouveau(fournisseur, emetteur_rendu(app.handle()));
             agents.fixer_moteur(moteur.clone());
             app.manage(agents);
@@ -780,7 +800,13 @@ pub fn run() {
             rendu_estimer,
             versions_lister,
             essais_lister,
-            version_revenir
+            version_revenir,
+            sources::sources_importer,
+            sources::sources_etat,
+            sources::sources_annuler,
+            sources::sources_relancer,
+            sources::transcription_lire,
+            sources::chercher_passages
         ])
         .build(tauri::generate_context!())
         .expect("erreur au lancement de Champ Libre")
@@ -789,6 +815,11 @@ pub fn run() {
             if let tauri::RunEvent::Exit = evenement {
                 if let Some(agents) = app.try_state::<EtatAgents>() {
                     tauri::async_runtime::block_on(agents.fermer_tout());
+                }
+                if let Some(sources) = app.try_state::<MoteurSources>() {
+                    sources.annuler_tout();
+                    // Laisse à la fabrication des proxys le temps de tuer FFmpeg.
+                    std::thread::sleep(std::time::Duration::from_millis(300));
                 }
                 if let Some(moteur) = app.try_state::<MoteurRendu>() {
                     tauri::async_runtime::block_on(moteur.fermer_tout());

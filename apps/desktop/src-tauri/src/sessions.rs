@@ -1252,7 +1252,9 @@ fn lire_transcription(dossier: &Path, source: &str) -> Result<champ_mcp::Transcr
             "La transcription de « {source} » n'est pas encore prête : elle se fait en local, \
              lancée au dépôt de la vidéo. Réessaie dans un moment."
         )),
-        Err(e) => Err(format!("Lecture de la transcription de « {source} » impossible : {e}")),
+        Err(e) => Err(format!(
+            "Lecture de la transcription de « {source} » impossible : {e}"
+        )),
     }
 }
 

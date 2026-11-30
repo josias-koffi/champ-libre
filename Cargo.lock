@@ -649,6 +649,7 @@ dependencies = [
  "champ-index",
  "champ-mcp",
  "champ-render",
+ "champ-transcribe",
  "percent-encoding",
  "serde",
  "serde_json",
