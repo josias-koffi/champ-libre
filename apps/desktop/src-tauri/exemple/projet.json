@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "nom": "Exemple",
+  "marque": "Champ Libre",
+  "depart": "texte",
+  "formats": ["16:9"],
+  "autonomie": "propose_et_attends",
+  "cree_le": "2026-11-30T09:00:00Z"
+}

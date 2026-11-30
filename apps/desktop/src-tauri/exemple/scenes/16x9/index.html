@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Champ Libre en 40 secondes</title>
+    <link rel="stylesheet" href="../../marque/polices.css" />
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --graphite: #141110;
+        --graphite-2: #1f1b19;
+        --graphite-3: #2b2623;
+        --tungstene: #e9a23b;
+        --marqueur: #7fb6c9;
+        --papier: #efe7dd;
+      }
+      html, body { margin: 0; width: 100%; height: 100%; background: var(--graphite); color: var(--papier); }
+      body { font-family: "IBM Plex Sans", sans-serif; }
+      #root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--graphite); }
+      .clip { position: absolute; inset: 0; }
+      .cadre { position: absolute; inset: 0; box-sizing: border-box; padding: 0 150px; display: grid; grid-template-columns: 760px 1fr; column-gap: 90px; align-items: center; }
+      .cadre.centre { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+      .texte { display: flex; flex-direction: column; gap: 28px; }
+      .kicker { font-family: "IBM Plex Mono", monospace; font-weight: 500; font-size: 26px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--tungstene); }
+      h1, h2 { margin: 0; font-family: "Syne", sans-serif; font-weight: 800; line-height: 1.02; }
+      h1 { font-size: 230px; letter-spacing: -0.02em; }
+      h1 em { font-style: normal; color: var(--tungstene); }
+      h2 { font-size: 96px; letter-spacing: -0.01em; }
+      h2 em { font-style: normal; color: var(--tungstene); }
+      p { margin: 0; font-size: 40px; line-height: 1.35; color: rgba(239, 231, 221, 0.78); max-width: 720px; }
+      p.large { font-size: 52px; max-width: 1200px; color: var(--papier); }
+      .trait { width: 160px; height: 6px; background: var(--marqueur); margin: 14px 0 10px; }
+
+      /* repères de cadrage : le plein champ */
+      .repere { inset: auto; position: absolute; width: 70px; height: 70px; border: 0 solid var(--tungstene); opacity: 0.85; }
+      #ex-r1 { left: 60px; top: 60px; border-left-width: 6px; border-top-width: 6px; }
+      #ex-r2 { right: 60px; top: 60px; border-right-width: 6px; border-top-width: 6px; }
+      #ex-r3 { right: 60px; bottom: 60px; border-right-width: 6px; border-bottom-width: 6px; }
+      #ex-r4 { left: 60px; bottom: 60px; border-left-width: 6px; border-bottom-width: 6px; }
+      #ex-temps { position: absolute; right: 150px; top: 66px; font-family: "IBM Plex Mono", monospace; font-size: 24px; letter-spacing: 0.12em; color: var(--marqueur); }
+
+      /* panneaux */
+      .panneau { background: var(--graphite-2); border: 2px solid var(--graphite-3); border-radius: 18px; box-sizing: border-box; }
+      .conv { display: flex; flex-direction: column; gap: 28px; padding: 44px; }
+      .bulle { border-radius: 16px; padding: 26px 30px; font-size: 36px; line-height: 1.35; max-width: 560px; }
+      .bulle .qui { display: block; font-family: "IBM Plex Mono", monospace; font-size: 20px; letter-spacing: 0.16em; text-transform: uppercase; margin-bottom: 10px; }
+      .bulle.personne { align-self: flex-end; background: var(--papier); color: var(--graphite); }
+      .bulle.personne .qui { color: #6b5a44; }
+      .bulle.agent { align-self: flex-start; background: var(--graphite-3); border: 2px solid #3a342f; }
+      .bulle.agent .qui { color: var(--marqueur); }
+
+      .carte { position: relative; padding: 0; width: 840px; }
+      .carte .entete { padding: 26px 34px; border-bottom: 2px solid var(--graphite-3); font-family: "IBM Plex Mono", monospace; font-size: 24px; letter-spacing: 0.08em; color: var(--marqueur); height: 28px; line-height: 28px; }
+      .ligne { display: flex; align-items: center; gap: 26px; height: 84px; padding: 0 34px; border-bottom: 2px solid var(--graphite-3); font-size: 34px; box-sizing: border-box; }
+      .case { position: relative; width: 38px; height: 38px; border: 3px solid var(--tungstene); border-radius: 8px; box-sizing: border-box; flex: none; }
+      .case::after { content: ""; position: absolute; left: 10px; top: 2px; width: 10px; height: 20px; border: solid var(--tungstene); border-width: 0 5px 5px 0; transform: rotate(45deg); }
+      .case.decochee::after { opacity: 0; }
+      .ligne .nom { flex: 1; }
+      .ligne .duree { font-family: "IBM Plex Mono", monospace; font-size: 26px; color: rgba(239, 231, 221, 0.6); }
+      .boutons { display: flex; gap: 22px; padding: 30px 34px; }
+      .bouton { font-family: "IBM Plex Sans", sans-serif; font-weight: 600; font-size: 32px; padding: 18px 40px; border-radius: 12px; border: 3px solid var(--tungstene); color: var(--tungstene); box-sizing: border-box; }
+      .bouton.plein { background: var(--tungstene); color: var(--graphite); }
+      .curseur { position: absolute; left: 0; top: 0; width: 44px; height: 44px; }
+
+      /* arborescence */
+      .arbre { padding: 40px 48px; font-family: "IBM Plex Mono", monospace; font-size: 36px; line-height: 1; width: 900px; }
+      .branche { display: flex; align-items: baseline; height: 70px; white-space: nowrap; }
+      .branche .chemin { color: var(--papier); }
+      .branche .chemin.dossier { color: var(--tungstene); }
+      .branche .note { margin-left: auto; font-family: "IBM Plex Sans", sans-serif; font-size: 28px; color: var(--marqueur); }
+      .n1 { padding-left: 44px; }
+      .n2 { padding-left: 88px; }
+
+      /* prix */
+      .cout { width: 840px; padding: 40px 44px; display: flex; flex-direction: column; gap: 26px; }
+      .cout .etiquette { font-family: "IBM Plex Mono", monospace; font-size: 24px; letter-spacing: 0.1em; color: var(--marqueur); }
+      .cout .titre { font-size: 40px; font-weight: 600; }
+      .cout .montant { font-family: "Syne", sans-serif; font-weight: 800; font-size: 150px; line-height: 1; color: var(--tungstene); }
+      .cout .detail { font-size: 30px; color: rgba(239, 231, 221, 0.7); }
+      .cout .boutons { padding: 6px 0 0 0; }
+      .gratuit { font-size: 28px; color: var(--marqueur); }
+
+      /* versions */
+      .versions { display: flex; gap: 28px; }
+      .version { width: 270px; box-sizing: border-box; padding: 30px 32px; display: flex; flex-direction: column; gap: 12px; }
+      .version .numero { font-family: "Syne", sans-serif; font-weight: 800; font-size: 84px; color: var(--tungstene); line-height: 1; }
+      .version .legende { font-family: "IBM Plex Mono", monospace; font-size: 22px; color: rgba(239, 231, 221, 0.65); letter-spacing: 0.04em; }
+      .signature { display: flex; align-items: center; gap: 22px; margin-top: 18px; }
+      .signature .logo { width: 70px; height: 70px; flex: none; }
+      .signature .mot { font-family: "Syne", sans-serif; font-weight: 800; font-size: 56px; }
+      .signature .mot em { font-style: normal; color: var(--tungstene); }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="champ-libre-en-40-secondes" data-start="0"
+         data-width="1920" data-height="1080" data-duration="40">
+
+      <!-- repères de cadrage, sur toute la durée -->
+      <div id="ex-r1" class="clip repere" data-start="0" data-duration="40" data-track-index="0" data-label="Repère" data-layout-allow-overlap></div>
+      <div id="ex-r2" class="clip repere" data-start="0" data-duration="40" data-track-index="0" data-label="Repère" data-layout-allow-overlap></div>
+      <div id="ex-r3" class="clip repere" data-start="0" data-duration="40" data-track-index="0" data-label="Repère" data-layout-allow-overlap></div>
+      <div id="ex-r4" class="clip repere" data-start="0" data-duration="40" data-track-index="0" data-label="Repère" data-layout-allow-overlap></div>
+
+      <!-- 1. Titre : 0 à 5 s -->
+      <section id="ex-s1" class="clip" data-start="0" data-duration="5" data-track-index="1" data-label="Titre">
+        <div id="ex-s1-cadre" class="cadre centre">
+          <div id="ex-s1-k" class="kicker">Studio vidéo de bureau</div>
+          <h1 id="ex-s1-t">Champ <em>Libre</em></h1>
+          <div id="ex-s1-trait" class="trait"></div>
+          <p id="ex-s1-p" class="large">Dis ce que tu veux voir. L'agent monte, tu décides.</p>
+        </div>
+      </section>
+
+      <!-- 2. Tu parles : 5 à 13 s -->
+      <section id="ex-s2" class="clip" data-start="5" data-duration="8" data-track-index="1" data-label="Tu parles">
+        <div id="ex-s2-cadre" class="cadre">
+          <div class="texte">
+            <div id="ex-s2-k" class="kicker">01 · Tu parles</div>
+            <h2 id="ex-s2-t">Tu dis ce que tu veux <em>voir.</em></h2>
+            <p id="ex-s2-p">En français, comme à une personne. Pas de menu à apprendre.</p>
+          </div>
+          <div id="ex-s2-conv" class="panneau conv">
+            <div id="ex-s2-b1" class="bulle personne"><span class="qui">Toi</span>Fais-moi une vidéo de 40 secondes qui présente Champ Libre.</div>
+            <div id="ex-s2-b2" class="bulle agent"><span class="qui">Agent</span>Je te propose un plan en quatre scènes. Dis-moi si ça te va.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Tu décides : 13 à 20 s -->
+      <section id="ex-s3" class="clip" data-start="13" data-duration="7" data-track-index="1" data-label="Tu décides">
+        <div id="ex-s3-cadre" class="cadre">
+          <div class="texte">
+            <div id="ex-s3-k" class="kicker">02 · Tu décides</div>
+            <h2 id="ex-s3-t">L'agent propose. <em>Toi,</em> tu choisis.</h2>
+            <p id="ex-s3-p">Une case à décocher, un « fais autrement » : le dernier mot est à toi.</p>
+          </div>
+          <div id="ex-s3-carte" class="panneau carte">
+            <div class="entete">PLAN · 4 SCÈNES</div>
+            <div class="ligne"><span class="case"></span><span class="nom">Titre</span><span class="duree">0:05</span></div>
+            <div class="ligne"><span class="case"></span><span class="nom">Tu parles, l'agent monte</span><span class="duree">0:08</span></div>
+            <div class="ligne"><span class="case"></span><span class="nom">Tout est un dossier</span><span class="duree">0:08</span></div>
+            <div id="ex-s3-l4" class="ligne"><span id="ex-s3-c4" class="case"></span><span class="nom">Musique d'ambiance</span><span class="duree">0:12</span></div>
+            <div class="boutons">
+              <div id="ex-s3-valider" class="bouton plein">Valider</div>
+              <div class="bouton">Fais autrement</div>
+            </div>
+            <svg id="ex-s3-curseur" class="curseur" viewBox="0 0 44 44" data-layout-allow-overlap>
+              <path d="M6 4 L6 34 L14 27 L20 40 L26 37 L20 25 L31 25 Z" fill="#7fb6c9" stroke="#141110" stroke-width="2.5" stroke-linejoin="round"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Tout est un dossier : 20 à 28 s -->
+      <section id="ex-s4" class="clip" data-start="20" data-duration="8" data-track-index="1" data-label="Un dossier">
+        <div id="ex-s4-cadre" class="cadre">
+          <div class="texte">
+            <div id="ex-s4-k" class="kicker">03 · Tout est un dossier</div>
+            <h2 id="ex-s4-t">Un projet, c'est un <em>dossier.</em></h2>
+            <p id="ex-s4-p">Tu le vois, tu le déplaces, tu le sauvegardes. Rien de caché.</p>
+          </div>
+          <div id="ex-s4-arbre" class="panneau arbre">
+            <div class="branche"><span class="chemin dossier">Exemple/</span></div>
+            <div class="branche n1"><span class="chemin">projet.json</span><span class="note">formats, autonomie</span></div>
+            <div class="branche n1"><span class="chemin">plan.md</span><span class="note">le plan que tu as validé</span></div>
+            <div class="branche n1"><span class="chemin dossier">scenes/</span><span class="note">la vidéo, en HTML</span></div>
+            <div class="branche n1"><span class="chemin dossier">rendus/</span><span class="note">un dossier par version</span></div>
+            <div class="branche n2"><span class="chemin dossier">v1/</span></div>
+            <div class="branche n1"><span class="chemin dossier">.champ/</span><span class="note">la discussion</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Le prix avant le clic : 28 à 35 s -->
+      <section id="ex-s5" class="clip" data-start="28" data-duration="7" data-track-index="1" data-label="Le prix">
+        <div id="ex-s5-cadre" class="cadre">
+          <div class="texte">
+            <div id="ex-s5-k" class="kicker">04 · Le prix avant le clic</div>
+            <h2 id="ex-s5-t">Tu vois le prix, <em>puis</em> tu cliques.</h2>
+            <p id="ex-s5-p">Toute génération payante affiche son coût et attend ton accord.</p>
+          </div>
+          <div id="ex-s5-cout" class="panneau cout">
+            <div class="etiquette">EXEMPLE DE CARTE DE COÛT</div>
+            <div class="titre">Générer 3 images</div>
+            <div id="ex-s5-montant" class="montant">0,12 $</div>
+            <div class="detail">3 images à 0,04 $ chacune</div>
+            <div class="boutons">
+              <div id="ex-s5-generer" class="bouton plein">Générer</div>
+              <div class="bouton">Faire sans</div>
+            </div>
+            <div id="ex-s5-gratuit" class="gratuit">Une voie gratuite est toujours proposée.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. Rien ne s'écrase, et la fin : 35 à 40 s -->
+      <section id="ex-s6" class="clip" data-start="35" data-duration="5" data-track-index="1" data-label="Versions">
+        <div id="ex-s6-cadre" class="cadre centre">
+          <div id="ex-s6-k" class="kicker">05 · Rien ne s'écrase</div>
+          <h2 id="ex-s6-t">Chaque rendu est une <em>version.</em></h2>
+          <div class="versions" style="margin-top: 34px;">
+            <div id="ex-s6-v1" class="panneau version"><span class="numero">v1</span><span class="legende">16x9.mp4</span></div>
+            <div id="ex-s6-v2" class="panneau version"><span class="numero">v2</span><span class="legende">autre montage</span></div>
+            <div id="ex-s6-v3" class="panneau version"><span class="numero">v3</span><span class="legende">autre essai</span></div>
+          </div>
+          <div id="ex-s6-sig" class="signature">
+            <svg class="logo" viewBox="0 0 120 120">
+              <g fill="none" stroke="#e9a23b" stroke-width="8" stroke-linecap="square">
+                <path d="M12 40V12H40"/><path d="M80 12H108V40"/><path d="M108 80V108H80"/><path d="M40 108H12V80"/>
+              </g>
+              <circle cx="60" cy="60" r="11" fill="#7fb6c9"/>
+            </svg>
+            <span class="mot">Champ <em>Libre</em></span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // repères : ils se posent au début
+      tl.from(".repere", { opacity: 0, scale: 1.6, duration: 0.7, ease: "power3.out", stagger: 0.08 }, 0.1);
+
+      // fin de scène : le cadre s'efface en 0,35 s (sauf la dernière)
+      const sortie = (id, fin) => tl.to(id, { opacity: 0, duration: 0.35, ease: "power1.in" }, fin - 0.35);
+
+      // 1. titre
+      tl.from("#ex-s1-k", { opacity: 0, y: 20, duration: 0.5, ease: "power3.out" }, 0.5);
+      tl.from("#ex-s1-t", { opacity: 0, y: 70, duration: 0.8, ease: "power3.out" }, 0.8);
+      tl.from("#ex-s1-trait", { scaleX: 0, transformOrigin: "left center", duration: 0.6, ease: "power2.out" }, 1.5);
+      tl.from("#ex-s1-p", { opacity: 0, y: 26, duration: 0.7, ease: "power3.out" }, 2.0);
+      sortie("#ex-s1-cadre", 5);
+
+      // 2. tu parles
+      tl.from("#ex-s2-k", { opacity: 0, y: 18, duration: 0.5, ease: "power3.out" }, 5.2);
+      tl.from("#ex-s2-t", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 5.4);
+      tl.from("#ex-s2-p", { opacity: 0, y: 24, duration: 0.6, ease: "power3.out" }, 6.2);
+      tl.from("#ex-s2-conv", { opacity: 0, x: 60, duration: 0.7, ease: "power3.out" }, 5.6);
+      tl.from("#ex-s2-b1", { opacity: 0, y: 30, duration: 0.6, ease: "power3.out" }, 7.0);
+      tl.from("#ex-s2-b2", { opacity: 0, y: 30, duration: 0.6, ease: "power3.out" }, 9.6);
+      sortie("#ex-s2-cadre", 13);
+
+      // 3. tu décides : la personne décoche la dernière scène, puis valide
+      tl.from("#ex-s3-k", { opacity: 0, y: 18, duration: 0.5, ease: "power3.out" }, 13.2);
+      tl.from("#ex-s3-t", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 13.4);
+      tl.from("#ex-s3-p", { opacity: 0, y: 24, duration: 0.6, ease: "power3.out" }, 14.2);
+      tl.from("#ex-s3-carte", { opacity: 0, x: 60, duration: 0.7, ease: "power3.out" }, 13.6);
+      tl.from("#ex-s3-carte .ligne", { opacity: 0, x: 24, duration: 0.45, ease: "power2.out", stagger: 0.2 }, 14.3);
+      tl.fromTo("#ex-s3-curseur", { x: 640, y: 150, opacity: 0 }, { x: 640, y: 150, opacity: 1, duration: 0.3 }, 15.4);
+      tl.to("#ex-s3-curseur", { x: 50, y: 382, duration: 0.9, ease: "power2.inOut" }, 15.7);
+      tl.to("#ex-s3-c4", { scale: 0.85, duration: 0.12, ease: "power1.in" }, 16.7);
+      tl.to("#ex-s3-c4", { scale: 1, duration: 0.15, ease: "power1.out" }, 16.82);
+      tl.to("#ex-s3-c4", { opacity: 0.4, duration: 0.2 }, 16.8);
+      tl.set("#ex-s3-c4", { className: "case decochee" }, 16.8);
+      tl.to("#ex-s3-l4 .nom, #ex-s3-l4 .duree", { opacity: 0.4, duration: 0.3 }, 16.9);
+      tl.to("#ex-s3-curseur", { x: 100, y: 496, duration: 0.8, ease: "power2.inOut" }, 17.5);
+      tl.to("#ex-s3-valider", { scale: 0.94, duration: 0.12, ease: "power1.in" }, 18.4);
+      tl.to("#ex-s3-valider", { scale: 1, duration: 0.2, ease: "power1.out" }, 18.52);
+      sortie("#ex-s3-cadre", 20);
+
+      // 4. tout est un dossier
+      tl.from("#ex-s4-k", { opacity: 0, y: 18, duration: 0.5, ease: "power3.out" }, 20.2);
+      tl.from("#ex-s4-t", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 20.4);
+      tl.from("#ex-s4-p", { opacity: 0, y: 24, duration: 0.6, ease: "power3.out" }, 21.2);
+      tl.from("#ex-s4-arbre", { opacity: 0, x: 60, duration: 0.7, ease: "power3.out" }, 20.6);
+      tl.from("#ex-s4-arbre .branche", { opacity: 0, x: -24, duration: 0.45, ease: "power2.out", stagger: 0.55 }, 21.4);
+      sortie("#ex-s4-cadre", 28);
+
+      // 5. le prix avant le clic
+      tl.from("#ex-s5-k", { opacity: 0, y: 18, duration: 0.5, ease: "power3.out" }, 28.2);
+      tl.from("#ex-s5-t", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 28.4);
+      tl.from("#ex-s5-p", { opacity: 0, y: 24, duration: 0.6, ease: "power3.out" }, 29.2);
+      tl.from("#ex-s5-cout", { opacity: 0, x: 60, duration: 0.7, ease: "power3.out" }, 28.6);
+      tl.from("#ex-s5-montant", { opacity: 0, y: 30, duration: 0.6, ease: "power3.out" }, 29.4);
+      tl.from("#ex-s5-gratuit", { opacity: 0, y: 16, duration: 0.6, ease: "power2.out" }, 31.6);
+      tl.to("#ex-s5-generer", { opacity: 0.55, duration: 0.4, yoyo: true, repeat: 3 }, 32.4);
+      sortie("#ex-s5-cadre", 35);
+
+      // 6. versions et signature (la dernière scène reste à l'écran)
+      tl.from("#ex-s6-k", { opacity: 0, y: 18, duration: 0.5, ease: "power3.out" }, 35.2);
+      tl.from("#ex-s6-t", { opacity: 0, y: 50, duration: 0.7, ease: "power3.out" }, 35.4);
+      tl.from("#ex-s6-v1", { opacity: 0, y: 40, duration: 0.5, ease: "power3.out" }, 36.0);
+      tl.from("#ex-s6-v2", { opacity: 0, y: 40, duration: 0.5, ease: "power3.out" }, 36.5);
+      tl.from("#ex-s6-v3", { opacity: 0, y: 40, duration: 0.5, ease: "power3.out" }, 37.0);
+      tl.from("#ex-s6-sig", { opacity: 0, y: 20, duration: 0.7, ease: "power3.out" }, 38.0);
+
+      window.__timelines["champ-libre-en-40-secondes"] = tl;
+    </script>
+  </body>
+</html>

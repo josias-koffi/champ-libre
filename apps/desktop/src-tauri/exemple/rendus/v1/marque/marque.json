@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "nom": "Champ Libre",
+  "couleurs": [
+    { "nom": "Graphite", "hex": "#141110", "role": "fond" },
+    { "nom": "Papier", "hex": "#efe7dd", "role": "texte" },
+    { "nom": "Tungstène", "hex": "#e9a23b", "role": "accent" },
+    { "nom": "Marqueur", "hex": "#7fb6c9", "role": "second" }
+  ],
+  "polices": [
+    {
+      "famille": "Syne",
+      "usage": "titres",
+      "fichiers": ["polices/Syne-Bold.woff2", "polices/Syne-ExtraBold.woff2"]
+    },
+    {
+      "famille": "IBM Plex Sans",
+      "usage": "texte",
+      "fichiers": [
+        "polices/IBMPlexSans-Regular.woff2",
+        "polices/IBMPlexSans-Medium.woff2",
+        "polices/IBMPlexSans-SemiBold.woff2"
+      ]
+    },
+    {
+      "famille": "IBM Plex Mono",
+      "usage": "autre",
+      "fichiers": ["polices/IBMPlexMono-Regular.woff2", "polices/IBMPlexMono-Medium.woff2"]
+    }
+  ],
+  "logo": "logo.svg",
+  "ton": "Simple et direct. On tutoie, on parle de ce que la personne voit à l'écran."
+}
