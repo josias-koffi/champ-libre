@@ -337,6 +337,12 @@ fn transcription_a_jour(dossier: &Path, rel: &str) -> bool {
 }
 
 impl MoteurSources {
+    /// Remet une transcription dans l'index de recherche après une correction (`sources/x.mp4` ou `x.mp4`).
+    pub fn reindexer(&self, cle: &str, dossier: &Path, source: &str) {
+        let rel = source.strip_prefix("sources/").unwrap_or(source);
+        self.c.indexer(cle, dossier, rel);
+    }
+
     /// `donnees` : dossier de données de l'app (modèles). `fichier_index` : l'index de recherche.
     pub fn nouveau(
         fournisseur: Arc<dyn Fournisseur>,

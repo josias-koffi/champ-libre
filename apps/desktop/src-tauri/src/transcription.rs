@@ -22,6 +22,7 @@ use serde::Deserialize;
 use tauri::State;
 
 use crate::espace::EtatEspace;
+use crate::sources::MoteurSources;
 
 /// Un mot corrigé, tel que l'interface le renvoie.
 #[derive(Debug, Clone, PartialEq, Deserialize, ts_rs::TS)]
@@ -157,9 +158,13 @@ pub async fn transcription_ecrire(
     source: String,
     mots: Vec<MotCorrige>,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<(), String> {
-    let (_, dossier) = espace.dossier_projet(&projet)?;
-    ecrire(&dossier, &source, mots)
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    ecrire(&dossier, &source, mots)?;
+    // La recherche doit trouver le texte corrigé.
+    sources.reindexer(&cle, &dossier, &source);
+    Ok(())
 }
 
 #[tauri::command]
@@ -167,9 +172,13 @@ pub async fn transcription_revenir(
     projet: String,
     source: String,
     espace: State<'_, EtatEspace>,
+    sources: State<'_, MoteurSources>,
 ) -> Result<Transcription, String> {
-    let (_, dossier) = espace.dossier_projet(&projet)?;
-    revenir(&dossier, &source)
+    let (cle, dossier) = espace.dossier_projet(&projet)?;
+    let resultat = revenir(&dossier, &source)?;
+    // La recherche doit trouver le texte corrigé.
+    sources.reindexer(&cle, &dossier, &source);
+    Ok(resultat)
 }
 
 #[tauri::command]
