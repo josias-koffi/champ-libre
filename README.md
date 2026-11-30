@@ -236,7 +236,8 @@ le scénario.
 **`template` (« Partir d'un template »).** Il faut d'abord un template :
 
 1. Créer un projet, y copier l'exemple de rendu (`cp -r crates/champ-render/tests/exemple/scenes/. <projet>/scenes/`),
-   puis « Enregistrer comme template » dans le projet. Une carte propose le nom et les emplacements : l'accepter.
+   puis « Enregistrer comme template » dans l'en-tête du projet : un dialogue demande le nom, la description et des
+   notes ; valider.
 2. Dans l'écran Templates, le template apparaît avec son aperçu. « Partir d'un template » sur l'écran Projets crée un
    projet depuis lui (`projet.json` garde le champ `template`).
 3. Écrire un message : l'agent lit le template, réécrit le titre de `scenes/16x9/index.html`, affiche l'aperçu, dit ce
