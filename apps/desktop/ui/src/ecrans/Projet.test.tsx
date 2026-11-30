@@ -84,6 +84,7 @@ beforeEach(() => {
     if (commande === 'discussion_lire') return []
     if (commande === 'agent_statut') return { tour_en_cours: false, session_ouverte: false, cartes: [] }
     if (commande === 'agent_etat') return { trouves: [{ genre: 'claude_code', executable: '/usr/bin/claude', version: null }], choisi: 'claude_code', node: true, probleme: null }
+    if (commande === 'marques_lister') return []
     if (commande === 'projet_autonomie_ecrire' || commande === 'projet_formats_ecrire') return null
     if (commande === 'reglages_affichage_lire') return affichageEnregistre
     if (commande === 'apercu_ouvrir') return infoApercu
@@ -444,6 +445,24 @@ describe('écran Projet', () => {
       const user = await ouvrir()
       await user.click(bouton())
       expect(screen.getAllByRole('menuitemradio')).toHaveLength(3)
+    })
+  })
+
+  describe('marque', () => {
+    it('affiche la marque du projet et la change dans l\'en-tête', async () => {
+      projetLu = async () => ({ ...PROJET, marque: 'nord' })
+      const base = vi.mocked(invoke).getMockImplementation() as (c: string, a?: unknown) => Promise<unknown>
+      vi.mocked(invoke).mockImplementation(async (c: string, a?: unknown) => {
+        if (c === 'marques_lister') return [{ dossier: 'nord', nom: 'Nord', nb_couleurs: 3, nb_regles_actives: 0 }]
+        if (c === 'projet_rattacher_marque') return null
+        return base(c, a)
+      })
+      const user = userEvent.setup()
+      render(<Projet {...props()} />)
+      await user.click(await screen.findByRole('button', { name: 'Marque du projet : Nord' }))
+      await user.click(await screen.findByRole('menuitemradio', { name: 'Aucune marque' }))
+      expect(invoke).toHaveBeenCalledWith('projet_rattacher_marque', { projet: CHEMIN, marque: null })
+      expect(await screen.findByRole('button', { name: 'Marque du projet : Sans marque' })).toBeInTheDocument()
     })
   })
 
