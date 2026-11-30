@@ -303,3 +303,15 @@ le cadre : c'est le recadrage, pas l'étirement.
 - [ ] Rien d'aléatoire, aucune horloge, aucun réseau.
 - [ ] Les textes tiennent et restent dans les zones sûres, vérifiés sur une capture.
 - [ ] `apercu_afficher` pour montrer ; `rendre` en `essai` avant le `complet`.
+
+## 15. Image et carrousel
+
+Une image fixe et un carrousel sont des compositions comme les autres, rendues en PNG par Champ (`rendre` avec
+`image` ou `carrousel`).
+
+- Une image : `scenes/image/index.html`. Un carrousel : `scenes/carrousel/index.html`. Taille 1080×1080 (1:1) ou
+  1080×1350 (4:5), dans `data-width` et `data-height` de la racine.
+- Un carrousel dure une seconde par diapositive (20 au plus) : la diapositive N occupe de N-1 à N secondes.
+- Champ capture l'état posé au milieu de la seconde (0,5 s pour une image). Tout doit être en place avant :
+  une animation qui n'est pas posée à ce moment-là est coupée dans le PNG.
+- Anime l'arrivée des éléments en 0,4 s au plus, puis ne bouge plus. Pas de boucle, pas d'élément qui sort avant la fin.

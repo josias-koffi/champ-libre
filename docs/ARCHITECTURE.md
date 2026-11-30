@@ -105,22 +105,27 @@ pas besoin.
 
 Le serveur MCP est déclaré en **stdio** : l'agent lance `champ mcp`, qui relaie chaque appel au cœur par une
 socket sur `127.0.0.1`, protégée par un jeton propre à la session. Le stdio est accepté par tous les agents
-ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; `marque_lire`, `marque_proposer` et `regle_proposer` sont livrés au lot L5 ; `fournisseurs_lire` et `generer` sont livrés au lot L6. `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
-Outils prévus :
+ACP (essai E2). Livrés au lot L2 : `projet_lire`, `proposer_plan` et `demander_choix` ; `transcrire` et `transcription_lire` sont livrés au lot L4 ; `marque_lire`, `marque_proposer` et `regle_proposer` sont livrés au lot L5 ; `fournisseurs_lire` et `generer` sont livrés au lot L6 ; `generer_lot`, `voix_proposer`, `proposer_campagne`, `template_lire` et `template_proposer` sont livrés au lot L7. `apercu_afficher` et `rendre` sont livrés au lot L3 : le rendu attend sa fin, un rendu complet est proposé d'abord sauf en `fais_et_montre`.
+Outils :
 
 | Outil | Effet |
 |---|---|
-| `projet_lire` | Formats, marque, autonomie, fichiers, versions, et (depuis L4) les sources (chemin, durée, dimensions, audio, état de la transcription) |
+| `projet_lire` | Formats, marque, autonomie, point de départ (`depart` : video, texte, campagne ou template) et `template` du projet, fichiers, versions, et (depuis L4) les sources (chemin, durée, dimensions, audio, état de la transcription) |
 | `marque_lire` | La fiche de la marque du projet (couleurs, polices, logo, ton, voix, règles actives) et où trouver logo et polices dans les compositions (`../../marque/…`). « Le projet n'a pas de marque » n'est pas une erreur |
 | `marque_proposer` | Carte de la fiche d'une marque (couleurs, polices, logo, ton, règles lues dans la charte avec leur page) ; si la personne valide, la fiche est écrite dans `marque.json`. Sert à la session d'import |
-| `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne. Pour un résumé de vidéo : `cible_s` (durée visée) et, par étape, `debut_s` et `source` ; la carte montre le total face à la cible |
+| `proposer_plan` | Affiche une carte de plan à cocher et rend la réponse de la personne. Pour un résumé de vidéo : `cible_s` (durée visée) et, par étape, `debut_s` et `source` ; la carte montre le total face à la cible. Depuis L7, pour un script : `voix_off` (le texte dit) et `visuel` (ce qu'on voit) par étape. Le plan validé est écrit dans `plan.md`, et la personne peut retoucher les textes sur la carte |
 | `demander_choix` | Affiche des options (template ou mise en page libre, par exemple) et attend |
 | `apercu_afficher` | Recharge l'aperçu, place la tête de lecture, affiche le cadre d'un format |
 | `fournisseurs_lire` | Ce qu'on peut faire pour une image, une vidéo ou une voix (`usage` facultatif) : la voie gratuite d'abord, puis chaque modèle avec son prix, ses durées permises et la présence de la clé (jamais sa valeur) |
 | `generer` | Image, vidéo ou voix chez un fournisseur (`usage`, `texte`, `raison`, et facultativement `fournisseur`, `modele`, `duree_s`, `format`, `voix`, `images`, `nom`). Devis, **carte de coût toujours pour une génération payante**, appel, fichier rangé dans `sources/genere/` avec sa fiche. Attend la fin, avec avancement et arrêt ; un refus, une clé manquante « faire sans », un plafond atteint ou un échec reviennent à l'agent en une phrase qui l'envoie vers la voie gratuite |
 | `transcrire` | Lance la transcription locale d'une source et attend la fin |
 | `transcription_lire` | Lit une transcription par plage de temps (`debut_s`, `fin_s`), limitée à 20 min ou 6000 mots par appel, avec la suite à demander |
-| `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/`. Depuis L4 : `sous_titres` (incrustés, fichier `.srt`, ou les deux ; sans ce paramètre, rien) et `clips` |
+| `rendre` | Essai court ou rendu complet, puis nouvelle version dans `rendus/`. Depuis L4 : `sous_titres` (incrustés, fichier `.srt`, ou les deux ; sans ce paramètre, rien) et `clips`. Depuis L7 : `image` et `carrousel` (PNG tirés de `scenes/image/` et `scenes/carrousel/`, rendu complet seulement) et `formats` pour une campagne entière en un seul rendu |
+| `generer_lot` | Le storyboard d'un script : une image par scène (`images`, jusqu'à 12), dans la charte de la marque. **Une seule carte de coût pour le lot**, avec le total ; la personne décoche les images qu'elle ne veut pas. Les fichiers arrivent dans `sources/genere/storyboard/01.png`, `02.png`… |
+| `voix_proposer` | Une carte « Quelle voix ? » : une à quelques voix (`fournisseur`, `voix`, `pourquoi`) avec un texte d'essai à écouter. Rend la voix choisie, ou « d'autres voix ». Ne génère rien : la voix off passe ensuite par `generer` (usage `voix`) et sa carte de coût |
+| `proposer_campagne` | Une carte de campagne : la vidéo, ses formats réseaux, un carrousel (au plus 20 diapositives), une image (1:1 ou 4:5). La personne coche les pièces gardées. Les formats gardés sont ajoutés à `projet.json` et la campagne est notée dans `plan.md` |
+| `template_lire` | La structure du template dont le projet est parti (ce qu'on garde, les emplacements et où ils sont, les notes), ou d'un autre template (`template`, nom de dossier). Sans template, la liste de ceux qui existent |
+| `template_proposer` | « Enregistrer ce projet comme template ? » : une carte avec le nom, la description et les emplacements, que la personne corrige. Toujours une carte, quel que soit le niveau d'autonomie. Champ copie `scenes/` ; l'agent ne touche à aucun fichier |
 | `regle_proposer` | « Je retiens ça pour la marque ? » : toujours une carte, quel que soit le niveau d'autonomie. Si la personne retient la règle, elle entre dans `marque.json` (origine « appris », avec le nom du projet) |
 
 L'agent garde ses outils habituels (lire, écrire, lancer des commandes) dans le dossier du projet.
@@ -134,7 +139,8 @@ Champ Libre écrit à la racine du dossier de travail un fichier de consignes (`
 - passer par l'outil `generer` pour toute dépense : lire `fournisseurs_lire` d'abord, proposer aussi la voie
   gratuite, ne pas insister après un refus ;
 - respecter la charte et vérifier les règles avant un rendu ;
-- faire un essai court avant le rendu complet.
+- faire un essai court avant le rendu complet ;
+- partir d'une idée ou d'un texte (script, storyboard facultatif, voix, composition calée sur la voix), faire une campagne (une seule charte, un seul rendu complet), partir d'un template (garder la structure, signaler ce qui ne rentre pas au lieu de le forcer).
 
 On reprend les règles HyperFrames de l'ancien dépôt (`workspace/`) et les leçons des vidéos déjà réalisées.
 
@@ -231,6 +237,20 @@ Linux : le paquet déclare `gstreamer1.0-libav` (H.264 et AAC). À confirmer en 
 **À vérifier avant la vente : licence de GSAP.** GSAP est gratuit, y compris en usage commercial, mais sa licence
 interdit de s'en servir dans un outil d'animation sans code qui concurrence Webflow. Champ Libre n'en est pas un
 (l'agent écrit des compositions HTML), mais la frontière est floue : à faire relire avant de vendre.
+
+**Images et carrousels (L7).** Sans génération payante : l'agent compose en 1:1 (1080×1080) ou 4:5 (1080×1350) dans
+`scenes/image/` (une image) et `scenes/carrousel/` (une diapositive par seconde, 20 au plus). Le rendu complet les tire
+par `hyperframes snapshot` en PNG : `rendus/vN/image.png` et `rendus/vN/carrousel/01.png`, `02.png`…, enregistrés dans
+`version.json` comme les vidéos. La CLI n'accepte qu'un dossier de projet avec un `index.html` à la racine : Champ monte un
+**dossier provisoire** `.champ/instantanes/<id>/`, avec la composition à la racine et `sources/`, `marque/`… liés, puis
+le supprime à la fin (réussite, échec ou annulation). Les **instants** sont le milieu de chaque seconde (0,5 s, 1,5 s…) :
+c'est l'état posé, après l'entrée et avant la sortie ; une image prend 0,5 s, jamais l'instant 0. La **taille** de la PNG est
+celle de la composition (`data-width` × `data-height`).
+
+**Campagne (L7).** Une campagne reste un seul projet : la vidéo et ses formats réseaux sont des compositions
+`scenes/<format>/`, le carrousel et l'image ont les leurs. `proposer_campagne` ajoute les formats gardés à `projet.json` et
+écrit la campagne dans `plan.md` (qui garde aussi le plan, et inversement). Un seul `rendre` complet tire tout (`formats`
+plus `image` et `carrousel`) ; l'export de l'interface a un bloc « Toute la campagne » qui coche toutes les pièces.
 
 ### 2.7 Fournisseurs
 
@@ -349,6 +369,38 @@ personne corriger ou rendre quand même ; pour un essai, le résumé des écarts
 session de projet) ; `apps/desktop/src-tauri/tests/agent.rs` vérifie la fiche validée, la règle apprise et la copie
 dans les projets rattachés.
 
+### 2.10 Templates
+
+Livré au lot L7. Un template est un dossier (règle « tout est un dossier ») : la structure d'une vidéo qui a marché, qu'on
+rouvre avec un nouveau contenu. Il se propose, il ne s'impose jamais.
+
+```
+templates/<nom>/
+  template.json   fiche
+  scenes/         les compositions, copiées telles quelles dans chaque nouveau projet
+  apercu.png      aperçu (facultatif)
+  exemples/       exemples de contenu, à la main (facultatif)
+```
+
+`template.json` : `version`, `nom`, `description`, `formats`, `marque` (le nom du dossier de la marque d'origine, pas sa
+copie), `emplacements` et `notes`. Un emplacement est ce qui change d'une fois à l'autre : `id` stable, `genre` (`texte`,
+`media` ou `duree`), `description`, `ou` (fichier relatif au template, une virgule, puis un sélecteur ou un attribut :
+`scenes/16x9/index.html, #titre`) et `exemple` (la valeur d'origine). Les champs inconnus sont gardés à la réécriture.
+
+- **Enregistrer.** Depuis un projet, « Enregistrer comme template » ou `template_proposer` : Champ copie `scenes/` seulement
+  (ni `sources/`, ni `rendus/`, ni `proxys/`, ni `transcriptions/`, ni `.champ/`) et écrit la fiche. Rien n'est écrasé : un
+  nom déjà pris est refusé. L'aperçu est la PNG du rendu le plus récent du projet qui en a une.
+- **Partir d'un template.** Le projet créé a une copie de `scenes/`, les formats du template et, dans `projet.json`, le champ
+  `template` (nom du dossier). La personne a sa propre marque : elle est recopiée dans `marque/`, pas celle du template.
+- **Lire.** `template_lire` rend la structure à l'agent, qui garde la structure et la charte, remplace le contenu des
+  emplacements et signale ce qui ne rentre pas.
+- **Aperçu.** Le serveur d'aperçu monte `templates/` sous le nom `templates` et sert `apercu.png` à l'écran Templates, avec
+  la date de l'image dans l'URL pour que l'interface la recharge quand elle change.
+
+**Tests.** Les scénarios `texte`, `campagne` et `template` de `crates/champ-agent/tests/faux-agent/scenarios/` se jouent
+à la main (`CHAMP_FAUX_AGENT=…`, voir le `README.md` à la racine) ; `apps/desktop/src-tauri/tests/scenarios_campagne_template.rs`
+joue `campagne` (sans son rendu) et `template` avec le vrai serveur MCP.
+
 ## 3. Sur le disque
 
 ```
@@ -359,22 +411,25 @@ Champ Libre/                      dossier de travail, choisi à l'onboarding
 ├── marques/<marque>/             marque.json (la fiche : couleurs, polices, logo, ton, voix, règles), charte/ (documents d'origine),
 │                                 logo.<ext>, polices/
 ├── fournisseurs/                 fichiers <nom>.toml ajoutés ou remplacés par la personne (ceux de l'app sont intégrés)
-├── templates/<template>/         structure, exemples, notes
+├── templates/<template>/         template.json (fiche et emplacements), scenes/, apercu.png, exemples/
 └── projets/                      rangés librement, sur autant de niveaux qu'on veut
     └── <client>/<projet>/
-        ├── projet.json           marque (nom du dossier), formats, autonomie, fournisseurs préférés
+        ├── projet.json           marque (nom du dossier), formats, autonomie, fournisseurs préférés, depart (video, texte, campagne ou
+        │                         template : le point de départ choisi), template (nom du dossier du template d'origine)
         ├── marque/               copie de la marque : logo, polices/, polices.css, marque.json (les compositions la citent en ../../marque/…)
         ├── sources/              fichiers déposés, et genere/ pour les générations (<nom>.png|mp4|wav et <nom>.fiche.json)
         ├── proxys/               copies légères 720p pour l'aperçu (régénérables) : <chemin>.mp4 et <chemin>.json (empreinte)
         ├── transcriptions/       <chemin sous sources>.json ; .brut/ (original avant correction), .travail/ (reprise)
-        ├── plan.md               plan proposé et validé
+        ├── plan.md               plan validé (script avec voix off et visuel par scène) et campagne retenue
         ├── scenes/               compositions HyperFrames, modifiables à la main : index.html (format
-        │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun), clips/<nom>/index.html
+        │                         principal), 16x9/, 9x16/, 1x1/, 4x5/ (index.html chacun), clips/<nom>/index.html,
+        │                         image/ et carrousel/ (index.html chacun, 1:1 ou 4:5)
         ├── rendus/
         │   ├── essais/           essais courts (<date>-<format>.mp4), pas des versions
-        │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), scenes/ et marque/ (copies), version.json, et selon
-        │                         l'export clips/, resume.md, transcriptions/
-        └── .champ/               discussion.jsonl (le journal de la discussion), couts.jsonl (journal des coûts du projet), état local
+        │   └── v1, v2…/          une version : <format>.mp4 (+ .srt), image.png, carrousel/01.png…, scenes/ et marque/
+        │                         (copies), version.json, et selon l'export clips/, resume.md, transcriptions/
+        └── .champ/               discussion.jsonl (le journal de la discussion), couts.jsonl (journal des coûts du projet), état local,
+                                  instantanes/ (dossiers provisoires des images et carrousels, supprimés à la fin)
 ```
 
 `.champ/discussion.jsonl` : une ligne JSON par entrée (messages, cartes et réponses, accordé seul, fin de
@@ -438,7 +493,7 @@ Le reste (NestJS, PGlite, file de jobs, étapes imposées) n'est pas repris.
 | L4 | Partir d'une vidéo : import, proxys, transcription, sous-titres, résumé, clips. Livré ; ce qui reste ouvert est en §2.8 |
 | L5 | Marques : import de charte, fiche, règles apprises, contrôle avant rendu. Livré, voir §2.9 |
 | L6 | Fournisseurs : fichiers de description, coffre, devis, budget, clé demandée au bon moment. Livré, voir §2.7 |
-| L7 | Créer depuis un texte, campagne (carrousel et image), templates |
+| L7 | Créer depuis un texte, campagne (carrousel et image), templates. Livré, voir §2.4 (outils), §2.6 (images, carrousels, campagne) et §2.10 (templates) |
 | L8 | Onboarding, projet d'exemple, paquets des trois systèmes, signature, mises à jour |
 
 Plus tard : montage complet dans la timeline, relecture client en ligne, crédits Champ Libre.

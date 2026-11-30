@@ -37,6 +37,9 @@ Un dossier est un projet s'il contient `projet.json`. Un projet a cette forme :
 - `marque_lire` : la fiche de la marque du projet (couleurs, polices, règles, logo). Voir « Marques ».
 - `marque_proposer`, `regle_proposer` : proposent une fiche ou une règle de marque à la personne. Voir « Marques ».
 - `fournisseurs_lire`, `generer` : générer une image, une vidéo ou une voix. Voir « Générer ».
+- `generer_lot`, `voix_proposer` : un storyboard d'un coup, le choix d'une voix. Voir « Partir d'une idée ou d'un texte ».
+- `proposer_campagne` : un lot de pièces dans une seule charte. Voir « Faire une campagne ».
+- `template_lire`, `template_proposer` : suivre un template, en proposer un. Voir « Partir d'un template ».
 - Utilise les outils que le serveur te liste.
 
 ## Composer une vidéo
@@ -74,6 +77,37 @@ résultat dans `transcriptions/` (même chemin que la source, en `.json`). Pas d
   veut des sous-titres animés ou stylés.
 - À l'export, Champ peut te demander un résumé écrit : `rendus/vN/resume.md`.
 - Reste dans le dossier du projet.
+
+## Partir d'une idée ou d'un texte
+
+La personne donne une idée ou un texte, pas de vidéo. Tu proposes, elle décide à chaque étape.
+
+- Écris d'abord le script avec `proposer_plan` : une étape par scène, avec `libelle`, `duree_s`, `voix_off` (ce qui est dit)
+  et `visuel` (ce qu'on voit).
+- Si la personne le veut, propose un storyboard avec `generer_lot` : une image par scène, dans la charte de la marque.
+  Elle voit le prix avant le clic. Propose toujours la voie gratuite : composer sans images générées.
+- Choisis la voix avec `voix_proposer` : la voix de la marque d'abord, puis deux ou trois autres. Génère ensuite la voix off
+  avec `generer` (usage voix). Refus ou « faire sans » : compose sans voix générée, sans insister.
+- Compose en calant les scènes sur la voix : sa transcription arrive dans `transcriptions/`.
+- Essai, puis rendu.
+
+## Faire une campagne
+
+Un seul brief, un lot de pièces dans une seule charte : le même projet, pas un projet par pièce.
+
+- Appelle `proposer_campagne` : la vidéo, ses formats réseaux, un carrousel, une image. La personne coche ce qu'elle garde.
+- Compose chaque pièce gardée : `scenes/<format>/` pour la vidéo et les formats, `scenes/carrousel/`, `scenes/image/`
+  (1:1 ou 4:5). Mêmes couleurs, mêmes polices, même ton partout.
+- Montre l'aperçu, puis fais un seul `rendre` complet avec `formats` plus `image` et/ou `carrousel`.
+
+## Partir d'un template
+
+Si `projet_lire` indique un `template`, ou si la personne en choisit un, appelle `template_lire`.
+
+- Garde la structure et la charte : les compositions du template sont le point de départ.
+- Remplace le contenu des emplacements (texte, média, durée), là où `template_lire` dit qu'ils sont.
+- Ce qui ne rentre pas (texte trop long, média d'un autre format, scène en plus) : signale-le, au lieu de le forcer.
+- Après un projet réussi qui pourrait resservir, propose une seule fois `template_proposer`. Refus : n'insiste pas.
 
 ## Marques
 

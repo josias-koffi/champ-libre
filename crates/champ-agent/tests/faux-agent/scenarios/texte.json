@@ -1,0 +1,251 @@
+{
+  "mode_initial": "default",
+  "tours": [
+    [
+      {
+        "dire": "Je regarde le projet. "
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "projet_lire",
+          "arguments": {}
+        }
+      },
+      {
+        "mcp": {
+          "serveur": "champ",
+          "outil": "proposer_plan",
+          "arguments": {
+            "titre": "Une idée en trois scènes",
+            "cible_s": 12,
+            "etapes": [
+              {
+                "libelle": "Le point de départ",
+                "duree_s": 4,
+                "voix_off": "Bonjour, voici l'idée en trois temps.",
+                "visuel": "Titre sur fond uni"
+              },
+              {
+                "libelle": "Le cœur du message",
+                "duree_s": 4,
+                "voix_off": "Au centre, une seule chose à retenir.",
+                "visuel": "Texte centré, un mot en couleur"
+              },
+              {
+                "libelle": "L'appel à agir",
+                "duree_s": 4,
+                "voix_off": "Dis-moi ce que tu veux changer.",
+                "visuel": "Logo et mot de la fin"
+              }
+            ],
+            "note": "Un script de trois scènes : tu coches ce que tu gardes."
+          }
+        }
+      },
+      {
+        "si": {
+          "mcp_contient": "valide le plan"
+        },
+        "alors": [
+          {
+            "dire": "Pour la voix off, je te propose deux voix. Tu peux aussi faire sans. "
+          },
+          {
+            "mcp": {
+              "serveur": "champ",
+              "outil": "voix_proposer",
+              "arguments": {
+                "voix": [
+                  {
+                    "fournisseur": "gemini",
+                    "voix": "Algieba",
+                    "pourquoi": "Chaude et posée."
+                  },
+                  {
+                    "fournisseur": "gemini",
+                    "voix": "Puck",
+                    "pourquoi": "Plus vive."
+                  }
+                ],
+                "texte_essai": "Bonjour, voici l'idée en trois temps."
+              }
+            }
+          },
+          {
+            "si": {
+              "mcp_contient": "a choisi la voix"
+            },
+            "alors": [
+              {
+                "mcp": {
+                  "serveur": "champ",
+                  "outil": "generer",
+                  "arguments": {
+                    "usage": "voix",
+                    "texte": "Bonjour, voici l'idée en trois temps.",
+                    "raison": "Voix off de la scène 1"
+                  }
+                }
+              },
+              {
+                "extraire": {
+                  "regex": "(?<voix>sources/genere/[\\w.-]+?\\.(?:mp3|wav|m4a|ogg))(?=[.\\s,;)]|$)"
+                }
+              },
+              {
+                "si": {
+                  "present": "voix"
+                },
+                "alors": [
+                  {
+                    "ecrire": {
+                      "chemin": "scenes/16x9/index.html",
+                      "contenu": [
+                        "<!doctype html>",
+                        "<html lang=\"fr\">",
+                        "  <head>",
+                        "    <meta charset=\"UTF-8\" />",
+                        "    <title>Une idée en trois scènes</title>",
+                        "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                        "    <style>",
+                        "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                        "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                        "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                        "    </style>",
+                        "  </head>",
+                        "  <body>",
+                        "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"12\">",
+                        "      <div id=\"scene-1\" class=\"clip\" data-start=\"0\" data-duration=\"4\" data-track-index=\"0\">Le point de départ</div>",
+                        "      <div id=\"scene-2\" class=\"clip\" data-start=\"4\" data-duration=\"4\" data-track-index=\"0\">Le cœur du message</div>",
+                        "      <div id=\"scene-3\" class=\"clip\" data-start=\"8\" data-duration=\"4\" data-track-index=\"0\">L'appel à agir</div>",
+                        "      <audio id=\"voix\" src=\"../../{{voix}}\" data-start=\"0\" data-duration=\"4\" data-track-index=\"1\"></audio>",
+                        "    </div>",
+                        "    <script>",
+                        "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                        "      tl.from(\"#scene-1\", { opacity: 0, y: 30, duration: 0.5 }, 0);",
+                        "      tl.from(\"#scene-2\", { opacity: 0, y: 30, duration: 0.5 }, 4);",
+                        "      tl.from(\"#scene-3\", { opacity: 0, y: 30, duration: 0.5 }, 8);",
+                        "      window.__timelines[\"principal\"] = tl;",
+                        "    </script>",
+                        "  </body>",
+                        "</html>"
+                      ]
+                    }
+                  },
+                  {
+                    "mcp": {
+                      "serveur": "champ",
+                      "outil": "apercu_afficher",
+                      "arguments": {}
+                    }
+                  },
+                  {
+                    "dire": "La composition est prête, avec la voix off de la scène 1. Les scènes se calent sur la voix. Dis-moi ce que tu veux changer."
+                  }
+                ],
+                "sinon": [
+                  {
+                    "ecrire": {
+                      "chemin": "scenes/16x9/index.html",
+                      "contenu": [
+                        "<!doctype html>",
+                        "<html lang=\"fr\">",
+                        "  <head>",
+                        "    <meta charset=\"UTF-8\" />",
+                        "    <title>Une idée en trois scènes</title>",
+                        "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                        "    <style>",
+                        "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                        "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                        "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                        "    </style>",
+                        "  </head>",
+                        "  <body>",
+                        "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"12\">",
+                        "      <div id=\"scene-1\" class=\"clip\" data-start=\"0\" data-duration=\"4\" data-track-index=\"0\">Le point de départ</div>",
+                        "      <div id=\"scene-2\" class=\"clip\" data-start=\"4\" data-duration=\"4\" data-track-index=\"0\">Le cœur du message</div>",
+                        "      <div id=\"scene-3\" class=\"clip\" data-start=\"8\" data-duration=\"4\" data-track-index=\"0\">L'appel à agir</div>",
+                        "    </div>",
+                        "    <script>",
+                        "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                        "      tl.from(\"#scene-1\", { opacity: 0, y: 30, duration: 0.5 }, 0);",
+                        "      tl.from(\"#scene-2\", { opacity: 0, y: 30, duration: 0.5 }, 4);",
+                        "      tl.from(\"#scene-3\", { opacity: 0, y: 30, duration: 0.5 }, 8);",
+                        "      window.__timelines[\"principal\"] = tl;",
+                        "    </script>",
+                        "  </body>",
+                        "</html>"
+                      ]
+                    }
+                  },
+                  {
+                    "mcp": {
+                      "serveur": "champ",
+                      "outil": "apercu_afficher",
+                      "arguments": {}
+                    }
+                  },
+                  {
+                    "dire": "Pas de voix générée : j'ai composé les trois scènes sans voix off. Dis-moi ce que tu veux changer."
+                  }
+                ]
+              }
+            ],
+            "sinon": [
+              {
+                "ecrire": {
+                  "chemin": "scenes/16x9/index.html",
+                  "contenu": [
+                    "<!doctype html>",
+                    "<html lang=\"fr\">",
+                    "  <head>",
+                    "    <meta charset=\"UTF-8\" />",
+                    "    <title>Une idée en trois scènes</title>",
+                    "    <script src=\"https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js\"></script>",
+                    "    <style>",
+                    "      html, body { margin: 0; width: 100%; height: 100%; background: #141110; }",
+                    "      #root { position: relative; width: 100%; height: 100%; overflow: hidden; }",
+                    "      .clip { position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; box-sizing: border-box; color: #efe7dd; font: 700 88px/1.1 sans-serif; text-align: center; padding: 0 8%; }",
+                    "    </style>",
+                    "  </head>",
+                    "  <body>",
+                    "    <div id=\"root\" data-composition-id=\"principal\" data-start=\"0\" data-width=\"1920\" data-height=\"1080\" data-duration=\"12\">",
+                    "      <div id=\"scene-1\" class=\"clip\" data-start=\"0\" data-duration=\"4\" data-track-index=\"0\">Le point de départ</div>",
+                    "      <div id=\"scene-2\" class=\"clip\" data-start=\"4\" data-duration=\"4\" data-track-index=\"0\">Le cœur du message</div>",
+                    "      <div id=\"scene-3\" class=\"clip\" data-start=\"8\" data-duration=\"4\" data-track-index=\"0\">L'appel à agir</div>",
+                    "    </div>",
+                    "    <script>",
+                    "      window.__timelines = window.__timelines || {};\n      const tl = gsap.timeline({ paused: true });",
+                    "      tl.from(\"#scene-1\", { opacity: 0, y: 30, duration: 0.5 }, 0);",
+                    "      tl.from(\"#scene-2\", { opacity: 0, y: 30, duration: 0.5 }, 4);",
+                    "      tl.from(\"#scene-3\", { opacity: 0, y: 30, duration: 0.5 }, 8);",
+                    "      window.__timelines[\"principal\"] = tl;",
+                    "    </script>",
+                    "  </body>",
+                    "</html>"
+                  ]
+                }
+              },
+              {
+                "mcp": {
+                  "serveur": "champ",
+                  "outil": "apercu_afficher",
+                  "arguments": {}
+                }
+              },
+              {
+                "dire": "Pas de voix générée : j'ai composé les trois scènes sans voix off. Dis-moi ce que tu veux changer."
+              }
+            ]
+          }
+        ],
+        "sinon": [
+          {
+            "dire": "D'accord, je ne touche à rien. Dis-moi ce que tu veux changer dans le script."
+          }
+        ]
+      }
+    ]
+  ]
+}
