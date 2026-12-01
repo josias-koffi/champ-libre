@@ -177,7 +177,17 @@ pub fn installer_sdk(donnees: &Path, node: &Path, npm: &Path) -> Result<(), Erre
             .env("PATH", path)
             .stdin(Stdio::null());
         sans_fenetre(&mut commande);
-        let sortie = commande.output().map_err(io("lancement de npm"))?;
+        // Quelques essais : un exécutable tout juste écrit peut répondre « fichier occupé » (ETXTBSY).
+        let mut essais = 0;
+        let sortie = loop {
+            match commande.output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && essais < 3 => {
+                    essais += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                r => break r.map_err(io("lancement de npm"))?,
+            }
+        };
         if !sortie.status.success() {
             let erreur = String::from_utf8_lossy(&sortie.stderr);
             let fin: Vec<&str> = erreur.lines().rev().take(5).collect();
